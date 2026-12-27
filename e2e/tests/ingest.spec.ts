@@ -24,9 +24,9 @@ const newId = () => randomUUID().replaceAll("-", "");
 for (const sdk of serverSdks) {
   test(`${sdk}: an unhandled error of the real SDK is stored`, async ({ server, database }) => {
     const project = await createProject(server, await setUp(server));
-    const { code } = await runSdk(sdk, "crash", dsnFor(project, server));
+    const { code, output } = await runSdk(sdk, "crash", dsnFor(project, server));
     expect(code).not.toBe(0);
-    const [event, ...others] = await until("the event is stored", async () => {
+    const [event, ...others] = await until(`the event is stored. Output of the SDK: ${output}`, async () => {
       const events = await stored(database);
       return events.length > 0 && events;
     });

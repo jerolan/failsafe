@@ -41,7 +41,8 @@ export type Case = "crash" | "rich" | "message" | "telemetry" | "fingerprint";
 const commands = {
   node: ["node", "--import", join(sources, "node/instrument.mjs"), join(sources, "node/app.mjs")],
   python: [join(built, "python/bin/python"), join(sources, "python/app.py")],
-  // This version still sends errors to the legacy store endpoint.
+  // This version still sends errors to the legacy store endpoint. It needs
+  // Python 3.12 or earlier: on later versions it fails before it sends.
   "python-1": [join(built, "python-1/bin/python"), join(sources, "python/app.py")],
   go: [join(built, "go-app")],
 };

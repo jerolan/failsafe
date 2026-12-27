@@ -380,6 +380,7 @@ form {
 }
 
 .sections {
+  grid-template-columns: minmax(0, 1fr);
   display: grid;
   gap: 32px;
   max-width: 760px;
@@ -388,6 +389,7 @@ form {
 .sections section,
 .step {
   display: grid;
+  grid-template-columns: minmax(0, 1fr);
   gap: 8px;
 }
 
