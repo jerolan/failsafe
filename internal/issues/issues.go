@@ -40,6 +40,7 @@ type Issue struct {
 	// RegressedAt is the time of the event that opened the resolved issue again.
 	RegressedAt *time.Time `json:"regressed_at"`
 	Moving      bool       `json:"moving,omitempty"`
+	NumComments int64      `json:"numComments"`
 }
 
 // Project is the project of an issue.
@@ -51,6 +52,10 @@ type Project struct {
 
 // Register adds the routes of the private API.
 func (s *Service) Register(mux *http.ServeMux) {
+	mux.Handle("GET /internal/issues/{issue}/comments", httpapi.Handler(s.comments))
+	mux.Handle("POST /internal/issues/{issue}/comments", httpapi.Handler(s.changeComment))
+	mux.Handle("PUT /internal/issues/{issue}/comments/{comment}", httpapi.Handler(s.changeComment))
+	mux.Handle("DELETE /internal/issues/{issue}/comments/{comment}", httpapi.Handler(s.changeComment))
 	mux.Handle("GET /internal/issues", httpapi.Handler(s.list))
 	mux.Handle("PUT /internal/issues", httpapi.Handler(s.bulk))
 	mux.Handle("DELETE /internal/issues", httpapi.Handler(s.bulk))
@@ -69,13 +74,14 @@ func (s *Service) Register(mux *http.ServeMux) {
 // same time.
 const selectIssues = `
 	select i.id, n.number, i.title, i.culprit, i.level, i.status, p.id, p.name, p.slug, i.event_count, i.first_seen, i.last_seen, i.regressed_at,
-		exists(select from issue_moves where source=i.id or destination=i.id)
+		exists(select from issue_moves where source=i.id or destination=i.id),
+		(select count(*) from issue_comments where issue_id=i.id)
 	from issues i join issue_numbers n on n.issue_id = i.id join active_projects p on p.id = i.project_id
 	where p.organization_id = $1 and i.event_count > 0 `
 
 func scan(row pgx.CollectableRow) (i Issue, err error) {
 	var number int64
-	err = row.Scan(&i.ID, &number, &i.Title, &i.Culprit, &i.Level, &i.Status, &i.Project.ID, &i.Project.Name, &i.Project.Slug, &i.EventCount, &i.FirstSeen, &i.LastSeen, &i.RegressedAt, &i.Moving)
+	err = row.Scan(&i.ID, &number, &i.Title, &i.Culprit, &i.Level, &i.Status, &i.Project.ID, &i.Project.Name, &i.Project.Slug, &i.EventCount, &i.FirstSeen, &i.LastSeen, &i.RegressedAt, &i.Moving, &i.NumComments)
 	i.ShortID = ShortID(i.Project.Slug, number)
 	return i, err
 }
