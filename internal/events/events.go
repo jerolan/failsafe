@@ -149,10 +149,12 @@ func (s *Store) insert(batch []pending) error {
 	projects, ids, data, originals := make([]int64, n), make([][16]byte, n), make([][]byte, n), make([][]byte, n)
 	fingerprints, titles, culprits, levels := make([][16]byte, n), make([]string, n), make([]string, n), make([]string, n)
 	search, environments, versions := make([]string, n), make([]string, n), make([]string, n)
+	systems, custom := make([][16]byte, n), make([]bool, n)
 	released := false
 	for i, e := range batch {
 		projects[i], ids[i], data[i], originals[i] = e.ProjectID, e.ID, e.data, e.originals
 		fingerprints[i], titles[i], culprits[i], levels[i] = e.Summary.Fingerprint, e.Summary.Title, e.Summary.Culprit, e.Summary.Level
+		systems[i], custom[i] = e.Summary.System, e.Summary.Variants == "custom_client_fingerprint"
 		search[i], versions[i] = e.Summary.Search, e.Release
 		released = released || e.Release != ""
 	}
@@ -178,12 +180,17 @@ func (s *Store) insert(batch []pending) error {
 		ctx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
 		// PostgreSQL runs one batch as one transaction.
 		var both pgx.Batch
+		// Take the same table lock as the update before looking up hashes.
+		// Retention cannot remove an issue between lookup and insert.
+		both.Queue("update issues set event_count = event_count where false")
+		both.Queue(lockProjects, projects, fingerprints, systems)
+		both.Queue(lockEvents, projects, ids)
 		if released {
 			both.Queue(insertReleases, projects, versions)
 			both.Queue(useReleases, projects, versions)
 		}
-		both.Queue(insertIssues, projects, ids, fingerprints, titles, culprits, levels, search, versions)
-		both.Queue(insertEvents, projects, ids, fingerprints, data, tagProjects, tagEvents, keys, values, originals, environments)
+		both.Queue(insertIssues, projects, ids, fingerprints, titles, culprits, levels, search, versions, systems, custom)
+		both.Queue(insertEvents, projects, ids, fingerprints, data, tagProjects, tagEvents, keys, values, originals, environments, titles, culprits, levels, search)
 		err = s.db.SendBatch(ctx, &both).Close()
 		cancel()
 		if err == nil || !temporary(err) {
@@ -224,19 +231,38 @@ const useReleases = `
 	order by 1, 2 for key share of r
 	on conflict do nothing`
 
-// insertIssues creates the issues that are missing, without events yet. If
-// another replica creates the same issue, it waits for that transaction.
+// Only a new alias needs to serialize with other discoveries in the project.
+// Take all project locks before event and row locks, in a separate statement
+// so a waiter reads the winner's committed hashes. Negative keys reserve a
+// separate namespace from scheduled work.
+const lockProjects = `
+	select pg_advisory_xact_lock(-project_id) from (
+		select distinct n.project_id
+		from unnest($1::bigint[], $2::uuid[], $3::uuid[]) n(project_id, primary_hash, other_hash)
+		where not exists (select from issue_hashes h where h.project_id = n.project_id and h.hash = n.primary_hash)
+			or not exists (select from issue_hashes h where h.project_id = n.project_id and h.hash = n.other_hash)
+		order by 1
+	) missing`
+
+// The same ID can arrive with different hashes, including at midnight when
+// the partition key changes. A collision here only delays another writer.
+const lockEvents = `
+	select pg_advisory_xact_lock(516, id) from (
+		select distinct hashtext(project_id::text || event_id::text) id
+		from unnest($1::bigint[], $2::uuid[]) n(project_id, event_id) order by 1
+	) ordered`
+
 const insertIssues = `
-	insert into issues (project_id, fingerprint, title, culprit, level, search, first_seen, last_seen, first_release_id)
-	select distinct on (n.project_id, n.fingerprint) n.project_id, n.fingerprint, n.title, n.culprit, n.level, n.search, now(), now(), (
-		select r.id from releases r join projects p on p.organization_id = r.organization_id where p.id = n.project_id and r.version = n.version
-	)
-	from unnest($1::bigint[], $2::uuid[], $3::uuid[], $4::text[], $5::text[], $6::text[], $7::text[], $8::text[])
-		as n (project_id, event_id, fingerprint, title, culprit, level, search, version)
-	where not exists (select from issues i where i.project_id = n.project_id and i.fingerprint = n.fingerprint)
-		and not exists (select from events e where e.project_id = n.project_id and e.event_id = n.event_id)
-	order by n.project_id, n.fingerprint
-	on conflict do nothing`
+	select resolve_issue(project_id, event_id, fingerprint, other_hash, title, culprit, level, search, version, custom)
+	from (
+		select distinct on (project_id, event_id) *
+		from unnest($1::bigint[], $2::uuid[], $3::uuid[], $4::text[], $5::text[], $6::text[], $7::text[], $8::text[], $9::uuid[], $10::boolean[])
+			with ordinality as n(project_id, event_id, fingerprint, title, culprit, level, search, version, other_hash, custom, pos)
+		order by project_id, event_id, pos
+	) sent
+	where not exists (select from issue_hashes h where h.project_id = sent.project_id and h.hash = sent.fingerprint)
+		or not exists (select from issue_hashes h where h.project_id = sent.project_id and h.hash = sent.other_hash)
+	order by project_id, fingerprint`
 
 // insertEvents stores the events and counts only the new ones.
 //
@@ -248,12 +274,15 @@ const insertIssues = `
 // PostgreSQL adds the tags last. The rows of their issues are locked by then,
 // so two transactions cannot add tags to one issue at the same time.
 const insertEvents = `
-	with fresh as (
-		insert into events (day, project_id, event_id, issue_id, received_at, data, originals, environment)
-		select (now() at time zone 'utc')::date, n.project_id, n.event_id, i.id, now(), n.data, n.originals, nullif(n.environment, '')
-		from unnest($1::bigint[], $2::uuid[], $3::uuid[], $4::bytea[], $9::bytea[], $10::text[])
-			as n (project_id, event_id, fingerprint, data, originals, environment)
-		join issues i on i.project_id = n.project_id and i.fingerprint = n.fingerprint
+	with sent as (
+		select distinct on (project_id, event_id) *
+		from unnest($1::bigint[], $2::uuid[], $3::uuid[], $4::bytea[], $9::bytea[], $10::text[], $11::text[], $12::text[], $13::text[], $14::text[])
+			with ordinality as n(project_id, event_id, fingerprint, data, originals, environment, title, culprit, level, search, pos)
+		order by project_id, event_id, pos
+	), fresh as (
+		insert into events (day, project_id, event_id, issue_id, received_at, data, originals, environment, grouping_hash)
+		select (now() at time zone 'utc')::date, n.project_id, n.event_id, i.issue_id, now(), n.data, n.originals, nullif(n.environment, ''), n.fingerprint
+		from sent n join issue_hashes i on i.project_id = n.project_id and i.hash = n.fingerprint
 		where not exists (select from events e where e.project_id = n.project_id and e.event_id = n.event_id)
 		order by n.event_id
 		on conflict do nothing
@@ -274,11 +303,18 @@ const insertEvents = `
 		order by 1, 2, 3
 		on conflict (issue_id, key, value) do update set day = greatest(issue_tags.day, excluded.day)
 	), added as (
-		select issue_id, count(*) as events from fresh group by issue_id
+		select distinct on (issue_id) issue_id, count(*) over (partition by issue_id) as events,
+			title, culprit, level, search
+		from fresh join sent using (project_id, event_id)
+		order by issue_id, event_id desc
 	), locked as (
-		select i.id, added.events from issues i join added on added.issue_id = i.id order by i.id for no key update of i
+		select i.id, added.* from issues i join added on added.issue_id = i.id order by i.id for no key update of i
 	)
 	update issues i set event_count = i.event_count + locked.events,
+		title = case when now() >= i.last_seen then locked.title else i.title end,
+		culprit = case when now() >= i.last_seen then locked.culprit else i.culprit end,
+		level = case when now() >= i.last_seen then locked.level else i.level end,
+		search = case when now() >= i.last_seen then locked.search else i.search end,
 		first_seen = least(i.first_seen, now()), last_seen = greatest(i.last_seen, now()),
 		regressed_at = case i.status when 'resolved' then now() else i.regressed_at end,
 		status = case i.status when 'resolved' then 'unresolved' else i.status end

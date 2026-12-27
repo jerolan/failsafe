@@ -24,7 +24,7 @@ type Service struct{ db *pgxpool.Pool }
 // New returns the issue service.
 func New(db *pgxpool.Pool) *Service { return &Service{db: db} }
 
-// Issue is a set of events with the same fingerprint.
+// Issue is a set of events linked by one or more fingerprints.
 type Issue struct {
 	ID         int64     `json:"id"`
 	Title      string    `json:"title"`
