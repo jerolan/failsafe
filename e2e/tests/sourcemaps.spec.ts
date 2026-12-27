@@ -1,3 +1,4 @@
+import { envelope, newId, post } from "../corpus.ts";
 import { createHash, randomBytes } from "node:crypto";
 import { readFile, writeFile } from "node:fs/promises";
 import { join } from "node:path";
@@ -5,7 +6,7 @@ import { setTimeout as sleep } from "node:timers/promises";
 import { gzipSync } from "node:zlib";
 import type { Page } from "@playwright/test";
 import { buildMinifiedApp, type CliVersion, cliVersions, runCli, serveFolder } from "../sdks.ts";
-import { createProject, createToken, dsnFor, expect, listIssues, logIn, type Project, Server, setUp, test, until } from "../harness.ts";
+import { docker, image, createProject, createToken, dsnFor, expect, listIssues, logIn, type Project, Server, setUp, test, until } from "../harness.ts";
 
 const scope = ["project:releases"];
 
@@ -283,4 +284,53 @@ test("uploads have limits, and a wrong upload gets a clear answer", async ({ dat
   expect((await assemble(server, reader, { checksum: sha1(chunk), chunks: [sha1(chunk)] })).status).toBe(403);
   expect((await fetch(`${server.url}/api/0/organizations/other/chunk-upload/`, { headers: { Authorization: `Bearer ${token}` } })).status).toBe(404);
   expect(await server.state()).toBe("running");
+});
+
+// Keep the seed on the published API. Add new kinds of data here once published.
+async function seedUpgrade(old: Server) {
+  const { session, project, token } = await prepare(old);
+  const other = await createProject(old, session, "go", "Worker");
+  const headers = { cookie: session.cookie, "Content-Type": "application/json" };
+  for (const status of ["ignored", "resolved"]) {
+    expect((await post(dsnFor(other, old), envelope(newId(), status))).status).toBe(200);
+    const issue = (await listIssues(old, session)).find(i => i.title === status)!;
+    expect((await fetch(`${old.url}/internal/issues`, { headers, method: "PATCH", body: JSON.stringify({ ids: [issue.id], status }) })).status).toBe(204);
+  }
+  const rule = { project: other.slug, name: "Worker failures", quantity: 100, minutes: 5, recipients: [{ kind: "webhook", address: "https://example.com/hook" }] };
+  expect((await fetch(`${old.url}/internal/alert-rules`, { headers, method: "POST", body: JSON.stringify(rule) })).status).toBe(201);
+  const folder = await buildMinifiedApp();
+  await run("2", old, token, "releases", "new", "web@1");
+  await run("2", old, token, "sourcemaps", "upload", "--release", "web@1", folder);
+  return { session, project, token, folder, other, headers, issues: await listIssues(old, session, "status=all") };
+}
+
+test("upgrade the published image with its data", async ({ database, page }) => {
+  const published = process.env.FAILSAFE_PUBLISHED_IMAGE ?? "ghcr.io/jerolan/failsafe:main";
+  const version = (tag: string) => docker("run", "--rm", tag, "version");
+  const previous = await version(published).catch(error => { throw new Error(`Cannot start published image ${published}: ${error}`); });
+  expect(await version(image()), `Candidate and published image both report ${previous}; select an earlier FAILSAFE_PUBLISHED_IMAGE`).not.toBe(previous);
+  const old = await Server.start(database, { image: published });
+  const { session, project, token, folder, other, headers, issues } = await seedUpgrade(old);
+  expect(issues.map(i => i.status).sort()).toEqual(["ignored", "resolved"]);
+  const before = await (await fetch(`${old.url}/internal/projects`, { headers })).json();
+  const current = await Server.start(database);
+  expect(await (await fetch(`${current.url}/internal/projects`, { headers })).json()).toEqual(before);
+  expect(await (await fetch(`${current.url}/internal/alert-rules`, { headers })).json()).toMatchObject([
+    { name: "Worker failures", quantity: 100, minutes: 5, project: { slug: other.slug }, recipients: [{ address: "https://example.com/hook" }] },
+  ]);
+  expect(await (await api(current, token, "releases/web@1/")).json()).toMatchObject({ version: "web@1", projects: [{ slug: project.slug }] });
+  await Promise.all([old, current].map(async server => {
+    for (let i = 0; i < 5; i++) expect((await post(dsnFor(other, server), envelope(newId()))).status).toBe(200);
+  }));
+  await old.kill();
+  const found = await fail(page, folder, current, session, project, { release: "web@1" });
+  expect(found.frames[0]).toMatchObject({ function: "countItems", file: expect.stringContaining("cart.ts") });
+  const after = await listIssues(current, session, "status=all");
+  // A grouping change can split recurring errors once. Preserve historical issues
+  // and count every accepted event across both groups.
+  for (const { id, title, status, event_count } of issues) {
+    expect(after.find(i => i.id === id)).toMatchObject({ title, status, event_count });
+    expect((await fetch(`${current.url}/internal/issues/${id}/events/latest`, { headers })).ok).toBe(true);
+  }
+  expect(after.reduce((total, i) => total + i.event_count, 0)).toBe(13);
 });

@@ -40,6 +40,8 @@ jobs:
       # Chromium cancels its requests when an interface of the host gets an
       # address, and each new container adds one. https://issues.chromium.org/issues/41465264
       - run: sudo sysctl -w net.ipv6.conf.default.disable_ipv6=1
+      # Includes the rolling upgrade from the public image, before publish.
+      - run: docker pull ghcr.io/jerolan/failsafe:main
       - run: npm test
         working-directory: e2e
       - uses: actions/upload-artifact@v7
