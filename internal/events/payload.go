@@ -79,6 +79,7 @@ type Frame struct {
 	Module   string `json:"module"`
 	Filename string `json:"filename"`
 	Function string `json:"function"`
+	Code     string `json:"context_line"`
 	InApp    bool   `json:"in_app"`
 }
 
@@ -124,18 +125,19 @@ type Summary struct {
 }
 
 // Summary finds the title and the place of the problem. Events that have the
-// same title, place, and kind belong to the same issue, but an SDK can send
-// its own fingerprint.
+// same title, place, and kind belong to the same issue. A synthetic error
+// belongs to the issue of its stack trace. An SDK can send its own fingerprint.
 func (p Payload) Summary() Summary {
 	p.addThreadStacks()
 	kind, title := "error", ""
+	var stack []string
 	exceptions := slices.DeleteFunc(slices.Clone(p.Exceptions), func(e Exception) bool { return e.Type == "" && e.Value == "" && len(e.Stacktrace.Frames) == 0 })
 	if len(exceptions) > 0 {
 		last := exceptions[len(exceptions)-1]
 		title = last.title()
-		if last.Mechanism.Synthetic && last.Value != "" {
-			// This is how JavaScript SDKs send a message with a stack trace.
-			kind = "message"
+		if last.Mechanism.Synthetic {
+			// This is how JavaScript SDKs send a message.
+			stack = last.Stacktrace.group()
 		}
 	} else {
 		kind = "message"
@@ -151,16 +153,20 @@ func (p Payload) Summary() Summary {
 	}
 	s.Search = strings.ToLower(short(strings.Join(append(found, clean(p.message())), "\n"), 4000))
 
+	own := []string{kind, s.Title, s.Culprit}
+	if len(stack) > 0 {
+		own = append([]string{"stack"}, stack...)
+	}
 	parts := []string{}
 	for _, part := range p.Fingerprint {
 		if defaultPart.MatchString(string(part)) {
-			parts = append(parts, kind, s.Title, s.Culprit)
+			parts = append(parts, own...)
 		} else {
 			parts = append(parts, string(part))
 		}
 	}
 	if len(parts) == 0 {
-		parts = append(parts, kind, s.Title, s.Culprit)
+		parts = own
 	}
 	var input []byte
 	for _, part := range parts {
@@ -184,10 +190,8 @@ var defaultPart = regexp.MustCompile(`^\{\{\s*default\s*\}\}$`)
 func (e Exception) title() string {
 	value := firstLine(string(e.Value))
 	if e.Mechanism.Synthetic {
-		// The type is an invention of the SDK.
-		if value != "" {
-			return value
-		}
+		// The type is an invention of the SDK. Sentry and GlitchTip both prefer
+		// the function to the message.
 		if frame := e.Stacktrace.find(func(f Frame) string { return f.Function }); frame != "" {
 			return frame
 		}
@@ -238,6 +242,33 @@ func (s Stacktrace) find(text func(Frame) string) string {
 	}
 	return library
 }
+
+// group returns what identifies the calls in the application, or else all
+// calls. Line numbers change too often. The code of a line tells two calls in
+// one function apart, if it is not a complete generated file.
+func (s Stacktrace) group() []string {
+	inApp := slices.ContainsFunc(s.Frames, func(f Frame) bool { return f.InApp })
+	var parts []string
+	for _, frame := range s.Frames {
+		if inApp && !frame.InApp {
+			continue
+		}
+		file, code := frame.Module, clean(frame.Code)
+		if file == "" {
+			file = withoutHost(frame.Filename)
+		}
+		if utf8.RuneCountInString(code) > maxCode {
+			code = ""
+		}
+		if file != "" || frame.Function != "" || code != "" {
+			parts = append(parts, file, frame.Function, code)
+		}
+	}
+	return parts
+}
+
+// maxCode is the longest line of code that a person writes.
+const maxCode = 120
 
 // withoutHost shortens the web address of a script to its path. The same error
 // on two hosts, or after a new "?v=", is one issue.

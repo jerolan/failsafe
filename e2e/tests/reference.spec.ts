@@ -16,10 +16,6 @@ const decisions: Record<string, Partial<Observation> & { why: string }> = {
   "length over the end": { status: 400, why: "Nothing was stored" },
   "event that is not JSON before an event": { status: 400, why: "One of the events was not stored" },
 
-  // The JavaScript SDKs send a message together with a synthetic error.
-  "sdk browser-message": { issues: ["Stock is low | warning | 1"], why: "The message says more than the function that sent it" },
-  "sdk node-message": { issues: ["Stock is low | warning | 1"], why: "The message says more than the function that sent it" },
-  "group: synthetic error": { issues: ["Stock is low | error | 1"], why: "The message says more than the function that sent it" },
   "group: default fingerprint without spaces": { issues: ["ValueError: Bad cart | error | 2"], why: "The spaces have no meaning" },
   "group: fingerprint parts that join to equal text": {
     issues: ["ValueError: Bad cart | error | 1", "ValueError: Bad cart | error | 1"],
@@ -97,9 +93,7 @@ test("a developer reads and finds the same data of real SDK events as in GlitchT
       // The parsers of the user agent write this name in different ways.
       if (browser) for (const key of ["browser", "browser.name"]) event.tags[key] = event.tags[key]!.replace("HeadlessChrome", "Headless Chrome");
       if (title === "Object.message") {
-        // The message says more than the function that sent it.
-        delete issues[title];
-        issues["Stock is low"] = event;
+        // The SDK sends no type for a message. GlitchTip shows "Error".
         event.exceptions = event.exceptions.map(([, value, frames]) => ["", value, frames]);
       }
     }
@@ -114,9 +108,9 @@ test("a developer reads and finds the same data of real SDK events as in GlitchT
   }
   const expectedSearches = JSON.parse(await readFile(new URL("../reference/searches.json", import.meta.url), "utf8")) as typeof found;
   for (const [search, all] of Object.entries(expectedSearches)) {
-    // The titles of these messages are different, thus their text finds them.
-    if (search === "query=stock+low") all.push("sdk browser-message | Stock is low", "sdk node-message | Stock is low");
-    expectedSearches[search] = all.map((text) => text.replace("Object.message", "Stock is low")).sort();
+    // Their title is a function, but the text of the message finds them too.
+    if (search === "query=stock+low") all.push("sdk browser-message | Object.message", "sdk node-message | Object.message");
+    expectedSearches[search] = all.sort();
   }
   expect(found).toEqual(expectedSearches);
 });

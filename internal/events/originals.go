@@ -48,7 +48,7 @@ func (o Original) apply(f *Frame) {
 	if o.File == "" {
 		return
 	}
-	f.Filename, f.Module, f.InApp = o.File, "", o.InApp
+	f.Filename, f.Module, f.InApp, f.Code = o.File, "", o.InApp, o.Code
 	if o.Function != "" {
 		f.Function = o.Function
 	}

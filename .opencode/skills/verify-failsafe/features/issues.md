@@ -27,6 +27,6 @@ Automated proof: `go test ./internal/events` for the rules, and `cd e2e && npx p
 ## Gotchas
 
 - The title and level of an issue come from its first stored event. When equal events arrive at the same moment, any of them can be the first.
-- JavaScript SDKs send a message as a synthetic error. Failsafe shows its text, and GlitchTip shows the function that sent it.
+- JavaScript SDKs send a message as a synthetic error. As in Sentry, the title is the function that sent it, and the stack trace makes the group. Search finds the text of the message.
 - A title has at most 100 characters, and a culprit 200.
 - The times come from the server, not from the clock of the application.

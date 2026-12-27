@@ -46,7 +46,12 @@ func TestFingerprintRules(t *testing.T) {
 		"an invalid fingerprint is the default": {base, event("Bad cart", `,"fingerprint":"cart"`), true},
 		"messages with equal text":              {`{"message":"Stock is low"}`, `{"logentry":{"formatted":"Stock is low"},"level":"warning"}`, true},
 		"messages with different parameters":    {`{"logentry":{"message":"Stock of %s","params":["pen"]}}`, `{"logentry":{"message":"Stock of %s","params":["book"]}}`, false},
-		"a synthetic error is a message":        {`{"message":"Stock is low"}`, `{"exception":[{"type":"Error","value":"Stock is low","mechanism":{"synthetic":true}}]}`, true},
+		"synthetic, without a stack trace":      {synthetic("Stock is low", ""), synthetic("Stock is high", ""), false},
+		"synthetic, equal place":                {synthetic("Stock is low", `{"filename":"/a.js","function":"check","lineno":3}`), synthetic("Stock is high", `{"filename":"/a.js","function":"check","lineno":5}`), true},
+		"synthetic, different code":             {synthetic("Stock is low", `{"filename":"/a.js","function":"check","context_line":"  low()"}`), synthetic("Stock is low", `{"filename":"/a.js","function":"check","context_line":"high()"}`), false},
+		"synthetic, different callers":          {synthetic("Stock is low", `{"filename":"/a.js","function":"one"},{"filename":"/a.js","function":"check"}`), synthetic("Stock is low", `{"filename":"/a.js","function":"two"},{"filename":"/a.js","function":"check"}`), false},
+		"synthetic, different libraries":        {synthetic("Stock is low", `{"filename":"/v1.js","function":"x"},{"filename":"/a.js","function":"check","in_app":true}`), synthetic("Stock is low", `{"filename":"/v2.js","function":"y"},{"filename":"/a.js","function":"check","in_app":true}`), true},
+		"synthetic, new host and version":       {synthetic("Stock is low", `{"filename":"https://a.example/a.js?v=1","function":"check"}`), synthetic("Stock is low", `{"filename":"https://b.example/a.js?v=2","function":"check"}`), true},
 		"a message is not an error":             {`{"message":"ValueError: Bad cart"}`, `{"exception":[{"type":"ValueError","value":"Bad cart"}]}`, false},
 	}
 	for name, test := range tests {
@@ -59,16 +64,22 @@ func TestFingerprintRules(t *testing.T) {
 	}
 }
 
+// synthetic is a message from a JavaScript SDK.
+func synthetic(message, frames string) string {
+	return `{"message":"` + message + `","exception":[{"value":"` + message + `","mechanism":{"synthetic":true},"stacktrace":{"frames":[` + frames + `]}}]}`
+}
+
 func TestSummary(t *testing.T) {
 	tests := map[string]struct{ event, title, culprit, level string }{
 		"error": {`{"platform":"python","exception":{"values":[{"type":"KeyError","value":"a"},{"type":"ValueError","value":"Bad cart\nLine 2",` + frames + `}]}}`,
 			"ValueError: Bad cart", "app.cart in load", "error"},
 		"javascript": {`{"platform":"node","exception":{"values":[{"type":"Error","value":"x","stacktrace":{"frames":[{"filename":"/app.js","function":"run"},{"filename":"/b.js"}]}}]}}`,
 			"Error: x", "?(/b.js)", "error"},
-		"transaction":      {`{"transaction":"/pay","exception":{"values":[{"type":"Error",` + frames + `}]}}`, "Error", "/pay", "error"},
-		"no type":          {`{"exception":{"values":[{"value":"lost"}]}}`, "Error: lost", "", "error"},
-		"synthetic":        {`{"exception":{"values":[{"type":"Error","value":"Stock is low","mechanism":{"synthetic":true},` + frames + `}]}}`, "Stock is low", "", "error"},
-		"synthetic, empty": {`{"exception":{"values":[{"type":"Error","mechanism":{"synthetic":true},` + frames + `}]}}`, "load", "", "error"},
+		"transaction":            {`{"transaction":"/pay","exception":{"values":[{"type":"Error",` + frames + `}]}}`, "Error", "/pay", "error"},
+		"no type":                {`{"exception":{"values":[{"value":"lost"}]}}`, "Error: lost", "", "error"},
+		"synthetic":              {`{"exception":{"values":[{"type":"Error","value":"Stock is low","mechanism":{"synthetic":true},` + frames + `}]}}`, "load", "", "error"},
+		"synthetic, no function": {synthetic("Stock is low", `{"filename":"/a.js"}`), "Error: Stock is low", "", "error"},
+		"synthetic, empty":       {`{"exception":{"values":[{"type":"Error","mechanism":{"synthetic":true},` + frames + `}]}}`, "load", "", "error"},
 		"stack in the thread": {`{"platform":"go","exception":[{"type":"Error","value":"x"}],"threads":{"values":[{"id":1},{"id":2,"current":true,` + frames + `}]}}`,
 			"Error: x", "app.cart in load", "error"},
 		"message":               {`{"message":"Stock is low","level":"warning","request":{"url":"https://a.example/x"}}`, "Stock is low", "https://a.example/x", "warning"},
