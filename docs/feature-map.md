@@ -48,11 +48,12 @@ The current behavior of Sentry decides how each feature behaves. Where it differ
 
 | Feature | Status | Test |
 | --- | --- | --- |
-| Group errors by their stack trace, as in Sentry | pending | |
+| Group errors by their stack trace, as in Sentry | in progress | |
 | Merge, unmerge, and delete issues | pending | |
 | Issue details: all tags, all events, event JSON, raw stack trace, and short ID | pending | |
 | Event trend in the issue list | pending | |
-| Rename and delete projects, and manage several DSNs | pending | |
+| Resolve an issue in a release | pending | |
+| Rename and delete projects, and manage several DSNs | in progress | |
 | Issue comments | pending | |
 | User feedback and the crash-report dialog | pending | |
 | Content Security Policy reports | pending | |
@@ -75,6 +76,7 @@ The current behavior of Sentry decides how each feature behaves. Where it differ
 | Create, edit, and delete several organizations | pending | |
 | Invite members and assign roles | pending | |
 | Teams and project access | pending | |
+| Assign issues to members and teams | pending | |
 | MFA: authenticator app, security key, and backup codes | pending | |
 | SSO: social login and OpenID Connect, for the instance and for one organization | pending | |
 | Notification preferences | pending | |
