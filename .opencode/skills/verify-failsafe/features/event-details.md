@@ -20,7 +20,7 @@ Click the title of an issue in `/issues`. `/issues/<id>` shows the last event. `
 1. `instance.sh setup`, and `dsn=$(instance.sh dsn)`.
 2. `cd e2e && node sdks.ts python rich "$dsn"`, two times. Open "RuntimeError: Cannot charge 20".
 3. Its cause "ZeroDivisionError: division by zero" is below it. The line `raise RuntimeError(...)` has a mark.
-4. The breadcrumb "Added book", the tag "payment card", the user "ana@example.com", and the context "order" show.
+4. The breadcrumb "Added book", the tag "payment" with the value "card", the user "ana@example.com", and the context "order" show.
 5. "Previous" and "First" go to the other event, and then "Next" and "Last" become active.
 6. Do step 2 again with `node`, `go`, and `browser`. The node event has library frames, and the browser event has a request.
 7. Look at the page at 390 px width too. Long lines of code scroll inside their box.

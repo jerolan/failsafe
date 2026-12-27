@@ -5,8 +5,8 @@ Failsafe sends an email or calls a webhook when an issue has enough events in a 
 ## Sub-features
 
 - Create, edit, and delete the rules of a project: number of events, minutes, environments, and recipients.
-- Send a test to a recipient before you save the rule.
-- An issue that meets a rule sends one alert for that rule, with a link to the issue. A regression does not send another one.
+- Send a test to a recipient before you save the rule. It shows the newest issue of the project, or "Failsafe test" if there is none.
+- An issue that meets a rule sends one alert for that rule, with a link to the issue. A regression does not send another one. Issues that meet the rule at the same time share one alert.
 - A failed delivery is tried again: 5 attempts in about 36 minutes. The page of the rule shows the result.
 - Each email address gets its own email. Without `SMTP_HOST`, Failsafe works, and the form explains that email is not configured.
 - Webhooks cannot reach the network of the server, unless the operator sets `ALLOW_PRIVATE_WEBHOOKS`.
@@ -47,6 +47,7 @@ Automated proof: `cd e2e && npx playwright test alerts email`. It compares the c
 ## Gotchas
 
 - Failsafe evaluates the rules every 15 seconds.
+- A new rule also sends an alert for an older issue that gets its events in the time of the rule. Wait one minute after the last event before you create a rule for a test.
 - An issue sends only one alert for a rule. To see another alert, send a different error or make a new rule.
 - A receiver or a person can get a message two times if the server dies before it stores the answer. The header `Failsafe-Delivery`, or the `Message-ID` of the email, is then the same.
 - In the log, an address that a member entered does not appear, because it can contain a secret.

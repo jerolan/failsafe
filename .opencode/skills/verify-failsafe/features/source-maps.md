@@ -43,5 +43,5 @@ Automated proof: `cd e2e && npx playwright test sourcemaps reference`, and `go t
 
 - An upload changes only events that arrive after it.
 - Version 4 changes the local files at each upload. Use `--no-rewrite` to prevent it.
-- A file can have 64 MB, and an upload 256 MB. A larger one gets a clear answer.
+- A file can have 64 MB. An upload can have 256 MB compressed, and 1 GB after decompression. A larger one gets a clear answer.
 - With a release, the `dist` of the event must be equal to the `dist` of the upload.

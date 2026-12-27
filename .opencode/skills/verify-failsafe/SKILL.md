@@ -43,7 +43,7 @@ await browser.close();
 
 Select elements by role and visible name. Each file in [features](features/README.md) gives the steps for one feature.
 
-`cd e2e && npm test` runs the automated proof with separate instances. It does not need `up`.
+`cd e2e && npm test` runs the automated proof with separate instances. It does not need `up`. If only `net::ERR_NETWORK_CHANGED` fails a test, the cause is this host: Chromium cancels requests when a new container gets an IPv6 address. CI turns off IPv6 for this. Run the test again, and do not add a retry to it.
 
 ## Evidence
 
