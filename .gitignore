@@ -1,0 +1,6 @@
+.env
+.worktrees/
+/bin/
+/.tmp/
+/test-results/
+node_modules/
