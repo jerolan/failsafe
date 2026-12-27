@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"strings"
 	"testing"
+	"time"
 )
 
 const frames = `"stacktrace":{"frames":[{"module":"app.cart","function":"load","in_app":true},{"module":"lib.http","function":"send","in_app":false}]}`
@@ -158,4 +159,26 @@ func FuzzSummary(f *testing.F) {
 			t.Fatalf("empty: %+v", one)
 		}
 	})
+}
+
+func TestSince(t *testing.T) {
+	now := time.Date(2026, 3, 10, 12, 0, 0, 0, time.UTC)
+	for text, want := range map[string]string{
+		`{}`:                                     "0001-01-01",
+		`{"timestamp":"soon"}`:                   "0001-01-01",
+		`{"timestamp":{"at":1}}`:                 "0001-01-01",
+		`{"timestamp":"2026-03-10T12:00:00Z"}`:   "2026-03-09",
+		`{"timestamp":"2026-03-11T11:00:00Z"}`:   "2026-03-10",
+		`{"timestamp":"2026-03-12T00:00:00Z"}`:   "0001-01-01",
+		`{"timestamp":1767225600}`:               "2025-12-31",
+		`{"timestamp":"2026-01-01T01:00+02:00"}`: "0001-01-01",
+	} {
+		payload, err := Read([]byte(text))
+		if err != nil {
+			t.Fatal(err)
+		}
+		if got := payload.Since(now).Format(time.DateOnly); got != want {
+			t.Errorf("%s: got %s, want %s", text, got, want)
+		}
+	}
 }
