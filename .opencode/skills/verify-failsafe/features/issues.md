@@ -40,3 +40,5 @@ Automated proof: `go test ./internal/events` for the rules, and `cd e2e && npx p
 4. Select both issues and confirm Delete. Repeat an error and check for one event at a new ID.
 
 Automated proof: `e2e/tests/moves.spec.ts` includes a restart during a large merge and two writers.
+
+For more than 50 fingerprints, select one, choose Next, select another, then choose Previous. Check that the first choice remains selected and that Unmerge moves both choices together. For a busy server, verify that a 409 asks you to try again and leaves the selection intact.
