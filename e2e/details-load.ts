@@ -24,7 +24,11 @@ async function measure() {
     return true;
   });
   const db = await Database.create();
-  const server = await Server.start(db, { memory: "512m" });
+  const image = await docker("image", "inspect", "-f", "{{.Id}}", process.env.FAILSAFE_IMAGE!);
+  const server = await Server.start(db, { memory: "512m", image });
+  const running = await docker("inspect", "-f", "{{.Image}}", server.container);
+  assert.equal(running, image);
+  console.log("running", process.env.FAILSAFE_IMAGE, running);
   await docker("update", "--cpus", "1", server.container);
   const { cookie } = await setUp(server);
   const dsn = dsnFor(await createProject(server, { cookie }), server);
