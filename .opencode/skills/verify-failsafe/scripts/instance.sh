@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Usage: instance.sh up | doctor | logs | restart | down
+# Usage: instance.sh up | setup-url | setup | doctor | logs | restart | down
 # VERIFY_NAME and VERIFY_PORT select the instance. Defaults: default, 18200.
 set -euo pipefail
 cd "$(dirname "$0")/../../../.."
@@ -25,6 +25,12 @@ doctor)
 	running=$(docker inspect -f '{{.Image}}' "$("${compose[@]}" ps -q failsafe)")
 	latest=$(docker image inspect -f '{{.Id}}' "$FAILSAFE_IMAGE")
 	if [ "$running" = "$latest" ]; then echo "image: current $FAILSAFE_IMAGE"; else echo "image: OLD. Run 'up' to use the current $FAILSAFE_IMAGE"; exit 1; fi
+	;;
+setup-url) "${compose[@]}" logs --no-log-prefix failsafe | grep -o 'http[^ ]*/setup#[a-z0-9]*' | tail -1 ;;
+setup)
+	code=$("$0" setup-url | cut -d'#' -f2)
+	curl -sS --fail-with-body "$FAILSAFE_URL/internal/setup" -d '{"code":"'"$code"'","organization":"Acme","email":"owner@example.com","password":"correct horse"}'
+	echo "created owner@example.com with the password: correct horse"
 	;;
 logs) "${compose[@]}" logs --no-log-prefix failsafe ;;
 restart) "${compose[@]}" restart failsafe && "${compose[@]}" up -d --wait ;;

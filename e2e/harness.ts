@@ -114,6 +114,11 @@ export class Server {
     return stdout + stderr;
   }
 
+  /** The operator reads the setup code in the server log. */
+  async setupCode() {
+    return (await this.logs()).match(/\/setup#(\w+)/)![1]!;
+  }
+
   /** Waits for a server that must refuse to start, and returns its message. */
   async failure() {
     const code = await docker("wait", this.container);
@@ -125,6 +130,19 @@ export class Server {
     await docker("start", this.container);
     await this.ready();
   }
+}
+
+export const owner = { email: "owner@example.com", password: "correct horse" };
+
+/** Creates the first user without a browser, and returns the session cookie. */
+export async function setUp(server: Server) {
+  const response = await fetch(`${server.url}/internal/setup`, {
+    method: "POST",
+    body: JSON.stringify({ code: await server.setupCode(), organization: "Acme", ...owner }),
+  });
+  if (!response.ok) throw new Error(`Setup failed: ${response.status} ${await response.text()}`);
+  const header = response.headers.get("set-cookie")!;
+  return { header, cookie: header.split(";")[0]! };
 }
 
 export const test = base.extend<{ database: Database; server: Server }>({

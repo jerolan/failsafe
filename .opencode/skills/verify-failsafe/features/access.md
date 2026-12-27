@@ -1,0 +1,30 @@
+# Set up, log in, and log out
+
+The operator creates the first user and organization in the browser. A stranger cannot, because the server log contains the setup code.
+
+## Sub-features
+
+- First-run setup with a code, once.
+- Log in with email and password. Five failed logins for one email in 5 minutes stop more attempts.
+- Log out, which ends the session on the server.
+
+## How to get to it (user POV)
+
+Open the server address. A new server shows "Set up Failsafe". A configured one shows "Log in to Failsafe". The "Log out" button is at the bottom of the sidebar.
+
+## Driving it with Playwright
+
+1. `instance.sh setup-url` prints the address with the setup code. Open it.
+2. Fill the labels `Organization name`, `Email`, and `Password`, and select the button `Create and log in`. The sidebar shows the organization name.
+3. Select `Log out`. The heading `Log in to Failsafe` appears.
+4. Log in with the same email and password.
+
+For work that only needs a session, `instance.sh setup` creates `owner@example.com` with the password `correct horse`, and organization `Acme`.
+
+Automated proof: `cd e2e && npx playwright test access`.
+
+## Gotchas
+
+- After the setup, the log of an earlier start still contains the old code. It does not work anymore.
+- A successful login clears the failure count of its email.
+- Cookies need HTTPS when `FAILSAFE_URL` starts with `https://`.

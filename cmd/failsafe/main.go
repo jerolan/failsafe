@@ -15,6 +15,8 @@ import (
 
 	"github.com/jerolan/failsafe/internal/config"
 	"github.com/jerolan/failsafe/internal/database"
+	"github.com/jerolan/failsafe/internal/identity"
+	"github.com/jerolan/failsafe/internal/schedule"
 	"github.com/jerolan/failsafe/internal/server"
 )
 
@@ -56,9 +58,15 @@ func serve() error {
 	}
 	defer pool.Close()
 
+	identities := identity.New(pool, cfg.URL)
+	setupCode, err := identities.SetupCode(ctx)
+	if err != nil {
+		return err
+	}
+
 	httpServer := &http.Server{
 		Addr:              fmt.Sprintf(":%d", cfg.Port),
-		Handler:           server.New(server.Options{DB: pool, Version: version}),
+		Handler:           server.New(server.Options{DB: pool, Version: version, Identity: identities}),
 		ReadHeaderTimeout: 10 * time.Second,
 		ReadTimeout:       60 * time.Second,
 		WriteTimeout:      90 * time.Second,
@@ -72,6 +80,12 @@ func serve() error {
 		slog.Warn("FAILSAFE_URL is not set. DSNs and links work only on this computer. Set it to the public address of this server.", "using", cfg.URL)
 	}
 	slog.Info("ready", "version", version, "port", cfg.Port, "url", cfg.URL)
+
+	if setupCode != "" {
+		slog.Info("create the first user at this address", "url", cfg.URL+"/setup#"+setupCode)
+	}
+
+	go schedule.Every(ctx, pool, "delete expired sessions", time.Hour, identities.DeleteExpired)
 
 	failed := make(chan error, 1)
 	go func() { failed <- httpServer.Serve(listener) }()

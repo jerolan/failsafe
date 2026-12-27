@@ -10,7 +10,7 @@ const repository = join(import.meta.dirname, "../..");
 
 test("the image starts on an empty database and serves the UI", async ({ server, page }) => {
   await page.goto(server.url);
-  await expect(page.getByRole("heading", { name: "Failsafe" })).toBeVisible();
+  await expect(page.getByRole("heading", { name: "Set up Failsafe" })).toBeVisible();
   expect(await docker("image", "inspect", "-f", "{{.Config.User}}", process.env.FAILSAFE_IMAGE!)).not.toMatch(/^(|0|root)$/);
 });
 

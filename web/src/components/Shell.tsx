@@ -1,0 +1,43 @@
+import { useMutation, useQueryClient } from "@tanstack/react-query";
+import { NavLink, Outlet } from "react-router";
+import { api, type Member } from "../api";
+import { Logo } from "./Logo";
+
+export function Shell({ member }: { member: Member }) {
+  const client = useQueryClient();
+  const logout = useMutation({
+    mutationFn: () => api("/logout", { method: "POST" }),
+    onSuccess: () => {
+      client.clear();
+      window.location.assign("/login");
+    },
+  });
+  return (
+    <div className="shell">
+      <a className="skip" href="#content">
+        Skip to content
+      </a>
+      <header className="sidebar">
+        <div className="brand">
+          <Logo />
+          <span>{member.organization.name}</span>
+        </div>
+        <nav aria-label="Main">
+          <NavLink to="/" end>
+            Home
+          </NavLink>
+        </nav>
+        <div className="account">
+          <span title={member.email}>{member.name || member.email}</span>
+          <button className="link" onClick={() => logout.mutate()} disabled={logout.isPending}>
+            Log out
+          </button>
+          {logout.isError && <small role="alert">{logout.error.message}</small>}
+        </div>
+      </header>
+      <main id="content">
+        <Outlet />
+      </main>
+    </div>
+  );
+}

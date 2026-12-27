@@ -1,0 +1,50 @@
+import { useQuery } from "@tanstack/react-query";
+import { Navigate, Route, Routes, useLocation } from "react-router";
+import { api, type Session } from "./api";
+import { ErrorMessage, Loading } from "./components/feedback";
+import { Shell } from "./components/Shell";
+import { Home } from "./pages/Home";
+import { Login } from "./pages/Login";
+import { NotFound } from "./pages/NotFound";
+import { Setup } from "./pages/Setup";
+
+export function App() {
+  const session = useQuery({ queryKey: ["session"], queryFn: ({ signal }) => api<Session>("/session", { signal }), staleTime: 60_000 });
+  const location = useLocation();
+
+  if (session.isPending) return <Loading />;
+  if (session.isError) {
+    return (
+      <main className="narrow">
+        <ErrorMessage error={session.error} onRetry={() => session.refetch()} />
+      </main>
+    );
+  }
+  if (session.data.setup_required) {
+    return (
+      <Routes>
+        <Route path="/setup" element={<Setup />} />
+        <Route path="*" element={<Navigate to="/setup" replace />} />
+      </Routes>
+    );
+  }
+  if (!session.data.member) {
+    const from = location.pathname + location.search;
+    return (
+      <Routes>
+        <Route path="/login" element={<Login />} />
+        <Route path="*" element={<Navigate to="/login" replace state={{ from }} />} />
+      </Routes>
+    );
+  }
+  return (
+    <Routes>
+      <Route path="/login" element={<Navigate to={(location.state as { from?: string } | null)?.from ?? "/"} replace />} />
+      <Route path="/setup" element={<Navigate to="/" replace />} />
+      <Route element={<Shell member={session.data.member} />}>
+        <Route index element={<Home />} />
+        <Route path="*" element={<NotFound />} />
+      </Route>
+    </Routes>
+  );
+}

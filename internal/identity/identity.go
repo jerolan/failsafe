@@ -1,0 +1,315 @@
+// Package identity owns users, organizations, sessions, and access.
+package identity
+
+import (
+	"context"
+	"crypto/rand"
+	"crypto/sha256"
+	"encoding/base64"
+	"errors"
+	"net/http"
+	"net/mail"
+	"strings"
+	"time"
+
+	"github.com/jackc/pgx/v5"
+	"github.com/jackc/pgx/v5/pgxpool"
+
+	"github.com/jerolan/failsafe/internal/httpapi"
+)
+
+const (
+	sessionCookie    = "failsafe_session"
+	sessionLifetime  = 30 * 24 * time.Hour
+	maxLoginFailures = 5
+	loginWindow      = 5 * time.Minute
+	minPassword      = 8
+	maxPassword      = 256
+)
+
+// Service manages users and their sessions.
+type Service struct {
+	db     *pgxpool.Pool
+	secure bool // cookies need HTTPS
+}
+
+// New returns the identity service. The public URL decides the cookie security.
+func New(db *pgxpool.Pool, publicURL string) *Service {
+	return &Service{db: db, secure: strings.HasPrefix(publicURL, "https://")}
+}
+
+// Member is the person who makes a request, in their organization.
+type Member struct {
+	UserID       int64        `json:"-"`
+	Email        string       `json:"email"`
+	Name         string       `json:"name"`
+	Role         string       `json:"role"`
+	Organization Organization `json:"organization"`
+}
+
+// Organization is the top-level owner of projects.
+type Organization struct {
+	ID   int64  `json:"-"`
+	Name string `json:"name"`
+	Slug string `json:"slug"`
+}
+
+type contextKey struct{}
+
+// From returns the member of an authenticated request.
+func From(ctx context.Context) *Member {
+	member, _ := ctx.Value(contextKey{}).(*Member)
+	return member
+}
+
+// SetupCode returns the code for the first-run setup, or an empty string after
+// the setup is complete.
+func (s *Service) SetupCode(ctx context.Context) (string, error) {
+	var code string
+	err := s.db.QueryRow(ctx, "select code from setup").Scan(&code)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return "", nil
+	}
+	return code, err
+}
+
+// Register adds the routes that work without a session.
+func (s *Service) Register(mux *http.ServeMux) {
+	mux.Handle("GET /internal/session", httpapi.Handler(s.getSession))
+	mux.Handle("POST /internal/setup", httpapi.Handler(s.postSetup))
+	mux.Handle("POST /internal/login", httpapi.Handler(s.postLogin))
+	mux.Handle("POST /internal/logout", httpapi.Handler(s.postLogout))
+}
+
+// Require rejects requests without a valid session.
+func (s *Service) Require(next http.Handler) http.Handler {
+	return httpapi.Handler(func(w http.ResponseWriter, r *http.Request) error {
+		member, err := s.member(r)
+		if err != nil {
+			return err
+		}
+		if member == nil {
+			return httpapi.Fail(http.StatusUnauthorized, "Log in to continue")
+		}
+		next.ServeHTTP(w, r.WithContext(context.WithValue(r.Context(), contextKey{}, member)))
+		return nil
+	})
+}
+
+func (s *Service) member(r *http.Request) (*Member, error) {
+	cookie, err := r.Cookie(sessionCookie)
+	if err != nil {
+		return nil, nil
+	}
+	var m Member
+	err = s.db.QueryRow(r.Context(), `
+		select u.id, u.email, u.name, m.role, o.id, o.name, o.slug
+		from sessions s join users u on u.id = s.user_id
+		join members m on m.user_id = u.id join organizations o on o.id = m.organization_id
+		where s.token_hash = $1 and s.expires_at > now()
+		order by m.created_at limit 1`, hashToken(cookie.Value)).
+		Scan(&m.UserID, &m.Email, &m.Name, &m.Role, &m.Organization.ID, &m.Organization.Name, &m.Organization.Slug)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return nil, nil
+	}
+	return &m, err
+}
+
+func (s *Service) getSession(w http.ResponseWriter, r *http.Request) error {
+	member, err := s.member(r)
+	if err != nil {
+		return err
+	}
+	code, err := s.SetupCode(r.Context())
+	if err != nil {
+		return err
+	}
+	return httpapi.Write(w, http.StatusOK, map[string]any{"member": member, "setup_required": code != ""})
+}
+
+func (s *Service) postSetup(w http.ResponseWriter, r *http.Request) error {
+	var input struct{ Code, Organization, Name, Email, Password string }
+	if err := httpapi.Read(w, r, &input); err != nil {
+		return err
+	}
+	organization := strings.TrimSpace(input.Organization)
+	slug := httpapi.Slug(organization)
+	if organization == "" || len(organization) > 100 {
+		return httpapi.Invalid("organization", "Enter an organization name of up to 100 characters")
+	}
+	if slug == "" {
+		slug = "organization"
+	}
+	email, err := validEmail(input.Email)
+	if err != nil {
+		return err
+	}
+	if len(input.Password) < minPassword || len(input.Password) > maxPassword {
+		return httpapi.Invalid("password", "Use a password of 8 to 256 characters")
+	}
+
+	// Reject a wrong code before the expensive password hash.
+	code, err := s.SetupCode(r.Context())
+	if err != nil {
+		return err
+	}
+	if code == "" {
+		return httpapi.Fail(http.StatusConflict, "Setup is already complete. Log in instead")
+	}
+	wrongCode := &httpapi.Error{Status: http.StatusForbidden, Field: "code", Detail: "The setup code is not correct. Copy it from the server log"}
+	if strings.TrimSpace(input.Code) != code {
+		return wrongCode
+	}
+	hash, err := hashPassword(r.Context(), input.Password)
+	if err != nil {
+		return err
+	}
+
+	var token string
+	err = pgx.BeginFunc(r.Context(), s.db, func(tx pgx.Tx) error {
+		// The delete lets only one of several requests continue.
+		tag, err := tx.Exec(r.Context(), "delete from setup where code = $1", code)
+		if err != nil {
+			return err
+		}
+		if tag.RowsAffected() == 0 {
+			return httpapi.Fail(http.StatusConflict, "Setup is already complete. Log in instead")
+		}
+		var userID int64
+		err = tx.QueryRow(r.Context(), `
+			with o as (insert into organizations (name, slug) values ($1, $2) returning id),
+			     u as (insert into users (email, name, password_hash) values ($3, $4, $5) returning id),
+			     m as (insert into members (organization_id, user_id, role) select o.id, u.id, 'owner' from o, u)
+			select id from u`, organization, slug, email, strings.TrimSpace(input.Name), hash).Scan(&userID)
+		if err != nil {
+			return err
+		}
+		token, err = createSession(r.Context(), tx, userID)
+		return err
+	})
+	if err != nil {
+		return err
+	}
+	s.setCookie(w, token, int(sessionLifetime.Seconds()))
+	w.WriteHeader(http.StatusNoContent)
+	return nil
+}
+
+func (s *Service) postLogin(w http.ResponseWriter, r *http.Request) error {
+	var input struct{ Email, Password string }
+	if err := httpapi.Read(w, r, &input); err != nil {
+		return err
+	}
+	email := strings.ToLower(strings.TrimSpace(input.Email))
+	if len(email) > 254 || len(input.Password) > maxPassword {
+		return httpapi.Fail(http.StatusBadRequest, "The email or password is not correct")
+	}
+
+	// Count the attempt before the check, so that parallel requests to several
+	// replicas cannot pass the limit.
+	limit := "login:" + email
+	allowed, err := s.allow(r.Context(), limit, maxLoginFailures, loginWindow)
+	if err != nil {
+		return err
+	}
+	if !allowed {
+		return httpapi.Fail(http.StatusTooManyRequests, "Too many failed logins. Wait 5 minutes and try again")
+	}
+
+	var userID int64
+	var hash string
+	err = s.db.QueryRow(r.Context(), "select id, password_hash from users where lower(email) = $1", email).Scan(&userID, &hash)
+	unknown := errors.Is(err, pgx.ErrNoRows)
+	if err != nil && !unknown {
+		return err
+	}
+	// An unknown email takes the same time as a wrong password.
+	correct, err := checkPassword(r.Context(), input.Password, hash)
+	if err != nil {
+		return err
+	}
+	if unknown || !correct {
+		return httpapi.Fail(http.StatusBadRequest, "The email or password is not correct")
+	}
+
+	if _, err := s.db.Exec(r.Context(), "delete from rate_limits where key = $1", limit); err != nil {
+		return err
+	}
+	token, err := createSession(r.Context(), s.db, userID)
+	if err != nil {
+		return err
+	}
+	s.setCookie(w, token, int(sessionLifetime.Seconds()))
+	w.WriteHeader(http.StatusNoContent)
+	return nil
+}
+
+func (s *Service) postLogout(w http.ResponseWriter, r *http.Request) error {
+	if cookie, err := r.Cookie(sessionCookie); err == nil {
+		if _, err := s.db.Exec(r.Context(), "delete from sessions where token_hash = $1", hashToken(cookie.Value)); err != nil {
+			return err
+		}
+	}
+	s.setCookie(w, "", -1)
+	w.WriteHeader(http.StatusNoContent)
+	return nil
+}
+
+// allow counts one attempt and reports whether it is within the limit. All
+// replicas share the count.
+func (s *Service) allow(ctx context.Context, key string, limit int, window time.Duration) (bool, error) {
+	var count int
+	err := s.db.QueryRow(ctx, `
+		insert into rate_limits as l (key, count, resets_at) values ($1, 1, now() + $2)
+		on conflict (key) do update set
+			count = case when l.resets_at <= now() then 1 else l.count + 1 end,
+			resets_at = case when l.resets_at <= now() then excluded.resets_at else l.resets_at end
+		returning count`, key, window).Scan(&count)
+	return count <= limit, err
+}
+
+// DeleteExpired removes old sessions and rate limits.
+func (s *Service) DeleteExpired(ctx context.Context) error {
+	_, err := s.db.Exec(ctx, "with s as (delete from sessions where expires_at <= now()) delete from rate_limits where resets_at <= now()")
+	return err
+}
+
+type queryer interface {
+	QueryRow(ctx context.Context, sql string, args ...any) pgx.Row
+}
+
+func createSession(ctx context.Context, db queryer, userID int64) (string, error) {
+	token := NewToken()
+	var ok bool
+	err := db.QueryRow(ctx, "insert into sessions (token_hash, user_id, expires_at) values ($1, $2, now() + $3) returning true",
+		hashToken(token), userID, sessionLifetime).Scan(&ok)
+	return token, err
+}
+
+func (s *Service) setCookie(w http.ResponseWriter, value string, maxAge int) {
+	http.SetCookie(w, &http.Cookie{
+		Name: sessionCookie, Value: value, Path: "/", MaxAge: maxAge,
+		HttpOnly: true, Secure: s.secure, SameSite: http.SameSiteLaxMode,
+	})
+}
+
+// NewToken returns 256 random bits as text.
+func NewToken() string {
+	random := make([]byte, 32)
+	_, _ = rand.Read(random) // It never returns an error.
+	return base64.RawURLEncoding.EncodeToString(random)
+}
+
+func hashToken(token string) []byte {
+	hash := sha256.Sum256([]byte(token))
+	return hash[:]
+}
+
+func validEmail(input string) (string, error) {
+	email := strings.TrimSpace(input)
+	address, err := mail.ParseAddress(email)
+	if err != nil || address.Address != email || len(email) > 254 {
+		return "", httpapi.Invalid("email", "Enter a valid email address")
+	}
+	return email, nil
+}
