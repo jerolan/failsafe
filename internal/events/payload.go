@@ -156,7 +156,7 @@ func (p Payload) Summary() Summary {
 	message := p.message()
 	s := Summary{Level: level(p.Level)}
 	main := p.group(&s, message)
-	title := message
+	title := firstLine(message)
 	if len(exceptions) > 0 {
 		title = exceptions[main].title()
 	}
@@ -214,7 +214,7 @@ func (p Payload) culprit(exceptions []Exception) string {
 		}
 		break
 	}
-	if place := p.Stacktrace.find(func(f Frame) string { return f.place(p.Platform) }); place != "" {
+	if place := p.Stacktrace.find(func(f Frame) string { return f.place(p.Platform) }); len(exceptions) == 0 && place != "" {
 		return place
 	}
 	return string(p.Request.URL)

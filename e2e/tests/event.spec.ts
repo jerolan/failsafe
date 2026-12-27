@@ -85,7 +85,7 @@ test("application frames show first, and library frames when the developer asks"
   const frames = [frame("server", false), frame("cart", true), frame("orm", false), frame("model", true), frame("driver", false)];
   await send(dsn, { exception: { values: [{ type: "ValueError", value: "Bad cart", stacktrace: { frames } }] } });
   await openIssue(server, page, "ValueError: Bad cart");
-  const names = region(page, "Exception").locator("summary");
+  const names = region(page, "Exception").getByRole("listitem");
   await expect(names).toHaveText([/model/, /cart/]);
   // The most recent call in the application is open.
   await expect(page.getByText("call_model()")).toBeVisible();
@@ -248,7 +248,7 @@ test("node_modules frames marked in app stay out of the culprit and initial stac
   }
   expect(await listIssues(server, { cookie })).toMatchObject([{ culprit: "charge(/app.js)", event_count: 2 }]);
   await openIssue(server, page, "Fault: Offline");
-  const names = region(page, "Exception").locator("summary");
+  const names = region(page, "Exception").getByRole("listitem");
   await expect(names).toHaveText([/charge/]);
   await page.getByRole("button", { name: /Show 1 library frame/ }).click();
   await expect(names).toHaveText([/reconnect/, /charge/]);

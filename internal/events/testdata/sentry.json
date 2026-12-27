@@ -8423,7 +8423,7 @@
     "same": true,
     "answers": [
       {
-        "title": "ExceptionGroup: many",
+        "title": "A: x",
         "culprit": "",
         "variants": [
           "app"
@@ -9084,6 +9084,230 @@
         "culprit": "",
         "variants": [
           "default"
+        ]
+      }
+    ]
+  },
+  {
+    "name": "rx wrapper",
+    "events": [
+      {
+        "platform": "java",
+        "exception": {
+          "values": [
+            {
+              "type": "Fault",
+              "value": "expired",
+              "mechanism": {
+                "type": "generic",
+                "exception_id": 1,
+                "parent_id": 0
+              }
+            },
+            {
+              "type": "UndeliverableException",
+              "module": "io.reactivex.rxjava3.exceptions",
+              "value": "unexpected",
+              "mechanism": {
+                "type": "generic",
+                "exception_id": 0
+              }
+            }
+          ]
+        }
+      },
+      {
+        "platform": "java",
+        "exception": {
+          "values": [
+            {
+              "type": "Fault",
+              "value": "expired",
+              "mechanism": {
+                "type": "generic",
+                "exception_id": 1,
+                "parent_id": 0
+              }
+            },
+            {
+              "type": "CompositeException",
+              "module": "io.reactivex.rxjava3.exceptions",
+              "value": "unexpected",
+              "mechanism": {
+                "type": "generic",
+                "exception_id": 0
+              }
+            }
+          ]
+        }
+      }
+    ],
+    "same": false,
+    "answers": [
+      {
+        "title": "Fault: expired",
+        "culprit": "",
+        "variants": [
+          "app"
+        ]
+      },
+      {
+        "title": "Fault: expired",
+        "culprit": "",
+        "variants": [
+          "app"
+        ]
+      }
+    ]
+  },
+  {
+    "name": "diagnostics",
+    "events": [
+      {
+        "platform": "java",
+        "exception": {
+          "values": [
+            {
+              "type": "DiagnosticCoroutineContextException",
+              "module": "kotlinx.coroutines.internal",
+              "value": "unexpected",
+              "mechanism": {
+                "type": "generic",
+                "exception_id": 1,
+                "parent_id": 0
+              }
+            },
+            {
+              "type": "Fault",
+              "value": "expired",
+              "mechanism": {
+                "type": "generic",
+                "exception_id": 0
+              }
+            }
+          ]
+        }
+      },
+      {
+        "platform": "java",
+        "exception": {
+          "values": [
+            {
+              "type": "DiagnosticComposeException",
+              "module": "androidx.compose.runtime.tooling",
+              "value": "unexpected",
+              "mechanism": {
+                "type": "generic",
+                "exception_id": 1,
+                "parent_id": 0
+              }
+            },
+            {
+              "type": "Fault",
+              "value": "expired",
+              "mechanism": {
+                "type": "generic",
+                "exception_id": 0
+              }
+            }
+          ]
+        }
+      }
+    ],
+    "same": false,
+    "answers": [
+      {
+        "title": "Fault: expired",
+        "culprit": "",
+        "variants": [
+          "app"
+        ]
+      },
+      {
+        "title": "Fault: expired",
+        "culprit": "",
+        "variants": [
+          "app"
+        ]
+      }
+    ]
+  },
+  {
+    "name": "two lines",
+    "events": [
+      {
+        "message": "Checkout\nfailed\ntax"
+      },
+      {
+        "message": "Checkout\nfailed\nfreight"
+      }
+    ],
+    "same": true,
+    "answers": [
+      {
+        "title": "Checkout",
+        "culprit": "",
+        "variants": [
+          "default"
+        ]
+      },
+      {
+        "title": "Checkout",
+        "culprit": "",
+        "variants": [
+          "default"
+        ]
+      }
+    ]
+  },
+  {
+    "name": "chain",
+    "events": [
+      {
+        "platform": "python",
+        "exception": {
+          "values": [
+            {
+              "type": "Timeout",
+              "value": "expired"
+            },
+            {
+              "type": "Fault",
+              "value": "failed"
+            }
+          ]
+        }
+      },
+      {
+        "platform": "python",
+        "exception": {
+          "values": [
+            {
+              "type": "Abort",
+              "value": "expired"
+            },
+            {
+              "type": "Fault",
+              "value": "failed"
+            }
+          ]
+        }
+      }
+    ],
+    "same": false,
+    "answers": [
+      {
+        "title": "Fault: failed",
+        "culprit": "",
+        "variants": [
+          "app"
+        ]
+      },
+      {
+        "title": "Fault: failed",
+        "culprit": "",
+        "variants": [
+          "app"
         ]
       }
     ]

@@ -6,5 +6,5 @@ Run `python3 record.py` in this directory with Docker and the image pinned in `r
 | --- | --- |
 | Digest bytes | Failsafe retains its length-delimited SDK fingerprint encoding across upgrades. Only equality matters. |
 | Native demangling outside the corpus | Native symbol processing belongs to section 7. |
-| `exception group`, first title | The offline judge computes the title before grouping sets `main_exception_id`. Use the single distinct cause A instead of the wrapper, as in Sentry after grouping. |
 
+No recorded pair needs an exception. The judge materializes titles after grouping, as `EventManager` does for issue metadata. The earlier offline judge computed them before grouping, so it missed the main cause of an exception group.

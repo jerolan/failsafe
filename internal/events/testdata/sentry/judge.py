@@ -19,9 +19,12 @@ for line in sys.stdin:
         normalize_stacktraces_for_grouping(d, load_grouping_config(conf))
         d.setdefault("fingerprint", ["{{ default }}"])
         apply_server_side_fingerprinting(d, fp)
-        t = get_event_type(d); d.update(materialize_metadata(d, t, t.get_metadata(d)))
         e = eventstore.backend.create_event(project_id=1, data=d); e.project = mock.Mock(id=1)
         v = e.get_grouping_variants()
+        # Grouping can choose a main exception. Materialize its title afterwards.
+        d = e.data
+        t = get_event_type(d)
+        d.update(materialize_metadata(d, t, t.get_metadata(d)))
         out = {"title": d.get("title"), "culprit": d.get("culprit"), "hashes": e.get_hashes(), "variants": {k: x.description for k, x in v.items() if x.contributes}}
     except Exception as x:
         out = {"error": repr(x)[:300]}

@@ -32,7 +32,7 @@ const decisions: Record<string, Partial<Observation> & { why: string }> = {
     issues: ["ValueError: Bad cart | error | 1", "ValueError: Bad cart | error | 1"],
     why: "Different fingerprints are different issues",
   },
-  "group: message with more than one line": { issues: ["Line 1 Line 2 | error | 1"], why: "A title is one line" },
+  "group: message with more than one line": { issues: ["Line 1 | error | 1"], why: "Sentry uses the first line as the issue title" },
 };
 
 test("Failsafe answers, stores, and groups like GlitchTip", async ({ server, database }) => {

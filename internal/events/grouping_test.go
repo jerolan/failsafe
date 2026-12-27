@@ -34,11 +34,6 @@ func TestSentryGrouping(t *testing.T) {
 				s := read(t, string(event))
 				summaries[i] = s
 				want := pair.Answers[i]
-				// The judge materializes metadata before grouping selects the
-				// single distinct cause. Failsafe has it available at title time.
-				if pair.Name == "exception group" && i == 0 {
-					want.Title = "A: x"
-				}
 				if s.Title != want.Title || s.Culprit != want.Culprit || s.Variants != strings.Join(want.Variants, ",") {
 					t.Errorf("event %d: got %q %q %q, want %+v", i, s.Title, s.Culprit, s.Variants, want)
 				}
@@ -54,7 +49,7 @@ func TestSentryGrouping(t *testing.T) {
 
 func FuzzGrouping(f *testing.F) {
 	f.Add("payment 123 at 10.34.2.1", "javascript", "app.run")
-	f.Add(strings.Repeat("a.", 10000), "java", "lambda$1")
+	f.Add("a.b.c.d", "java", "lambda$1")
 	f.Fuzz(func(t *testing.T, message, platform, function string) {
 		p := Payload{Platform: platform, Message: Message{Formatted: message}}
 		if p.Summary() != p.Summary() || parameterize(message) != parameterize(message) {
@@ -65,4 +60,20 @@ func FuzzGrouping(f *testing.F) {
 			t.Fatal("unstable stack")
 		}
 	})
+}
+
+func TestLargeGroupingInputs(t *testing.T) {
+	// Include many partial hostname matches and variable references to a
+	// single long message. Neither may multiply the input size without bound.
+	message := strings.Repeat("a.", 10000)
+	if parameterize(message) != message {
+		t.Fatal("messages above the parameterization limit must stay intact")
+	}
+	p := Payload{Message: Message{Formatted: message}}
+	for range 20000 {
+		p.Fingerprint = append(p.Fingerprint, "{{ raw_message }}")
+	}
+	if p.Summary() != p.Summary() {
+		t.Fatal("unstable expanded fingerprint")
+	}
 }

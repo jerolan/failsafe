@@ -76,6 +76,16 @@ pair('exception before thread',*[dict(error('go',[]),threads=dict(values=[dict(c
 pair('standalone',*[dict(platform='python',stacktrace=dict(frames=[dict(f,function=x)])) for x in 'ab'])
 pair('underscores',*[dict(message='Could not read account_'+x+'.txt') for x in ['12','42']])
 pair('empty synthetic',*[dict(platform='python',message=x,exception=dict(values=[dict(type='Error',mechanism=dict(type='generic',synthetic=True))])) for x in 'ab'])
+def wrappers(module, wrapper, diagnostic):
+    cause = dict(type='Fault',value='expired',mechanism=dict(type='generic',exception_id=int(not diagnostic)))
+    outer = dict(type=wrapper,module=module,value='unexpected',mechanism=dict(type='generic',exception_id=int(diagnostic)))
+    child,root = (outer,cause) if diagnostic else (cause,outer)
+    child['mechanism']['parent_id'] = 0
+    return dict(platform='java',exception=dict(values=[child,root]))
+pair('rx wrapper',*[wrappers('io.reactivex.rxjava3.exceptions',x,False) for x in ['UndeliverableException','CompositeException']])
+pair('diagnostics',wrappers('kotlinx.coroutines.internal','DiagnosticCoroutineContextException',True),wrappers('androidx.compose.runtime.tooling','DiagnosticComposeException',True))
+pair('two lines',*[dict(message='Checkout\nfailed\n'+x) for x in ['tax','freight']])
+pair('chain',*[dict(platform='python',exception=dict(values=[dict(type=x,value='expired'),dict(type='Fault',value='failed')])) for x in ['Timeout','Abort']])
 lines = ''.join(json.dumps([name+str(i),event])+'\n' for name,events in cases.items() for i,event in enumerate(events))
 answers = dict(map(json.loads,subprocess.check_output(['./run.sh'],input=lines,text=True).splitlines()))
 rows = []
