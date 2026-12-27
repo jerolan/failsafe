@@ -7,6 +7,7 @@
 // of the repository, readable only by you.
 import { readFile } from "node:fs/promises";
 import { parseEnv } from "node:util";
+import { chromium } from "@playwright/test";
 import { createProject, dsnFor, listIssues, type Project, type Server, until } from "./harness.ts";
 import { prepareSdks, runSdk } from "./sdks.ts";
 
@@ -50,6 +51,25 @@ if (code !== 0) throw new Error(output);
 await until("one more event", async () => (await events()) > total);
 if ((await events()) !== total + 1) throw new Error("The telemetry was stored as events");
 console.log(`telemetry of the Node.js SDK: ${total} -> ${total + 1} events`);
+
+// A developer opens the first message, and moves to the last one.
+const browser = await chromium.launch();
+try {
+  const page = await browser.newPage({ baseURL: url });
+  await page.goto("/issues");
+  await page.getByLabel("Email").fill(settings.FAILSAFE_EMAIL!);
+  await page.getByLabel("Password").fill(settings.FAILSAFE_PASSWORD!);
+  await page.getByRole("button", { name: "Log in" }).click();
+  await page.getByRole("link", { name: text }).click();
+  await page.getByRole("link", { name: "First" }).click();
+  await page.getByRole("link", { name: "Last" }).click();
+  await page.getByRole("region", { name: "Tags" }).getByRole("row", { name: "release billing@2.0.1" }).waitFor();
+  console.log(`detail in the browser: ${new URL(page.url()).pathname}`);
+  await page.getByRole("button", { name: "Log out" }).click();
+  await page.getByRole("button", { name: "Log in" }).waitFor();
+} finally {
+  await browser.close();
+}
 
 await fetch(`${url}/internal/logout`, { method: "POST", headers: session });
 console.log("ok");

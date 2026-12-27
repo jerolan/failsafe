@@ -28,6 +28,5 @@ Automated proof: `go test ./internal/events` for the rules, and `cd e2e && npx p
 
 - The title and level of an issue come from its first stored event. When equal events arrive at the same moment, any of them can be the first.
 - JavaScript SDKs send a message as a synthetic error. Failsafe shows its text, and GlitchTip shows the function that sent it.
-- The list has only the 100 issues with the latest events.
 - A title has at most 100 characters, and a culprit 200.
 - The times come from the server, not from the clock of the application.

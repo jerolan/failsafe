@@ -35,6 +35,7 @@ type Event struct {
 	ID        [16]byte
 	JSON      []byte
 	Summary   Summary
+	Tags      []Field
 }
 
 // Store writes events in batches. Events that arrive together share one
@@ -139,9 +140,21 @@ func (s *Store) insert(batch []pending) error {
 	n := len(batch)
 	projects, ids, data := make([]int64, n), make([][16]byte, n), make([][]byte, n)
 	fingerprints, titles, culprits, levels := make([][16]byte, n), make([]string, n), make([]string, n), make([]string, n)
+	search := make([]string, n)
 	for i, e := range batch {
 		projects[i], ids[i], data[i] = e.ProjectID, e.ID, e.data
 		fingerprints[i], titles[i], culprits[i], levels[i] = e.Summary.Fingerprint, e.Summary.Title, e.Summary.Culprit, e.Summary.Level
+		search[i] = e.Summary.Search
+	}
+	// One row for each tag.
+	var tagProjects []int64
+	var tagEvents [][16]byte
+	var keys, values []string
+	for _, e := range batch {
+		for _, tag := range e.Tags {
+			tagProjects, tagEvents = append(tagProjects, e.ProjectID), append(tagEvents, e.ID)
+			keys, values = append(keys, tag.Key), append(values, tag.Value)
+		}
 	}
 	var err error
 	for attempt := range attempts {
@@ -152,8 +165,8 @@ func (s *Store) insert(batch []pending) error {
 		ctx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
 		// PostgreSQL runs one batch as one transaction.
 		var both pgx.Batch
-		both.Queue(insertIssues, projects, ids, fingerprints, titles, culprits, levels)
-		both.Queue(insertEvents, projects, ids, fingerprints, data)
+		both.Queue(insertIssues, projects, ids, fingerprints, titles, culprits, levels, search)
+		both.Queue(insertEvents, projects, ids, fingerprints, data, tagProjects, tagEvents, keys, values)
 		err = s.db.SendBatch(ctx, &both).Close()
 		cancel()
 		if err == nil || !temporary(err) {
@@ -167,10 +180,10 @@ func (s *Store) insert(batch []pending) error {
 // insertIssues creates the issues that are missing, without events yet. If
 // another replica creates the same issue, it waits for that transaction.
 const insertIssues = `
-	insert into issues (project_id, fingerprint, title, culprit, level, first_seen, last_seen)
-	select distinct on (n.project_id, n.fingerprint) n.project_id, n.fingerprint, n.title, n.culprit, n.level, now(), now()
-	from unnest($1::bigint[], $2::uuid[], $3::uuid[], $4::text[], $5::text[], $6::text[])
-		as n (project_id, event_id, fingerprint, title, culprit, level)
+	insert into issues (project_id, fingerprint, title, culprit, level, search, first_seen, last_seen)
+	select distinct on (n.project_id, n.fingerprint) n.project_id, n.fingerprint, n.title, n.culprit, n.level, n.search, now(), now()
+	from unnest($1::bigint[], $2::uuid[], $3::uuid[], $4::text[], $5::text[], $6::text[], $7::text[])
+		as n (project_id, event_id, fingerprint, title, culprit, level, search)
 	where not exists (select from issues i where i.project_id = n.project_id and i.fingerprint = n.fingerprint)
 		and not exists (select from events e where e.project_id = n.project_id and e.event_id = n.event_id)
 	order by n.project_id, n.fingerprint
@@ -180,6 +193,9 @@ const insertIssues = `
 //
 // The primary key stops duplicates in one day, also between replicas. The
 // search in all partitions stops an event that is sent again on another day.
+//
+// PostgreSQL adds the tags last. The rows of their issues are locked by then,
+// so two transactions cannot add tags to one issue at the same time.
 const insertEvents = `
 	with fresh as (
 		insert into events (day, project_id, event_id, issue_id, received_at, data)
@@ -189,10 +205,22 @@ const insertEvents = `
 		where not exists (select from events e where e.project_id = n.project_id and e.event_id = n.event_id)
 		order by n.event_id
 		on conflict do nothing
-		returning project_id, issue_id
+		returning project_id, event_id, issue_id
 	), first_events as (
 		update projects set first_event_at = now()
 		where first_event_at is null and id in (select project_id from fresh)
+	), tags as (
+		insert into issue_tags (issue_id, key, value, day)
+		select distinct fresh.issue_id, t.key, t.value, (now() at time zone 'utc')::date
+		from unnest($5::bigint[], $6::uuid[], $7::text[], $8::text[]) as t (project_id, event_id, key, value)
+		join fresh on fresh.project_id = t.project_id and fresh.event_id = t.event_id
+		-- Most events have only tags that their issue already has today.
+		where not exists (
+			select from issue_tags i
+			where i.issue_id = fresh.issue_id and i.key = t.key and i.value = t.value and i.day >= (now() at time zone 'utc')::date
+		)
+		order by 1, 2, 3
+		on conflict (issue_id, key, value) do update set day = greatest(issue_tags.day, excluded.day)
 	), added as (
 		select issue_id, count(*) as events from fresh group by issue_id
 	), locked as (

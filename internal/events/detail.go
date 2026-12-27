@@ -10,6 +10,7 @@ import (
 	"strconv"
 	"strings"
 	"time"
+	"unicode/utf8"
 
 	"github.com/mileusna/useragent"
 )
@@ -91,13 +92,29 @@ type Request struct {
 	Data    string  `json:"data"`
 }
 
-// details are the fields that only a reader needs. Payload has the others.
-type details struct {
-	Timestamp   moment `json:"timestamp"`
+// labels are the fields that become tags.
+type labels struct {
 	Release     text   `json:"release"`
 	Environment text   `json:"environment"`
 	ServerName  text   `json:"server_name"`
-	Exceptions  list[struct {
+	Tags        fields `json:"tags"`
+	User        fields `json:"user"`
+	Request     struct {
+		Method  text            `json:"method"`
+		URL     text            `json:"url"`
+		Query   json.RawMessage `json:"query_string"`
+		Headers fields          `json:"headers"`
+		Cookies json.RawMessage `json:"cookies"`
+		Env     fields          `json:"env"`
+		Data    json.RawMessage `json:"data"`
+	} `json:"request"`
+	Contexts map[string]json.RawMessage `json:"contexts"`
+}
+
+// details are the fields that only a reader needs. Payload has the others.
+type details struct {
+	Timestamp  moment `json:"timestamp"`
+	Exceptions list[struct {
 		Type      text `json:"type"`
 		Value     text `json:"value"`
 		Mechanism struct {
@@ -121,21 +138,9 @@ type details struct {
 		Message   text   `json:"message"`
 		Data      fields `json:"data"`
 	}] `json:"breadcrumbs"`
-	Tags    fields `json:"tags"`
-	User    fields `json:"user"`
-	Request struct {
-		Method  text            `json:"method"`
-		URL     text            `json:"url"`
-		Query   json.RawMessage `json:"query_string"`
-		Headers fields          `json:"headers"`
-		Cookies json.RawMessage `json:"cookies"`
-		Env     fields          `json:"env"`
-		Data    json.RawMessage `json:"data"`
-	} `json:"request"`
-	Contexts map[string]json.RawMessage `json:"contexts"`
-	Extra    fields                     `json:"extra"`
-	Modules  fields                     `json:"modules"`
-	SDK      struct {
+	Extra   fields `json:"extra"`
+	Modules fields `json:"modules"`
+	SDK     struct {
 		Name    text `json:"name"`
 		Version text `json:"version"`
 	} `json:"sdk"`
@@ -175,9 +180,9 @@ func ReadDetail(data []byte) (Detail, error) {
 		Platform:   payload.Platform,
 		SDK:        strings.TrimSpace(string(d.SDK.Name + " " + d.SDK.Version)),
 		Exceptions: d.raised(),
-		User:       d.User,
-		Request:    d.request(),
-		Contexts:   d.contexts(),
+		User:       payload.User,
+		Request:    payload.request(),
+		Contexts:   payload.contexts(),
 		Extra:      d.Extra,
 		Packages:   d.Modules,
 	}
@@ -187,7 +192,7 @@ func ReadDetail(data []byte) (Detail, error) {
 			Level: string(b.Level), Message: string(b.Message), Data: b.Data,
 		})
 	}
-	result.Tags = d.tags(result.Contexts)
+	result.Tags = payload.tags(result.Contexts)
 	return result, nil
 }
 
@@ -251,7 +256,7 @@ func plain(lines []text) []string {
 	return all
 }
 
-func (d details) request() *Request {
+func (d labels) request() *Request {
 	r := Request{
 		Method: string(d.Request.Method), URL: string(d.Request.URL), Query: readFields(d.Request.Query, "&"),
 		Headers: d.Request.Headers, Cookies: readFields(d.Request.Cookies, ";"), Env: d.Request.Env, Data: show(d.Request.Data),
@@ -264,7 +269,7 @@ func (d details) request() *Request {
 
 // contexts returns the contexts of the SDK. SDKs for browsers send only the
 // user agent, so the browser and the operating system come from it.
-func (d details) contexts() []Group {
+func (d labels) contexts() []Group {
 	var groups []Group
 	for name, value := range d.Contexts {
 		all := readFields(value, "")
@@ -299,7 +304,7 @@ func (d details) contexts() []Group {
 
 // tags adds what a developer searches for to the tags of the SDK. The names are
 // the same as in Sentry.
-func (d details) tags(contexts []Group) []Field {
+func (d labels) tags(contexts []Group) []Field {
 	all := map[string]string{}
 	for _, tag := range d.Tags {
 		all[tag.Key] = tag.Value
@@ -334,6 +339,31 @@ func (d details) tags(contexts []Group) []Field {
 	}
 	slices.SortFunc(tags, func(a, b Field) int { return strings.Compare(a.Key, b.Key) })
 	return tags
+}
+
+// maxTags is how many tags of one event a developer can search for.
+const maxTags = 200
+
+// SearchTags returns the tags in the form that a search uses.
+func (p Payload) SearchTags() []Field {
+	var tags []Field
+	for _, tag := range p.tags(p.contexts()) {
+		tag = Field{Key: TagText(tag.Key), Value: TagText(tag.Value)}
+		if tag.Key != "" && tag.Value != "" && len(tags) < maxTags {
+			tags = append(tags, tag)
+		}
+	}
+	return tags
+}
+
+// TagText is the form of a key or a value in a search. An index of PostgreSQL
+// has a size limit.
+func TagText(text string) string {
+	text = clean(text)
+	if utf8.RuneCountInString(text) > 200 {
+		return string([]rune(text)[:200])
+	}
+	return text
 }
 
 func find(all []Field, key string) string {

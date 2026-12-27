@@ -1,17 +1,28 @@
-import { useQuery } from "@tanstack/react-query";
-import { Link } from "react-router";
-import { api, type Issue, projectsQuery } from "../api";
+import { keepPreviousData, useQuery } from "@tanstack/react-query";
+import { type FormEvent, useState } from "react";
+import { Link, useSearchParams } from "react-router";
+import { api, type IssuePage, projectsQuery } from "../api";
 import { Empty, ErrorMessage, Loading } from "../components/feedback";
 import { Time } from "../components/Time";
 import { useTitle } from "../title";
 
+const statuses = { "": "Unresolved", resolved: "Resolved", ignored: "Ignored", all: "All" };
+const periods = { "": "Any time", "1h": "Last hour", "24h": "Last 24 hours", "7d": "Last 7 days", "14d": "Last 14 days", "30d": "Last 30 days", "90d": "Last 90 days" };
+const sorts = { "": "Last seen", first_seen: "First seen", events: "Events" };
+const filters = ["query", "project", "environment", "status", "period", "start", "end"];
+
 export function Issues() {
   useTitle("Issues");
+  const [params, setParams] = useSearchParams();
   const projects = useQuery(projectsQuery);
-  const issues = useQuery({ queryKey: ["issues"], queryFn: ({ signal }) => api<Issue[]>("/issues", { signal }), refetchInterval: 15_000 });
-  const failed = [projects, issues].find(({ isError }) => isError);
-  if (failed) return <ErrorMessage error={failed.error!} onRetry={() => failed.refetch()} />;
-  if (!projects.data || !issues.data) return <Loading />;
+  const list = useQuery({
+    queryKey: ["issues", params.toString()],
+    queryFn: ({ signal }) => api<IssuePage>(`/issues?${params}`, { signal }),
+    refetchInterval: 15_000,
+    placeholderData: keepPreviousData,
+  });
+  if (projects.isError) return <ErrorMessage error={projects.error} onRetry={() => projects.refetch()} />;
+  if (!projects.data) return <Loading />;
   if (projects.data.length === 0) {
     return (
       <Empty title="Create your first project">
@@ -22,7 +33,8 @@ export function Issues() {
       </Empty>
     );
   }
-  if (issues.data.length === 0) {
+  const filtered = filters.some((name) => params.has(name));
+  if (!filtered && list.data?.issues.length === 0 && !projects.data.some((project) => project.first_event_at)) {
     return (
       <Empty title="No issues yet">
         <p>An issue shows here when an application sends its first error.</p>
@@ -32,11 +44,114 @@ export function Issues() {
       </Empty>
     );
   }
+  // A new filter or order starts at the first page.
+  const change = (changes: Record<string, string>) => {
+    const next = new URLSearchParams(params);
+    for (const [name, value] of Object.entries({ ...changes, after: "", before: "" })) {
+      if (value) next.set(name, value);
+      else next.delete(name);
+    }
+    setParams(next);
+  };
+  const projectNames = Object.fromEntries(
+    projects.data.map(({ slug, name }, _, all) => [slug, all.some((other) => other.slug !== slug && other.name === name) ? `${name} (${slug})` : name]),
+  );
   return (
     <>
       <div className="page-header">
         <h1>Issues</h1>
       </div>
+      <Filters key={params.get("query")} params={params} projects={projectNames} onChange={change} />
+      {list.isError ? (
+        <ErrorMessage error={list.error} onRetry={() => list.refetch()} />
+      ) : !list.data ? (
+        <Loading />
+      ) : list.data.issues.length === 0 ? (
+        <Empty title={filtered ? "No issues match" : "No unresolved issues"}>
+          <p>{filtered ? "Change the filters or the search text to see other issues." : "New errors show here."}</p>
+          {filtered && (
+            <Link className="button" to="/issues">
+              Clear filters
+            </Link>
+          )}
+        </Empty>
+      ) : (
+        <Table page={list.data} params={params} />
+      )}
+    </>
+  );
+}
+
+function Filters({ params, projects, onChange }: { params: URLSearchParams; projects: Record<string, string>; onChange: (changes: Record<string, string>) => void }) {
+  const environments = useQuery({ queryKey: ["environments"], queryFn: ({ signal }) => api<string[]>("/environments", { signal }) });
+  const [custom, setCustom] = useState(params.has("start") || params.has("end"));
+  const search = (event: FormEvent<HTMLFormElement>) => {
+    event.preventDefault();
+    let query = String(new FormData(event.currentTarget).get("query")).trim();
+    // Sentry users write the status in the text.
+    const status = query.match(/(?:^|\s)is:(unresolved|resolved|ignored)(?=\s|$)/);
+    if (status) query = query.replace(status[0], "").trim();
+    onChange({ query, ...(status && { status: status[1] === "unresolved" ? "" : status[1]! }) });
+  };
+  const choice = (label: string, name: string, options: Record<string, string>) => {
+    const value = params.get(name) ?? "";
+    return <Choice label={label} value={value} options={value in options ? options : { ...options, [value]: value }} onChange={(next) => onChange({ [name]: next })} />;
+  };
+  return (
+    <div className="filters">
+      <form role="search" onSubmit={search}>
+        <input type="search" name="query" aria-label="Search issues" placeholder="Text of the error, or a tag such as release:shop@1.0" defaultValue={params.get("query") ?? ""} />
+        <button>Search</button>
+      </form>
+      {choice("Project", "project", { "": "All projects", ...projects })}
+      {choice("Environment", "environment", { "": "All environments", ...Object.fromEntries((environments.data ?? []).map((name) => [name, name])) })}
+      {choice("Status", "status", statuses)}
+      <Choice
+        label="Time"
+        value={custom ? "custom" : (params.get("period") ?? "")}
+        options={{ ...periods, custom: "Between dates" }}
+        onChange={(period) => {
+          setCustom(period === "custom");
+          onChange({ period: period === "custom" ? "" : period, start: "", end: "" });
+        }}
+      />
+      {custom &&
+        (["start", "end"] as const).map((name) => (
+          <label key={name}>
+            <span>{name === "start" ? "From (UTC)" : "To (UTC)"}</span>
+            <input type="date" value={params.get(name) ?? ""} onChange={({ target }) => onChange({ [name]: target.value })} />
+          </label>
+        ))}
+      {choice("Sort by", "sort", sorts)}
+    </div>
+  );
+}
+
+function Choice({ label, value, options, onChange }: { label: string; value: string; options: Record<string, string>; onChange: (value: string) => void }) {
+  return (
+    <label>
+      <span>{label}</span>
+      <select value={value} onChange={({ target }) => onChange(target.value)}>
+        {Object.entries(options).map(([key, text]) => (
+          <option key={key} value={key}>
+            {text}
+          </option>
+        ))}
+      </select>
+    </label>
+  );
+}
+
+function Table({ page, params }: { page: IssuePage; params: URLSearchParams }) {
+  const move = (name: "after" | "before", cursor: string) => {
+    const next = new URLSearchParams(params);
+    next.delete("after");
+    next.delete("before");
+    next.set(name, cursor);
+    return `/issues?${next}`;
+  };
+  return (
+    <>
       <table className="issues">
         <thead>
           <tr>
@@ -50,13 +165,13 @@ export function Issues() {
           </tr>
         </thead>
         <tbody>
-          {issues.data.map((issue) => (
+          {page.issues.map((issue) => (
             <tr key={issue.id} data-level={issue.level}>
               <td>
                 <Link className="title" to={`/issues/${issue.id}`}>
                   {issue.title}
                 </Link>
-                <small>{[issue.level, issue.culprit].filter(Boolean).join(" · ")}</small>
+                <small>{[issue.level, issue.status !== "unresolved" && issue.status, issue.culprit].filter(Boolean).join(" · ")}</small>
               </td>
               <td>
                 <Link to={`/projects/${issue.project.slug}`}>{issue.project.name}</Link>
@@ -74,6 +189,21 @@ export function Issues() {
           ))}
         </tbody>
       </table>
+      {(page.previous || page.next) && (
+        <nav className="pager list-pager" aria-label="Pages">
+          {([["Previous", "before", page.previous], ["Next", "after", page.next]] as const).map(([text, name, cursor]) =>
+            cursor ? (
+              <Link key={text} className="button" to={move(name, cursor)}>
+                {text}
+              </Link>
+            ) : (
+              <span key={text} className="button" aria-disabled="true">
+                {text}
+              </span>
+            ),
+          )}
+        </nav>
+      )}
     </>
   );
 }

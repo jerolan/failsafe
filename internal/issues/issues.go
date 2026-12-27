@@ -4,7 +4,9 @@ package issues
 import (
 	"encoding/hex"
 	"errors"
+	"fmt"
 	"net/http"
+	"slices"
 	"strconv"
 	"time"
 
@@ -28,6 +30,7 @@ type Issue struct {
 	Title      string    `json:"title"`
 	Culprit    string    `json:"culprit"`
 	Level      string    `json:"level"`
+	Status     string    `json:"status"`
 	Project    Project   `json:"project"`
 	EventCount int64     `json:"event_count"`
 	FirstSeen  time.Time `json:"first_seen"`
@@ -44,6 +47,7 @@ type Project struct {
 // Register adds the routes of the private API.
 func (s *Service) Register(mux *http.ServeMux) {
 	mux.Handle("GET /internal/issues", httpapi.Handler(s.list))
+	mux.Handle("GET /internal/environments", httpapi.Handler(s.environments))
 	mux.Handle("GET /internal/issues/{issue}", httpapi.Handler(s.get))
 	mux.Handle("GET /internal/issues/{issue}/events/{event}", httpapi.Handler(s.event))
 }
@@ -51,12 +55,12 @@ func (s *Service) Register(mux *http.ServeMux) {
 // An issue has no events if two different events with one ID arrived at the
 // same time.
 const selectIssues = `
-	select i.id, i.title, i.culprit, i.level, p.id, p.name, p.slug, i.event_count, i.first_seen, i.last_seen
+	select i.id, i.title, i.culprit, i.level, i.status, p.id, p.name, p.slug, i.event_count, i.first_seen, i.last_seen
 	from issues i join projects p on p.id = i.project_id
 	where p.organization_id = $1 and i.event_count > 0 `
 
 func scan(row pgx.CollectableRow) (i Issue, err error) {
-	err = row.Scan(&i.ID, &i.Title, &i.Culprit, &i.Level, &i.Project.ID, &i.Project.Name, &i.Project.Slug, &i.EventCount, &i.FirstSeen, &i.LastSeen)
+	err = row.Scan(&i.ID, &i.Title, &i.Culprit, &i.Level, &i.Status, &i.Project.ID, &i.Project.Name, &i.Project.Slug, &i.EventCount, &i.FirstSeen, &i.LastSeen)
 	return i, err
 }
 
@@ -117,15 +121,84 @@ func (s *Service) event(w http.ResponseWriter, r *http.Request) error {
 	}{position, detail})
 }
 
-// list returns the issues with the most recent events.
+// Page is one part of the list. The cursors are empty at its ends.
+type Page struct {
+	Issues   []Issue `json:"issues"`
+	Previous string  `json:"previous"`
+	Next     string  `json:"next"`
+}
+
+// list returns one page of the issues that match the address.
 func (s *Service) list(w http.ResponseWriter, r *http.Request) error {
-	rows, err := s.db.Query(r.Context(), selectIssues+"order by i.last_seen desc, i.id desc limit 100", identity.From(r.Context()).Organization.ID)
+	q := r.URL.Query()
+	page, err := s.page(r, q.Get("after"), q.Get("before"))
 	if err != nil {
 		return err
+	}
+	// Issues can leave a list. Nothing is left here, or the start is near.
+	if q.Get("after") != "" && len(page.Issues) == 0 || q.Get("before") != "" && page.Previous == "" {
+		if page, err = s.page(r, "", ""); err != nil {
+			return err
+		}
+	}
+	return httpapi.Write(w, http.StatusOK, page)
+}
+
+func (s *Service) page(r *http.Request, after, before string) (Page, error) {
+	q := r.URL.Query()
+	sort, ok := orders[q.Get("sort")]
+	if !ok {
+		return Page{}, httpapi.Invalid("sort", "The sort order must be last_seen, first_seen, or events")
+	}
+	find := search{args: []any{identity.From(r.Context()).Organization.ID}}
+	err := find.filter(q, time.Now())
+	direction := "desc"
+	switch {
+	case err != nil:
+	case after != "":
+		err = find.page(sort, "<", after)
+	case before != "":
+		direction = "asc"
+		err = find.page(sort, ">", before)
+	}
+	if err != nil {
+		return Page{}, err
+	}
+	rows, err := s.db.Query(r.Context(), fmt.Sprintf("%s%s order by %s %s, i.id %s limit %d",
+		selectIssues, find.where.String(), sort.column, direction, direction, pageSize+1), find.args...)
+	if err != nil {
+		return Page{}, err
 	}
 	all, err := pgx.CollectRows(rows, scan)
+	if err != nil || len(all) == 0 {
+		return Page{Issues: []Issue{}}, err
+	}
+	more := len(all) > pageSize
+	all = all[:min(len(all), pageSize)]
+	if before != "" {
+		slices.Reverse(all)
+	}
+	page := Page{Issues: all}
+	if after != "" || before != "" && more {
+		page.Previous = sort.cursor(all[0])
+	}
+	if before != "" || more {
+		page.Next = sort.cursor(all[len(all)-1])
+	}
+	return page, nil
+}
+
+// environments returns the names that events of the organization had.
+func (s *Service) environments(w http.ResponseWriter, r *http.Request) error {
+	rows, err := s.db.Query(r.Context(), `
+		select distinct t.value from issue_tags t join issues i on i.id = t.issue_id join projects p on p.id = i.project_id
+		where t.key = 'environment' and p.organization_id = $1 order by 1 limit 1000`, identity.From(r.Context()).Organization.ID)
 	if err != nil {
 		return err
 	}
-	return httpapi.Write(w, http.StatusOK, all)
+	all, err := pgx.CollectRows(rows, pgx.RowTo[string])
+	if err != nil {
+		return err
+	}
+	return httpapi.Write(w, http.StatusOK, append([]string{}, all...))
 }

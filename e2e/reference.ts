@@ -5,7 +5,7 @@ import { writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { setTimeout as sleep } from "node:timers/promises";
 import { docker, until } from "./harness.ts";
-import { cases, observe } from "./reference/cases.ts";
+import { cases, observe, searches } from "./reference/cases.ts";
 
 const image = "glitchtip/glitchtip:7.0.0";
 const network = "failsafe-reference";
@@ -40,7 +40,7 @@ for _ in range(${count}):
   }));
 }
 
-/** Stores the behavior of a new GlitchTip in `reference/ingest.json` and `reference/events.json`. */
+/** Stores the behavior of a new GlitchTip in `reference/ingest.json`, `events.json`, and `searches.json`. */
 async function record() {
   await down();
   await up();
@@ -79,6 +79,13 @@ for id in [${projects.slice(0, names.length).map(({ id }) => id)}]:
         }
     print("EVENTS", json.dumps(seen, sort_keys=True))`);
   const events = [...out.matchAll(/^EVENTS (.*)$/gm)].map(([, seen], i) => [names[i]!, JSON.parse(seen!)]);
+  const found: Record<string, string[]> = {};
+  const slugs = new Map(names.map((name, i) => [projects[i]!.slug, name]));
+  for (const search of searches) {
+    const issues = (await api(`organizations/org/issues/?limit=100&${search}&${names.map((_, i) => `project=${projects[i]!.id}`).join("&")}`)) as { title: string; project: { slug: string } }[];
+    found[search] = issues.map(({ title, project }) => `${slugs.get(project.slug)} | ${title}`).sort();
+  }
+  await writeFile(join(import.meta.dirname, "reference/searches.json"), `${JSON.stringify(found, null, 1)}\n`);
   await writeFile(join(import.meta.dirname, "reference/events.json"), `${JSON.stringify(Object.fromEntries(events), null, 1)}\n`);
 }
 

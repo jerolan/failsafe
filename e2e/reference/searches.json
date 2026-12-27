@@ -1,0 +1,104 @@
+{
+ "environment=staging": [
+  "sdk python-1-crash | ValueError: Invoice has no lines",
+  "sdk python-1-message | Stock is low",
+  "sdk python-1-rich | RuntimeError: Cannot charge 20",
+  "sdk python-1-telemetry | RuntimeError: Checkout failed",
+  "sdk python-crash | ValueError: Invoice has no lines",
+  "sdk python-message | Stock is low",
+  "sdk python-rich | RuntimeError: Cannot charge 20",
+  "sdk python-telemetry | RuntimeError: Checkout failed"
+ ],
+ "environment=production": [
+  "sdk browser-crash | TypeError: Cannot read properties of undefined (reading 'length')",
+  "sdk browser-message | Object.message",
+  "sdk browser-rich | Error: Cannot show the cart",
+  "sdk browser-telemetry | Error: Checkout failed",
+  "sdk go-crash | runtime.plainError: assignment to entry in nil map",
+  "sdk go-message | Stock is low",
+  "sdk go-rich | *fmt.wrapError: cannot load order 1234: connection refused",
+  "sdk go-telemetry | *errors.errorString: checkout failed",
+  "sdk node-crash | TypeError: Cannot read the cart",
+  "sdk node-fingerprint | Error: Default and more",
+  "sdk node-fingerprint | Error: Timeout A",
+  "sdk node-message | Object.message",
+  "sdk node-rich | Error: Cannot load order 1234",
+  "sdk node-telemetry | Error: Checkout failed"
+ ],
+ "query=environment:staging": [
+  "sdk python-1-crash | ValueError: Invoice has no lines",
+  "sdk python-1-message | Stock is low",
+  "sdk python-1-rich | RuntimeError: Cannot charge 20",
+  "sdk python-1-telemetry | RuntimeError: Checkout failed",
+  "sdk python-crash | ValueError: Invoice has no lines",
+  "sdk python-message | Stock is low",
+  "sdk python-rich | RuntimeError: Cannot charge 20",
+  "sdk python-telemetry | RuntimeError: Checkout failed"
+ ],
+ "query=release:billing@2.0.1": [
+  "sdk python-1-crash | ValueError: Invoice has no lines",
+  "sdk python-1-message | Stock is low",
+  "sdk python-1-rich | RuntimeError: Cannot charge 20",
+  "sdk python-1-telemetry | RuntimeError: Checkout failed",
+  "sdk python-crash | ValueError: Invoice has no lines",
+  "sdk python-message | Stock is low",
+  "sdk python-rich | RuntimeError: Cannot charge 20",
+  "sdk python-telemetry | RuntimeError: Checkout failed"
+ ],
+ "query=release:billing": [],
+ "query=has:user.email": [
+  "sdk browser-rich | Error: Cannot show the cart",
+  "sdk go-rich | *fmt.wrapError: cannot load order 1234: connection refused",
+  "sdk node-rich | Error: Cannot load order 1234",
+  "sdk python-1-rich | RuntimeError: Cannot charge 20",
+  "sdk python-rich | RuntimeError: Cannot charge 20"
+ ],
+ "query=user.email:ana@example.com": [
+  "sdk browser-rich | Error: Cannot show the cart",
+  "sdk go-rich | *fmt.wrapError: cannot load order 1234: connection refused",
+  "sdk node-rich | Error: Cannot load order 1234",
+  "sdk python-1-rich | RuntimeError: Cannot charge 20",
+  "sdk python-rich | RuntimeError: Cannot charge 20"
+ ],
+ "query=has:browser": [
+  "sdk browser-crash | TypeError: Cannot read properties of undefined (reading 'length')",
+  "sdk browser-message | Object.message",
+  "sdk browser-rich | Error: Cannot show the cart",
+  "sdk browser-telemetry | Error: Checkout failed"
+ ],
+ "query=level:info": [
+  "sdk go-message | Stock is low"
+ ],
+ "query=level:error": [
+  "sdk browser-crash | TypeError: Cannot read properties of undefined (reading 'length')",
+  "sdk browser-rich | Error: Cannot show the cart",
+  "sdk browser-telemetry | Error: Checkout failed",
+  "sdk cli-event | Backup failed",
+  "sdk go-rich | *fmt.wrapError: cannot load order 1234: connection refused",
+  "sdk go-telemetry | *errors.errorString: checkout failed",
+  "sdk node-fingerprint | Error: Default and more",
+  "sdk node-fingerprint | Error: Timeout A",
+  "sdk node-rich | Error: Cannot load order 1234",
+  "sdk node-telemetry | Error: Checkout failed",
+  "sdk python-1-crash | ValueError: Invoice has no lines",
+  "sdk python-1-rich | RuntimeError: Cannot charge 20",
+  "sdk python-1-telemetry | RuntimeError: Checkout failed",
+  "sdk python-crash | ValueError: Invoice has no lines",
+  "sdk python-rich | RuntimeError: Cannot charge 20",
+  "sdk python-telemetry | RuntimeError: Checkout failed"
+ ],
+ "query=charge": [
+  "sdk python-1-rich | RuntimeError: Cannot charge 20",
+  "sdk python-rich | RuntimeError: Cannot charge 20"
+ ],
+ "query=stock+low": [
+  "sdk go-message | Stock is low",
+  "sdk python-1-message | Stock is low",
+  "sdk python-message | Stock is low"
+ ],
+ "query=release:billing@2.0.1+charge": [
+  "sdk python-1-rich | RuntimeError: Cannot charge 20",
+  "sdk python-rich | RuntimeError: Cannot charge 20"
+ ],
+ "query=nothing-has-this": []
+}

@@ -171,3 +171,21 @@ export async function observe(dsns: string[], list: () => Promise<string[][]>): 
   const issues = await list();
   return Object.fromEntries(all.map(({ name }, i) => [name, { status: statuses[i]!, issues: issues[i]!.sort() }]));
 }
+
+/** Searches in the issues of all SDK cases. */
+export const searches = [
+  "environment=staging",
+  "environment=production",
+  "query=environment:staging",
+  "query=release:billing@2.0.1",
+  "query=release:billing",
+  "query=has:user.email",
+  "query=user.email:ana@example.com",
+  "query=has:browser",
+  "query=level:info",
+  "query=level:error",
+  "query=charge",
+  "query=stock+low",
+  "query=release:billing@2.0.1+charge",
+  "query=nothing-has-this",
+];

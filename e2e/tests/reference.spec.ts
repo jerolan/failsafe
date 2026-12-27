@@ -1,7 +1,7 @@
 import { readFile } from "node:fs/promises";
 import { corpus, replay } from "../corpus.ts";
 import { createProject, dsnFor, expect, listIssues, setUp, test } from "../harness.ts";
-import { cases, type Observation, observe } from "../reference/cases.ts";
+import { cases, type Observation, observe, searches } from "../reference/cases.ts";
 
 /** Failsafe differs from GlitchTip here on purpose. */
 const decisions: Record<string, Partial<Observation> & { why: string }> = {
@@ -64,7 +64,7 @@ interface Contents {
   contexts: string[];
 }
 
-test("a developer reads the same data of real SDK events as in GlitchTip", async ({ server }) => {
+test("a developer reads and finds the same data of real SDK events as in GlitchTip", async ({ server }) => {
   const session = await setUp(server);
   const names = new Map<string, string>();
   const requests = Map.groupBy(await corpus(), ({ name }) => `sdk ${name.replace(/-\d+$/, "")}`);
@@ -107,4 +107,16 @@ test("a developer reads the same data of real SDK events as in GlitchTip", async
   // This SDK sends the stack trace of a message in its thread. GlitchTip does not show it.
   expected["sdk python-message"]!["Stock is low"]!.exceptions = [["", "", 2]];
   expect(observed).toEqual(expected);
+
+  const found: Record<string, string[]> = {};
+  for (const search of searches) {
+    found[search] = (await listIssues(server, session, search)).map(({ title, project }) => `${names.get(project.slug)} | ${title}`).sort();
+  }
+  const expectedSearches = JSON.parse(await readFile(new URL("../reference/searches.json", import.meta.url), "utf8")) as typeof found;
+  for (const [search, all] of Object.entries(expectedSearches)) {
+    // The titles of these messages are different, thus their text finds them.
+    if (search === "query=stock+low") all.push("sdk browser-message | Stock is low", "sdk node-message | Stock is low");
+    expectedSearches[search] = all.map((text) => text.replace("Object.message", "Stock is low")).sort();
+  }
+  expect(found).toEqual(expectedSearches);
 });

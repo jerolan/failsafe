@@ -180,10 +180,18 @@ export interface Issue {
   event_count: number;
 }
 
-export async function listIssues(server: Server, session: { cookie: string }): Promise<Issue[]> {
-  const response = await fetch(`${server.url}/internal/issues`, { headers: { cookie: session.cookie } });
-  if (!response.ok) throw new Error(`Cannot list the issues: ${response.status} ${await response.text()}`);
-  return response.json();
+/** Reads all pages of the issue list. The query is the same as in the address of the page. */
+export async function listIssues(server: Server, session: { cookie: string }, query = ""): Promise<Issue[]> {
+  const all: Issue[] = [];
+  let after = "";
+  do {
+    const response = await fetch(`${server.url}/internal/issues?${query}&after=${after}`, { headers: { cookie: session.cookie } });
+    if (!response.ok) throw new Error(`Cannot list the issues: ${response.status} ${await response.text()}`);
+    const page = (await response.json()) as { issues: Issue[]; next: string };
+    all.push(...page.issues);
+    after = page.next;
+  } while (after);
+  return all;
 }
 
 /** The DSN with the port that Docker chose. An operator sets FAILSAFE_URL instead. */

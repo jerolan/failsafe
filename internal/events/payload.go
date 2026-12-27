@@ -28,9 +28,7 @@ type Payload struct {
 	Exceptions  list[Exception] `json:"exception"`
 	Threads     list[Thread]    `json:"threads"`
 	Fingerprint []text          `json:"fingerprint"`
-	Request     struct {
-		URL string `json:"url"`
-	} `json:"request"`
+	labels
 }
 
 // Exception is one error. The last one in an event is the one that the
@@ -105,7 +103,9 @@ func (p *Payload) addThreadStacks() {
 // decides which issue an event belongs to.
 type Summary struct {
 	Title, Culprit, Level string
-	Fingerprint           [16]byte
+	// Search is the text that a search finds, in lowercase.
+	Search      string
+	Fingerprint [16]byte
 }
 
 // Summary finds the title and the place of the problem. Events that have the
@@ -129,6 +129,11 @@ func (p Payload) Summary() Summary {
 	if s.Title == "" {
 		s.Title = "<untitled>"
 	}
+	found := []string{s.Title, s.Culprit}
+	for _, exception := range slices.Backward(exceptions) {
+		found = append(found, clean(string(exception.Type+": "+exception.Value)))
+	}
+	s.Search = strings.ToLower(short(strings.Join(append(found, clean(p.message())), "\n"), 4000))
 
 	parts := []string{}
 	for _, part := range p.Fingerprint {
@@ -199,7 +204,7 @@ func (p Payload) culprit(exceptions []Exception) string {
 		}
 		break
 	}
-	return p.Request.URL
+	return string(p.Request.URL)
 }
 
 // find returns the text of the last call in the application, or else of the

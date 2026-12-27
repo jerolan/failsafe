@@ -58,10 +58,17 @@ export interface Issue {
   title: string;
   culprit: string;
   level: string;
+  status: "unresolved" | "resolved" | "ignored";
   project: { name: string; slug: string };
   event_count: number;
   first_seen: string;
   last_seen: string;
+}
+
+export interface IssuePage {
+  issues: Issue[];
+  previous: string;
+  next: string;
 }
 
 export interface Field {

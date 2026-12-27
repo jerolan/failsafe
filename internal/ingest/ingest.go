@@ -210,7 +210,7 @@ func (s *Service) add(ctx context.Context, project int64, payload []byte, envelo
 	if !ok {
 		_, _ = rand.Read(id[:])
 	}
-	return hex.EncodeToString(id[:]), s.store.Add(ctx, events.Event{ProjectID: project, ID: id, JSON: payload, Summary: event.Summary()})
+	return hex.EncodeToString(id[:]), s.store.Add(ctx, events.Event{ProjectID: project, ID: id, JSON: payload, Summary: event.Summary(), Tags: event.SearchTags()})
 }
 
 // parseID reads a UUID with or without dashes.

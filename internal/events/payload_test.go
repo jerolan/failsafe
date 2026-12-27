@@ -131,6 +131,18 @@ func FuzzSummary(f *testing.F) {
 				t.Fatalf("cannot store %q", value)
 			}
 		}
+		stored := []Field{{Key: "search", Value: one.Search}}
+		for _, tag := range payload.SearchTags() {
+			if tag.Key == "" || tag.Value == "" || len([]rune(tag.Key)) > 200 || len([]rune(tag.Value)) > 200 {
+				t.Fatalf("cannot index %q", tag)
+			}
+			stored = append(stored, tag)
+		}
+		for _, field := range stored {
+			if text := field.Key + field.Value; strings.ContainsRune(text, 0) || strings.ToValidUTF8(text, "") != text {
+				t.Fatalf("cannot store %q", field)
+			}
+		}
 		if one.Title == "" || one.Level == "" {
 			t.Fatalf("empty: %+v", one)
 		}
