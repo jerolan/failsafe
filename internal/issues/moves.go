@@ -2,12 +2,16 @@ package issues
 
 import (
 	"context"
+	"encoding/hex"
 	"encoding/json"
+	"errors"
 	"net/http"
 	"slices"
 	"strconv"
+	"time"
 
 	"github.com/jackc/pgx/v5"
+	"github.com/jackc/pgx/v5/pgconn"
 
 	"github.com/jerolan/failsafe/internal/httpapi"
 	"github.com/jerolan/failsafe/internal/identity"
@@ -33,14 +37,36 @@ var busy = httpapi.Fail(409, "An issue is changing. Refresh and try again.")
 // those writers before switching routes. Never walk events under this lock.
 func (s *Service) route(r *http.Request, ids []int64, change func(pgx.Tx, []Issue) error) error {
 	ctx := r.Context()
-	var project int64
-	if r.PathValue("project") != "" {
-		id, err := projects.InPath(r, s.db)
-		if err != nil {
+	project, err := s.projectFilter(r)
+	if err != nil {
+		return err
+	}
+	// Release the queued table lock between attempts so ingestion can pass.
+	for attempt := range 4 {
+		if attempt > 0 {
+			select {
+			case <-ctx.Done():
+				return ctx.Err()
+			case <-time.After(100 * time.Millisecond):
+			}
+		}
+		err = s.routeOnce(ctx, ids, project, change)
+		var pgErr *pgconn.PgError
+		if !errors.As(err, &pgErr) || (pgErr.Code != "55P03" && pgErr.Code != "40P01") {
 			return err
 		}
-		project = id
 	}
+	return httpapi.Fail(http.StatusConflict, "Issues are busy. Please try again in a few seconds.")
+}
+
+func (s *Service) projectFilter(r *http.Request) (int64, error) {
+	if r.PathValue("project") == "" {
+		return 0, nil
+	}
+	return projects.InPath(r, s.db)
+}
+
+func (s *Service) routeOnce(ctx context.Context, ids []int64, project int64, change func(pgx.Tx, []Issue) error) error {
 	return pgx.BeginFunc(ctx, s.db, func(tx pgx.Tx) error {
 		if _, err := tx.Exec(ctx, "set local lock_timeout = '500ms'; lock table issues in share row exclusive mode"); err != nil {
 			return err
@@ -101,16 +127,17 @@ func (s *Service) bulk(w http.ResponseWriter, r *http.Request) error {
 			return httpapi.Invalid("status", "Select a status or merge issues")
 		}
 	}
+	if r.Method == "PUT" && len(input.Merge) == 0 {
+		if err := s.setStatus(r, ids, input.Status); err != nil {
+			return err
+		}
+		return httpapi.Write(w, 200, map[string]string{"status": input.Status})
+	}
 	var result any
 	err := s.route(r, ids, func(tx pgx.Tx, selected []Issue) error {
 		if r.Method == "DELETE" {
 			result = map[string]string{"status": "resolved"}
 			return retire(ctx, tx, ids, nil)
-		}
-		if len(input.Merge) == 0 {
-			result = map[string]string{"status": input.Status}
-			_, err := tx.Exec(ctx, `update issues set status=$2, regressed_at=case when status=$2 then regressed_at end where id=any($1)`, ids, input.Status)
-			return err
 		}
 		parent := selected[0]
 		var children []int64
@@ -172,27 +199,48 @@ type fingerprint struct {
 	Count int64  `json:"count"`
 }
 
-func (s *Service) fingerprints(r *http.Request, issue Issue) ([]fingerprint, error) {
-	if issue.Moving {
-		return nil, busy
-	}
-	rows, err := s.db.Query(r.Context(), `select replace(coalesce(e.grouping_hash,i.fingerprint)::text,'-',''),count(*)
-		from events e join issues i on i.id=e.issue_id where i.id=$1
-		group by 1 order by 1`, issue.ID)
-	if err != nil {
-		return nil, err
-	}
-	return pgx.CollectRows(rows, pgx.RowToStructByPos[fingerprint])
-}
+// Group UUIDs before converting them to display text. The query uses the
+// existing event index and never adds work to ingestion.
+const primaryHashes = `select coalesce(e.grouping_hash,i.fingerprint) as hash
+	from events e join issues i on i.id=e.issue_id where i.id=$1`
 
 func (s *Service) hashes(w http.ResponseWriter, r *http.Request) error {
 	i, err := s.find(r)
 	if err != nil {
 		return err
 	}
-	all, err := s.fingerprints(r, i)
+	if i.Moving {
+		return busy
+	}
+	var after *[16]byte
+	if cursor := r.URL.Query().Get("after"); cursor != "" {
+		id, err := hex.DecodeString(cursor)
+		if err != nil || len(id) != 16 {
+			return httpapi.Invalid("after", "Invalid fingerprint cursor")
+		}
+		after = (*[16]byte)(id)
+	}
+	rows, err := s.db.Query(r.Context(), `select replace(hash::text,'-',''),count(*)
+		from (`+primaryHashes+`) hashes where $2::uuid is null or hash > $2
+		group by hash order by hash limit $3`, i.ID, after, pageSize+1)
 	if err != nil {
 		return err
+	}
+	all, err := pgx.CollectRows(rows, pgx.RowToStructByPos[fingerprint])
+	if err != nil {
+		return err
+	}
+	var next string
+	if len(all) > pageSize {
+		all = all[:pageSize]
+		next = all[pageSize-1].ID
+		w.Header().Set("Link", "<"+r.URL.EscapedPath()+"?after="+next+">; rel=\"next\"")
+	}
+	if r.Pattern == "GET /internal/issues/{issue}/hashes" {
+		return httpapi.Write(w, 200, struct {
+			Fingerprints []fingerprint `json:"fingerprints"`
+			Next         string        `json:"next"`
+		}{all, next})
 	}
 	return httpapi.Write(w, 200, all)
 }
@@ -202,21 +250,36 @@ func (s *Service) split(w http.ResponseWriter, r *http.Request) error {
 	if err != nil {
 		return err
 	}
-	all, err := s.fingerprints(r, i)
+	if i.Moving {
+		return busy
+	}
+	values := r.URL.Query()["id"]
+	invalid := httpapi.Invalid("id", "Choose up to 1,000 fingerprints and leave at least one on this issue")
+	if len(values) == 0 || len(values) > maxChanges {
+		return invalid
+	}
+	selected := make([][16]byte, len(values))
+	for n, value := range values {
+		id, err := hex.DecodeString(value)
+		if err != nil || len(id) != 16 {
+			return invalid
+		}
+		selected[n] = [16]byte(id)
+	}
+	// Validate across all pages without sending every group to Go. Keep one
+	// unselected fingerprint to recheck after waiting for another move.
+	ctx := r.Context()
+	var matches int
+	var remaining *[16]byte
+	err = s.db.QueryRow(ctx, `with groups as (select distinct hash from (`+primaryHashes+`) hashes)
+		select count(*) filter(where hash=any($2)),
+			(select hash from groups where hash<>all($2) limit 1) from groups`, i.ID, selected).Scan(&matches, &remaining)
 	if err != nil {
 		return err
 	}
-	selected := r.URL.Query()["id"]
-	matches := 0
-	for _, hash := range all {
-		if slices.Contains(selected, hash.ID) {
-			matches++
-		}
+	if matches != len(selected) || remaining == nil {
+		return invalid
 	}
-	if matches == 0 || matches != len(selected) || matches == len(all) {
-		return httpapi.Invalid("id", "Choose fingerprints and leave at least one on this issue")
-	}
-	ctx := r.Context()
 	err = s.route(r, []int64{i.ID}, func(tx pgx.Tx, _ []Issue) error {
 		var dest int64
 		err := tx.QueryRow(ctx, `insert into issues(project_id,title,culprit,level,search,status,first_seen,last_seen)
@@ -224,7 +287,8 @@ func (s *Service) split(w http.ResponseWriter, r *http.Request) error {
 		if err != nil {
 			return err
 		}
-		tag, err := tx.Exec(ctx, `update issue_hashes set issue_id=$2 where issue_id=$1 and replace(hash::text,'-','')=any($3)`, i.ID, dest, selected)
+		tag, err := tx.Exec(ctx, `update issue_hashes set issue_id=$2 where issue_id=$1 and hash=any($3)
+			and exists(select from issue_hashes where issue_id=$1 and hash=$4)`, i.ID, dest, selected, *remaining)
 		if err != nil {
 			return err
 		}

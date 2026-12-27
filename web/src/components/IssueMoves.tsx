@@ -33,16 +33,25 @@ export function IssueMoves({ ids, sameProject, done }: { ids: number[]; sameProj
   );
 }
 
+interface FingerprintPage {
+  fingerprints: { id: string; count: number }[];
+  next: string;
+}
+
 export function Fingerprints({ path }: { path: string }) {
   const [open, setOpen] = useState(false);
+  const [pages, setPages] = useState([""]);
+  const after = pages.at(-1)!;
   const [selected, setSelected] = useState<string[]>([]);
   const client = useQueryClient();
   const navigate = useNavigate();
   const hashes = useQuery({
-    queryKey: ["fingerprints", path],
-    queryFn: ({ signal }) => api<{ id: string; count: number }[]>(`${path}/hashes`, { signal }),
+    queryKey: ["fingerprints", path, after],
+    queryFn: ({ signal }) => api<FingerprintPage>(`${path}/hashes?after=${after}`, { signal }),
     enabled: open,
   });
+  const next = hashes.data?.next;
+  const total = next ? undefined : (pages.length - 1) * 50 + (hashes.data?.fingerprints.length ?? 0);
   const split = useMutation({
     mutationFn: () => api(`${path}/hashes?${query(selected)}`, { method: "PUT" }),
     onSuccess: () => {
@@ -56,12 +65,20 @@ export function Fingerprints({ path }: { path: string }) {
       {hashes.isError ? <ErrorMessage error={hashes.error} onRetry={() => hashes.refetch()} /> : !hashes.data ? <Loading /> : (
         <>
           <p>Choose fingerprints to move their retained events to a new issue. Leave at least one here.</p>
-          {hashes.data.map(({ id, count }) => (
+          {hashes.data.fingerprints.map(({ id, count }) => (
             <div key={id}>
               <label><input type="checkbox" checked={selected.includes(id)} onChange={({ target }) => setSelected(target.checked ? [...selected, id] : selected.filter((item) => item !== id))} /> <code style={{ overflowWrap: "anywhere" }}>{id}</code> ({count})</label>
             </div>
           ))}
-          <button disabled={!selected.length || selected.length >= hashes.data.length || split.isPending} onClick={() => {
+          {(after || next) && (
+            <nav className="pager" aria-label="Fingerprint pages">
+              <button disabled={!after} onClick={() => setPages(pages.slice(0, -1))}>Previous</button>
+              <span>Page {pages.length}</span>
+              <button disabled={!next} onClick={() => next && setPages([...pages, next])}>Next</button>
+            </nav>
+          )}
+          <p aria-live="polite">{selected.length} selected{selected.length > 1000 && ". Choose at most 1,000."}</p>
+          <button disabled={!selected.length || selected.length > 1000 || selected.length === total || split.isPending} onClick={() => {
             if (window.confirm("Unmerge into a new issue? Event history, counts and tags will update in the background.")) split.mutate();
           }}>Unmerge</button>
           {split.isError && <ErrorMessage error={split.error} />}

@@ -90,7 +90,7 @@ test("two replicas keep accepting events across routing changes and a worker cra
     await idle();
     expect(await database.sql("select count(*),count(distinct issue_id) from events")).toBe("101026|1");
     const hashes = `${server.url}/internal/issues/${parent!.id}/hashes`;
-    const fingerprints: { id: string; count: number }[] = await (await fetch(hashes, { headers: session })).json();
+    const fingerprints: { id: string; count: number }[] = (await (await fetch(hashes, { headers: session })).json()).fingerprints;
     const hash = fingerprints.find(h => h.count === 513)!;
     const [split] = await Promise.all([fetch(`${hashes}?id=${hash.id}`, { method: "PUT", headers: session }), traffic()]);
     expect(split.status).toBe(202);

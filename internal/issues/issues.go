@@ -117,22 +117,38 @@ func (s *Service) change(w http.ResponseWriter, r *http.Request) error {
 	if !slices.Contains(statuses, input.Status) {
 		return httpapi.Invalid("status", "The status must be "+statusNames)
 	}
-	// Events lock issues in the same order, so they do not block each other.
+	if err := s.setStatus(r, input.IDs, input.Status); err != nil {
+		return err
+	}
+	w.WriteHeader(http.StatusNoContent)
+	return nil
+}
+
+func (s *Service) setStatus(r *http.Request, ids []int64, status string) error {
+	project, err := s.projectFilter(r)
+	if err != nil {
+		return err
+	}
+	slices.Sort(ids)
+	ids = slices.Compact(ids)
+	// Events lock issues in the same order. A mixed or stale selection must
+	// not change just the visible subset.
 	tag, err := s.db.Exec(r.Context(), `
-		with selected as (
+		with selected as materialized (
 			select i.id from issues i join active_projects p on p.id = i.project_id
-			where p.organization_id = $1 and i.id = any($2)
+			where p.organization_id = $1 and i.id = any($2) and i.event_count > 0
+				and ($4::bigint = 0 or p.id = $4)
 			order by i.id for no key update of i
 		)
 		update issues i set status = $3, regressed_at = case i.status when $3 then i.regressed_at end
-		from selected where i.id = selected.id`, identity.From(r.Context()).Organization.ID, input.IDs, input.Status)
+		from selected where i.id = selected.id and (select count(*) from selected) = cardinality($2)`,
+		identity.From(r.Context()).Organization.ID, ids, status, project)
 	if err != nil {
 		return err
 	}
 	if tag.RowsAffected() == 0 {
 		return httpapi.ErrNotFound
 	}
-	w.WriteHeader(http.StatusNoContent)
 	return nil
 }
 
