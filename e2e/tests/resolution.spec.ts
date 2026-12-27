@@ -211,3 +211,30 @@ test("merge keeps the survivor's fix and split preserves it on both issues", asy
   await idle();
   expect(await resolved()).toMatchObject([fixed("app@2"), fixed("app@2")]);
 });
+
+test("release resolution skips missing, duplicate and out-of-scope IDs", async ({ server }) => {
+  const session = await setUp(server);
+  const shop = await createProject(server, session);
+  const other = await createProject(server, session, "", "Other");
+  await post(dsnFor(shop, server), event("shop@1"));
+  await post(dsnFor(other, server), event("other@1", "Other issue"));
+  const issues = await listIssues(server, session);
+  const id = issues.find(i => i.project.slug === shop.slug)!.id;
+  const outside = issues.find(i => i.project.slug === other.slug)!.id;
+  const body = { status: "resolved", statusDetails: { inRelease: "latest" } };
+  const patch = (ids: number[]) => fetch(`${server.url}/internal/issues`, {
+    method: "PATCH", headers: session, body: JSON.stringify({ ...body, ids }),
+  });
+  expect((await patch([999999])).status).toBe(404);
+  expect((await patch([id, 999999, id])).status).toBe(204);
+  expect(await listIssues(server, session, "status=resolved")).toMatchObject([{ id, statusDetails: { inRelease: "shop@1" } }]);
+
+  const token = await createToken(server, session, ["event:write"]);
+  const put = (ids: number[]) => fetch(`${server.url}/api/0/projects/acme/${shop.slug}/issues/?id=${ids.join("&id=")}`, {
+    method: "PUT", headers: { authorization: `Bearer ${token}` }, body: JSON.stringify({ status: "resolved", statusDetails: { inNextRelease: true } }),
+  });
+  expect((await put([outside, 999999])).status).toBe(404);
+  expect((await put([outside, id, 999999, id])).status).toBe(200);
+  expect(await listIssues(server, session, "status=resolved")).toMatchObject([{ id, statusDetails: { inNextRelease: true } }]);
+  expect(await listIssues(server, session)).toMatchObject([{ id: outside, status: "unresolved" }]);
+});
