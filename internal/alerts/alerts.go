@@ -380,7 +380,7 @@ func (s *Service) test(w http.ResponseWriter, r *http.Request) error {
 	if err != nil {
 		return err
 	}
-	about, err := s.report(r.Context(), project, in.Tags, "where i.id = (select id from issues where project_id = $1 order by last_seen desc limit 1)", project)
+	about, err := s.report(r.Context(), project, in.Tags, "where i.id = (select id from issues where project_id = $1 and event_count > 0 order by last_seen desc limit 1)", project)
 	if err != nil {
 		return err
 	}

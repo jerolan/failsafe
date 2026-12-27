@@ -1,3 +1,4 @@
+import { Fingerprints } from "../components/IssueMoves";
 import { useQuery } from "@tanstack/react-query";
 import { Link, useParams } from "react-router";
 import { ApiError, api, type Event, type Issue } from "../api";
@@ -56,6 +57,7 @@ export function IssuePage() {
           <StatusButtons ids={[issue.data.id]} current={status} />
         </div>
         <HistoryLinks path={path} />
+        {issue.data.moving ? <p role="status">Moving events and tags. Refresh to see the updated history.</p> : <Fingerprints key={path} path={path} />}
       </header>
       {event.data ? (
         <>

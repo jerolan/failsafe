@@ -97,3 +97,25 @@ func StoredDetail(data, originals []byte) (Detail, error) {
 	}
 	return ReadDetail(plain, places)
 }
+
+// Stored restores the payload used for search and the issue summary.
+func Stored(data, originals []byte) (Payload, error) {
+	raw, err := decoder.DecodeAll(data, nil)
+	if err != nil {
+		return Payload{}, err
+	}
+	p, err := Read(raw)
+	if err != nil || len(originals) == 0 {
+		return p, err
+	}
+	raw, err = decoder.DecodeAll(originals, nil)
+	if err != nil {
+		return p, err
+	}
+	var places Originals
+	if err := json.Unmarshal(raw, &places); err != nil {
+		return p, err
+	}
+	p.Apply(places)
+	return p, nil
+}

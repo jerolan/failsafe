@@ -79,6 +79,7 @@ func deleteBatch(ctx context.Context, tx pgx.Tx) error {
 		`delete from alert_rules where id in (select id from alert_rules where project_id = $1 limit 32)`,
 		`delete from issue_tags where (issue_id, key, value) in (select t.issue_id, t.key, t.value from issue_tags t
 			join issues i on i.id = t.issue_id where i.project_id = $1 limit 256)`,
+		// Both issue_moves endpoints and issue_hashes cascade from issues.
 		`delete from issues where id in (select id from issues where project_id = $1 limit 64)`,
 	} {
 		tag, err := tx.Exec(ctx, query, id)

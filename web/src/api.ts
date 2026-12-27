@@ -57,6 +57,7 @@ export type Status = "unresolved" | "resolved" | "ignored";
 
 export interface Issue {
   shortId: string;
+  moving?: boolean;
   id: number;
   title: string;
   culprit: string;

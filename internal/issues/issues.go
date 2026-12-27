@@ -39,6 +39,7 @@ type Issue struct {
 	LastSeen   time.Time `json:"last_seen"`
 	// RegressedAt is the time of the event that opened the resolved issue again.
 	RegressedAt *time.Time `json:"regressed_at"`
+	Moving      bool       `json:"moving,omitempty"`
 }
 
 // Project is the project of an issue.
@@ -51,6 +52,10 @@ type Project struct {
 // Register adds the routes of the private API.
 func (s *Service) Register(mux *http.ServeMux) {
 	mux.Handle("GET /internal/issues", httpapi.Handler(s.list))
+	mux.Handle("PUT /internal/issues", httpapi.Handler(s.bulk))
+	mux.Handle("DELETE /internal/issues", httpapi.Handler(s.bulk))
+	mux.Handle("GET /internal/issues/{issue}/hashes", httpapi.Handler(s.hashes))
+	mux.Handle("PUT /internal/issues/{issue}/hashes", httpapi.Handler(s.split))
 	mux.Handle("PATCH /internal/issues", httpapi.Handler(s.change))
 	mux.Handle("GET /internal/environments", httpapi.Handler(s.environments))
 	mux.Handle("GET /internal/issues/{issue}", httpapi.Handler(s.get))
@@ -63,13 +68,14 @@ func (s *Service) Register(mux *http.ServeMux) {
 // An issue has no events if two different events with one ID arrived at the
 // same time.
 const selectIssues = `
-	select i.id, n.number, i.title, i.culprit, i.level, i.status, p.id, p.name, p.slug, i.event_count, i.first_seen, i.last_seen, i.regressed_at
+	select i.id, n.number, i.title, i.culprit, i.level, i.status, p.id, p.name, p.slug, i.event_count, i.first_seen, i.last_seen, i.regressed_at,
+		exists(select from issue_moves where source=i.id or destination=i.id)
 	from issues i join issue_numbers n on n.issue_id = i.id join active_projects p on p.id = i.project_id
 	where p.organization_id = $1 and i.event_count > 0 `
 
 func scan(row pgx.CollectableRow) (i Issue, err error) {
 	var number int64
-	err = row.Scan(&i.ID, &number, &i.Title, &i.Culprit, &i.Level, &i.Status, &i.Project.ID, &i.Project.Name, &i.Project.Slug, &i.EventCount, &i.FirstSeen, &i.LastSeen, &i.RegressedAt)
+	err = row.Scan(&i.ID, &number, &i.Title, &i.Culprit, &i.Level, &i.Status, &i.Project.ID, &i.Project.Name, &i.Project.Slug, &i.EventCount, &i.FirstSeen, &i.LastSeen, &i.RegressedAt, &i.Moving)
 	i.ShortID = ShortID(i.Project.Slug, number)
 	return i, err
 }
@@ -85,7 +91,7 @@ func (s *Service) lookup(r *http.Request, key string) (Issue, error) {
 	id, err := strconv.ParseInt(key, 10, 64)
 	var rows pgx.Rows
 	if err == nil {
-		rows, err = s.db.Query(r.Context(), selectIssues+"and i.id = $2", org, id)
+		rows, err = s.db.Query(r.Context(), selectIssues+"and i.id = coalesce((select redirected_to from issue_numbers where issue_id = $2), $2)", org, id)
 	} else {
 		slug, number := parseNumber(key)
 		if number == 0 {
@@ -129,22 +135,36 @@ func (s *Service) change(w http.ResponseWriter, r *http.Request) error {
 	if !slices.Contains(statuses, input.Status) {
 		return httpapi.Invalid("status", "The status must be "+statusNames)
 	}
-	// Events lock issues in the same order, so they do not block each other.
+	if err := s.setStatus(r, input.IDs, input.Status); err != nil {
+		return err
+	}
+	w.WriteHeader(http.StatusNoContent)
+	return nil
+}
+
+func (s *Service) setStatus(r *http.Request, ids []int64, status string) error {
+	project, err := s.projectFilter(r)
+	if err != nil {
+		return err
+	}
+	// Skip missing and out-of-scope issues. Lock the rest in the same
+	// order as ingestion, even if the client sent the IDs in reverse.
 	tag, err := s.db.Exec(r.Context(), `
-		with selected as (
+		with selected as materialized (
 			select i.id from issues i join active_projects p on p.id = i.project_id
-			where p.organization_id = $1 and i.id = any($2)
+			where p.organization_id = $1 and i.id = any($2) and i.event_count > 0
+				and ($4::bigint = 0 or p.id = $4)
 			order by i.id for no key update of i
 		)
 		update issues i set status = $3, regressed_at = case i.status when $3 then i.regressed_at end
-		from selected where i.id = selected.id`, identity.From(r.Context()).Organization.ID, input.IDs, input.Status)
+		from selected where i.id = selected.id`,
+		identity.From(r.Context()).Organization.ID, ids, status, project)
 	if err != nil {
 		return err
 	}
 	if tag.RowsAffected() == 0 {
 		return httpapi.ErrNotFound
 	}
-	w.WriteHeader(http.StatusNoContent)
 	return nil
 }
 
@@ -269,7 +289,7 @@ func (s *Service) page(r *http.Request, after, before string) (Page, error) {
 func (s *Service) environments(w http.ResponseWriter, r *http.Request) error {
 	rows, err := s.db.Query(r.Context(), `
 		select distinct t.value from issue_tags t join issues i on i.id = t.issue_id join active_projects p on p.id = i.project_id
-		where t.key = 'environment' and p.organization_id = $1 order by 1 limit 1000`, identity.From(r.Context()).Organization.ID)
+		where t.key = 'environment' and i.event_count > 0 and p.organization_id = $1 order by 1 limit 1000`, identity.From(r.Context()).Organization.ID)
 	if err != nil {
 		return err
 	}

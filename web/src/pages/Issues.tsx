@@ -1,3 +1,4 @@
+import { IssueMoves } from "../components/IssueMoves";
 import { keepPreviousData, useQuery } from "@tanstack/react-query";
 import { type FormEvent, useEffect, useRef, useState } from "react";
 import { Link, Navigate, useSearchParams } from "react-router";
@@ -86,7 +87,7 @@ export function Issues() {
           )}
         </Empty>
       ) : (
-        <Table key={params.toString()} page={list.data} params={params} onChanged={(status, count) => setChanged(`${changes[status]} ${count === 1 ? "1 issue" : `${count} issues`}`)} />
+        <Table notify={setChanged} key={params.toString()} page={list.data} params={params} onChanged={(status, count) => setChanged(`${changes[status]} ${count === 1 ? "1 issue" : `${count} issues`}`)} />
       )}
       <p className="toast" role="status" hidden={!changed}>
         {changed}
@@ -169,7 +170,7 @@ function Choice({ label, value, options, onChange }: { label: string; value: str
   );
 }
 
-function Table({ page, params, onChanged }: { page: IssuePage; params: URLSearchParams; onChanged: (status: Status, count: number) => void }) {
+function Table({ page, params, onChanged, notify }: { notify: (message: string) => void; page: IssuePage; params: URLSearchParams; onChanged: (status: Status, count: number) => void }) {
   const [checked, setChecked] = useState<ReadonlySet<number>>(new Set());
   // New data can remove a selected issue from the page.
   const selected = page.issues.map(({ id }) => id).filter((id) => checked.has(id));
@@ -202,6 +203,7 @@ function Table({ page, params, onChanged }: { page: IssuePage; params: URLSearch
             onChanged(status, count);
           }}
         />
+        <IssueMoves ids={selected} sameProject={new Set(page.issues.filter((i) => checked.has(i.id)).map((i) => i.project.slug)).size === 1} done={(message) => { setChecked(new Set()); notify(message); }} />
         {selected.length > 0 && <span>{selected.length} selected</span>}
       </div>
       <table className="list issues">
@@ -237,7 +239,7 @@ function Table({ page, params, onChanged }: { page: IssuePage; params: URLSearch
                     </Link>
                     <small>
                       {issue.regressed_at && <span className="regression">Regression</span>}{" "}
-                      {[issue.shortId, issue.level, issue.status !== "unresolved" && issue.status, issue.culprit].filter(Boolean).join(" · ")}
+                      {[issue.shortId, issue.moving && "Moving events", issue.level, issue.status !== "unresolved" && issue.status, issue.culprit].filter(Boolean).join(" · ")}
                     </small>
                   </div>
                 </div>

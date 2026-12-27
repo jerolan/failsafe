@@ -523,6 +523,11 @@ input[type="checkbox"] {
   gap: 10px;
 }
 
+.issue > div {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
 .issue input {
   flex: none;
   margin-top: 3px;
