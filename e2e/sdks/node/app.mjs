@@ -32,6 +32,16 @@ const cases = {
     Sentry.captureException(new Error("Another text"), { fingerprint: ["gateway-timeout"] });
     Sentry.captureException(new Error("Default and more"), { fingerprint: ["{{ default }}", "tenant-7"] });
   },
+  grouping() {
+    Sentry.getCurrentScope().setTransactionName(process.env.ROUTE);
+    function charge() {
+      return new Error(process.env.TEXT);
+    }
+    function refund() {
+      return new Error(process.env.TEXT);
+    }
+    Sentry.captureException(process.env.REFUND ? refund() : charge());
+  },
   telemetry() {
     Sentry.getCurrentScope().addAttachment({ filename: "cart.txt", data: "book\npen\n" });
     Sentry.startSpan({ op: "task", name: "checkout" }, () => {

@@ -1,4 +1,4 @@
-import { envelope, newId, post } from "../corpus.ts";
+import { envelope, newId, post, problem } from "../corpus.ts";
 import { createProject, docker, dsnFor, expect, listIssues, logIn, Server, setUp, test } from "../harness.ts";
 import { runSdk } from "../sdks.ts";
 
@@ -23,7 +23,7 @@ test("errors of a real SDK show as issues with a count and times", { tag: ["@che
   const crash = rows.filter({ hasText: "ValueError: Invoice has no lines" });
   await expect(crash.getByRole("cell")).toHaveText([/ValueError: Invoice has no lines/, "Shop", "2", "2 days ago", "just now"]);
   // The SDK set one fingerprint for two different errors, and a part after the default for the other.
-  // The SDK sends them at the same time, and the one that arrives first gives the title.
+  // The SDK sends them at the same time, and the newest one gives the title.
   await expect(rows.filter({ hasText: /Error: (Timeout A|Another text)/ }).getByRole("cell").nth(2)).toHaveText("2");
   await expect(rows.filter({ hasText: "Error: Default and more" }).getByRole("cell").nth(2)).toHaveText("1");
 });
@@ -46,8 +46,8 @@ test("equal new errors that arrive at the same time at two replicas make one iss
     const ids = Array.from({ length: 40 }, newId);
     // Each event arrives two times, one time at each replica, in a different order.
     const sent = [
-      ...ids.map((id, i) => post(dsnFor(project, server), envelope(id, `Round ${round}, ${i % 4}`))),
-      ...ids.map((id, i) => ({ id, i })).reverse().map(({ id, i }) => post(dsnFor(project, second), envelope(id, `Round ${round}, ${i % 4}`))),
+      ...ids.map((id, i) => post(dsnFor(project, server), envelope(id, problem(round * 4 + i % 4)))),
+      ...ids.map((id, i) => ({ id, i })).reverse().map(({ id, i }) => post(dsnFor(project, second), envelope(id, problem(round * 4 + i % 4)))),
     ];
     expect(new Set((await Promise.all(sent)).map(({ status }) => status))).toEqual(new Set([200]));
   }
@@ -74,4 +74,54 @@ test("equal errors of two projects are two issues", async ({ server }) => {
   const issues = await listIssues(server, session);
   expect(issues.map(({ project, event_count }) => [project.slug, event_count]).sort()).toEqual(projects.map(({ slug }) => [slug, 1]).sort());
   expect((await fetch(`${server.url}/internal/issues`)).status).toBe(401);
+});
+
+test("the Node SDK groups changing values across routes but separates application functions", async ({ server }) => {
+  const session = await setUp(server);
+  const dsn = dsnFor(await createProject(server, session, "node"), server);
+  for (const [TEXT, ROUTE, REFUND] of [["Card declined", "/pay", ""], ["Bank offline", "/retry", ""], ["Bank offline", "/retry", "yes"]] as const) {
+    const result = await runSdk("node", "grouping", dsn, { TEXT, ROUTE, REFUND });
+    expect(result.code, result.output).toBe(0);
+  }
+  expect(await listIssues(server, session)).toMatchObject([
+    { title: "Error: Bank offline", culprit: "/retry", event_count: 1 },
+    { title: "Error: Bank offline", culprit: "/retry", event_count: 2 },
+  ]);
+});
+
+test("replicas join overlapping stacks once and keep the newest summary on replay", async ({ server, database }) => {
+  const session = await setUp(server);
+  const project = await createProject(server, session, "python");
+  const second = await Server.start(database);
+  const send = async (replica: Server, id: string, value: string, fn: string, inApp: boolean, level = "error") => {
+    const frames = [
+      { filename: "orders.py", function: "charge", in_app: true },
+      { filename: "gateway.py", function: fn, in_app: inApp },
+    ];
+    const event = { event_id: id, platform: "python", level, exception: { values: [{ type: "Fault", value, stacktrace: { frames } }] } };
+    const response = await post(dsnFor(project, replica), JSON.stringify(event), { endpoint: "store" });
+    expect(response.status).toBe(200);
+  };
+  try {
+    // Same application calls, different library calls. Each ID arrives twice.
+    const ids = Array.from({ length: 40 }, newId);
+    const batch = (replica: Server) => ids.map((id, i) => send(replica, id, "Offline", i % 2 ? "send" : "retry", false));
+    await Promise.all([...batch(server), ...batch(second)]);
+    const [original] = await listIssues(server, session);
+    expect(original).toMatchObject({ title: "Fault: Offline", event_count: ids.length });
+    // Now only the full stack matches. Neither classification change may split the issue.
+    const rejected = newId(), timeout = newId();
+    await send(second, rejected, "Rejected", "send", true);
+    await send(server, timeout, "Timed out", "retry", true, "fatal");
+    await send(second, ids[0]!, "Offline", "retry", false);
+    expect(await listIssues(second, session)).toMatchObject([
+      { id: original!.id, title: "Fault: Timed out", culprit: "gateway.py in retry", level: "fatal", event_count: 42 },
+    ]);
+    const stored = await database.sql(`select encode(uuid_send(e.event_id), 'hex') from events e
+      join issue_hashes h on h.project_id = e.project_id and h.hash = e.grouping_hash and h.issue_id = e.issue_id
+      where e.issue_id = ${original!.id}`);
+    expect(stored.split("\n").sort()).toEqual([...ids, rejected, timeout].sort());
+  } finally {
+    await docker("rm", "-f", second.container);
+  }
 });

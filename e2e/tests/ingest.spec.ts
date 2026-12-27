@@ -1,5 +1,5 @@
 import { gzipSync, zstdDecompressSync } from "node:zlib";
-import { compress, corpus, envelope, newId, post, replay } from "../corpus.ts";
+import { compress, corpus, envelope, newId, post, problem, replay } from "../corpus.ts";
 import { createProject, Database, docker, dsnFor, expect, listIssues, logIn, Server, setUp, startPostgres, test, until } from "../harness.ts";
 import { runDocumentedSteps, runSdk, sendWithCli, serveBrowserApp, serverSdks } from "../sdks.ts";
 
@@ -164,7 +164,7 @@ test("a killed server loses no accepted event and repeats none, with two replica
         const answers = await Promise.allSettled(
           replicas.map(async (replica) => {
             // The first digit of the ID selects one of 16 issues.
-            const response = await post(dsnFor(project, replica), envelope(id, `Problem ${id[0]}`));
+            const response = await post(dsnFor(project, replica), envelope(id, problem(parseInt(id[0]!, 16))));
             await response.arrayBuffer();
             return response.status;
           }),
@@ -198,7 +198,7 @@ test("a killed server loses no accepted event and repeats none, with two replica
   expect((await stored(database)).map((event) => event.event_id).sort()).toEqual(accepted.sort());
   // Each issue exists once, and counts each event once.
   const issues = await listIssues(server, session);
-  const expected = Object.entries(Object.groupBy(accepted, (id) => id[0]!)).map(([digit, ids]) => [`Problem ${digit}`, ids!.length]);
+  const expected = Object.entries(Object.groupBy(accepted, (id) => id[0]!)).map(([digit, ids]) => [problem(parseInt(digit, 16)), ids!.length]);
   expect(issues.map(({ title, event_count }) => [title, event_count]).sort()).toEqual(expected.sort());
   await docker("rm", "-f", second.container);
 });

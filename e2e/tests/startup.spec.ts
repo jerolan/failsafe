@@ -1,6 +1,6 @@
 import { execFile } from "node:child_process";
 import { randomBytes } from "node:crypto";
-import { cp, mkdtemp, rm, writeFile } from "node:fs/promises";
+import { cp, mkdtemp, readdir, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { promisify } from "node:util";
@@ -56,6 +56,7 @@ test("an upgrade from the first published image, and a restored backup, keep the
   const session = await setUp(old);
   const project = await createProject(old, session);
   await runSdk("python", "crash", dsnFor(project, old));
+  const legacyId = Number(await database.sql("select id from issues"));
   await docker("stop", old.container);
 
   // The commands of the README.
@@ -66,12 +67,16 @@ test("an upgrade from the first published image, and a restored backup, keep the
 
   for (const current of [database, restored]) {
     const server = await Server.start(current);
-    // The session, the DSN, and the issue are the same. An equal error joins it.
+    // The first recurrence opens a new issue. Later recurrences join it.
+    await runSdk("python", "crash", dsnFor(project, server));
     await runSdk("python", "crash", dsnFor(project, server));
     const issues = await listIssues(server, session);
-    expect(issues.map(({ title, event_count }) => [title, event_count])).toEqual([["ValueError: Invoice has no lines", 2]]);
+    expect(issues).toMatchObject([
+      { title: "ValueError: Invoice has no lines", event_count: 2 },
+      { id: legacyId, title: "ValueError: Invoice has no lines", event_count: 1 },
+    ]);
     const oldest = await current.sql("select replace(event_id::text, '-', '') from events order by received_at limit 1");
-    const event = await fetch(`${server.url}/internal/issues/${issues[0]!.id}/events/${oldest}`, { headers: { cookie: session.cookie } });
+    const event = await fetch(`${server.url}/internal/issues/${legacyId}/events/${oldest}`, { headers: { cookie: session.cookie } });
     expect(await event.text()).toContain("Invoice has no lines");
     await docker("rm", "-f", server.container);
   }
@@ -158,3 +163,33 @@ async function buildNextImage() {
     await rm(context, { recursive: true });
   }
 }
+
+test("the grouping migration preserves resolved events and accepts old and new writers", async ({ database }) => {
+  const folder = join(repository, "internal/database/migrations");
+  const files = (await readdir(folder)).filter((file) => file.endsWith(".sql")).sort();
+  const upgrade = files.findIndex((file) => file.endsWith("_grouping.sql"));
+  expect(upgrade).toBeGreaterThan(0);
+  for (const file of files.slice(0, upgrade)) await database.sql(await readFile(join(folder, file), "utf8"));
+  await database.sql(`
+    insert into organizations (name, slug) values ('Shop', 'shop');
+    insert into projects (organization_id, name, slug) values (1, 'Cart', 'cart');
+    create table events_legacy partition of events default;
+    insert into issues (project_id, fingerprint, title, culprit, level, event_count, first_seen, last_seen, status)
+      values (1, gen_random_uuid(), 'Offline', '', 'error', 1, now(), now(), 'resolved');
+    insert into events (day, project_id, event_id, issue_id, received_at, data)
+      values (current_date, 1, gen_random_uuid(), 1, now(), 'original')`);
+  const legacy = `select i.id, i.fingerprint, i.status, i.event_count, e.event_id, e.data from issues i join events e on e.issue_id = i.id`;
+  const before = await database.sql(legacy);
+  expect(before).toContain("|resolved|1|");
+  await database.sql(await readFile(join(folder, files[upgrade]!), "utf8"));
+  expect(await database.sql(legacy)).toBe(before);
+  expect(await database.sql("select grouping_hash is null from events")).toBe("t");
+  await database.sql(`
+    insert into issues (project_id, fingerprint, title, culprit, level, first_seen, last_seen)
+      values (1, gen_random_uuid(), 'Old writer', '', 'error', now(), now());
+    insert into events (day, project_id, event_id, issue_id, received_at, data)
+      values (current_date, 1, gen_random_uuid(), 2, now(), 'legacy');
+    insert into issues (project_id, title, culprit, level, first_seen, last_seen)
+      values (1, 'New writer', '', 'error', now(), now())`);
+  expect(await database.sql("select title, fingerprint is null from issues where id > 1 order by id")).toBe("Old writer|f\nNew writer|t");
+});

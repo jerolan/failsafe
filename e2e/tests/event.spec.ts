@@ -235,3 +235,21 @@ test("only members of the organization read an event", async ({ server, database
   await database.sql("insert into organizations (name, slug) values ('Other', 'other'); update projects set organization_id = (select id from organizations where slug = 'other')");
   for (const path of paths) expect(await status(path)).toBe(404);
 });
+
+test("node_modules frames marked in app stay out of the culprit and initial stack", async ({ server, context, page }) => {
+  const cookie = await logIn(server, context);
+  const dsn = dsnFor(await createProject(server, { cookie }), server);
+  for (const fn of ["connect", "reconnect"]) {
+    const frames = [
+      { filename: "/app.js", function: "charge", in_app: true },
+      { filename: "/node_modules/client/index.js", function: fn, in_app: true },
+    ];
+    expect((await send(dsn, { platform: "node", exception: { values: [{ type: "Fault", value: "Offline", stacktrace: { frames } }] } })).status).toBe(200);
+  }
+  expect(await listIssues(server, { cookie })).toMatchObject([{ culprit: "charge(/app.js)", event_count: 2 }]);
+  await openIssue(server, page, "Fault: Offline");
+  const names = region(page, "Exception").locator("summary");
+  await expect(names).toHaveText([/charge/]);
+  await page.getByRole("button", { name: /Show 1 library frame/ }).click();
+  await expect(names).toHaveText([/reconnect/, /charge/]);
+});

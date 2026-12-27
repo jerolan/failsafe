@@ -1,5 +1,5 @@
 import type { Page } from "@playwright/test";
-import { newId, post } from "../corpus.ts";
+import { newId, post, problem } from "../corpus.ts";
 import { createProject, docker, dsnFor, expect, listIssues, logIn, type Project, Server, setUp, test } from "../harness.ts";
 
 async function send(server: Server, project: Project, event: Record<string, unknown>) {
@@ -212,7 +212,7 @@ test("a developer finds each tag of errors that arrive at the same time at two r
   for (let round = 0; round < 5; round++) {
     const sent = Array.from({ length: 80 }, (_, i) =>
       send(i % 2 ? server : second, project, {
-        message: `Problem ${i % 4}`,
+        message: problem(i % 4),
         release: `r${round}`,
         // Each event has the tags in another order.
         tags: Object.fromEntries([["user", `${round}-${i}`], ...Array.from({ length: 10 }, (_, t) => [`t${(t + i) % 10}`, `${round}`])]),

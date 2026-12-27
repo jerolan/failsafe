@@ -178,5 +178,8 @@ export function post(dsn: string, body: string | Buffer, options: { endpoint?: s
   });
 }
 
+// Numeric values in messages no longer distinguish issues.
+export const problem = (n: number) => `Problem ${String.fromCharCode(65 + Math.floor(n / 26), 65 + n % 26)}`;
+
 export const newId = () => randomUUID().replaceAll("-", "");
 export const envelope = (id: string, message = "Payment failed") => `{"event_id":"${id}"}\n{"type":"event"}\n{"event_id":"${id}","message":"${message}"}\n`;

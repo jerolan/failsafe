@@ -2,7 +2,7 @@ import { readFile } from "node:fs/promises";
 import { createServer, type IncomingHttpHeaders, type ServerResponse } from "node:http";
 import type { AddressInfo } from "node:net";
 import { setTimeout as sleep } from "node:timers/promises";
-import { newId, post } from "../corpus.ts";
+import { newId, post, problem } from "../corpus.ts";
 import { createProject, type Database, docker, dsnFor, expect, listIssues, logIn, type Project, Server, setUp, test as base, until } from "../harness.ts";
 import { alerts, type Rule } from "../reference/cases.ts";
 
@@ -249,7 +249,7 @@ test("replicas, restarts, and killed servers do not repeat or lose an alert", as
   const session = await setUp(server);
   const project = await createProject(server, session);
   await addRule(server, session.cookie, project, receiver.url);
-  const names = Array.from({ length: 60 }, (_, i) => `Problem ${i}`);
+  const names = Array.from({ length: 60 }, (_, i) => problem(i));
   for (let i = 0; i < names.length; i += 20) {
     // Each event reaches all replicas, and one replica dies in each round.
     await Promise.all(names.slice(i, i + 20).flatMap((name) => servers.map((one) => post(dsnFor(project, one), envelope(name)))));

@@ -1,6 +1,6 @@
 import { readFile } from "node:fs/promises";
 import type { Page } from "@playwright/test";
-import { newId, post } from "../corpus.ts";
+import { newId, post, problem } from "../corpus.ts";
 import { createProject, docker, dsnFor, expect, type Issue, listIssues, logIn, Server, setUp, test } from "../harness.ts";
 import { lifecycle } from "../reference/cases.ts";
 
@@ -48,13 +48,13 @@ test("a developer resolves, ignores, and reopens an issue, and sees a regression
 test("a developer changes several issues at the same time", async ({ server, context, page }) => {
   const cookie = await logIn(server, context);
   const dsn = dsnFor(await createProject(server, { cookie }), server);
-  for (const n of [1, 2, 3, 4]) await post(dsn, envelope(`Problem ${n}`));
+  for (const n of [1, 2, 3, 4]) await post(dsn, envelope(problem(n)));
   await page.goto(`${server.url}/issues`);
   await expect(page.getByRole("button", { name: "Resolve" })).toBeDisabled();
-  await page.getByRole("checkbox", { name: "Problem 1" }).check();
-  await page.getByRole("checkbox", { name: "Problem 3" }).check();
+  await page.getByRole("checkbox", { name: problem(1) }).check();
+  await page.getByRole("checkbox", { name: problem(3) }).check();
   await page.getByRole("button", { name: "Resolve" }).click();
-  await expect(titles(page)).toHaveText(["Problem 4", "Problem 2"]);
+  await expect(titles(page)).toHaveText([problem(4), problem(2)]);
   await expect(page.getByRole("status")).toHaveText("Resolved 2 issues");
   await page.getByRole("checkbox", { name: "Select all" }).check();
   await page.getByRole("button", { name: "Ignore" }).click();
@@ -63,15 +63,15 @@ test("a developer changes several issues at the same time", async ({ server, con
   await page.getByRole("combobox", { name: "Status" }).selectOption("all");
   await expect(titles(page)).toHaveCount(4);
   // A selection does not go to another view.
-  await page.getByRole("checkbox", { name: "Problem 2" }).check();
+  await page.getByRole("checkbox", { name: problem(2) }).check();
   await page.getByRole("combobox", { name: "Status" }).selectOption("resolved");
-  await expect(titles(page)).toHaveText(["Problem 3", "Problem 1"]);
+  await expect(titles(page)).toHaveText([problem(3), problem(1)]);
   await expect(page.getByRole("button", { name: "Reopen" })).toBeDisabled();
   await page.getByRole("checkbox", { name: "Select all" }).check();
   await page.getByRole("button", { name: "Reopen" }).click();
   await expect(page.getByRole("heading", { name: "No issues match" })).toBeVisible();
-  expect((await listIssues(server, { cookie })).map(({ title }) => title)).toEqual(["Problem 3", "Problem 1"]);
-  expect((await listIssues(server, { cookie }, "status=ignored")).map(({ title }) => title)).toEqual(["Problem 4", "Problem 2"]);
+  expect((await listIssues(server, { cookie })).map(({ title }) => title)).toEqual([problem(3), problem(1)]);
+  expect((await listIssues(server, { cookie }, "status=ignored")).map(({ title }) => title)).toEqual([problem(4), problem(2)]);
 });
 
 test("the status of an issue follows events as in GlitchTip", async ({ server }) => {
@@ -105,7 +105,7 @@ test("status changes and events at two replicas do not lose or block each other"
   const second = await Server.start(database);
   const session = await setUp(server);
   const project = await createProject(server, session);
-  const names = Array.from({ length: 12 }, (_, i) => `Problem ${i}`);
+  const names = Array.from({ length: 12 }, (_, i) => problem(i));
   await Promise.all(names.map((name) => post(dsnFor(project, server), envelope(name))));
   const ids = (await listIssues(server, session)).map(({ id }) => id);
   const statuses: number[] = [];

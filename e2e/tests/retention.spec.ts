@@ -1,6 +1,6 @@
 import { readFile } from "node:fs/promises";
 import { setTimeout as sleep } from "node:timers/promises";
-import { newId, post } from "../corpus.ts";
+import { newId, post, problem } from "../corpus.ts";
 import { createProject, createToken, type Database, docker, dsnFor, expect, listIssues, logIn, type Project, Server, setUp, test, until } from "../harness.ts";
 import { retention } from "../reference/cases.ts";
 import { buildMinifiedApp, openMinifiedApp, runCli } from "../sdks.ts";
@@ -130,7 +130,7 @@ test("replicas delete once, during ingestion and after a kill, and lose no event
   const first = await Server.start(database, { env: { RETENTION_DAYS: "365" } });
   const session = await setUp(first);
   const project = await createProject(first, session);
-  const names = Array.from({ length: 40 }, (_, i) => `Problem ${i}`);
+  const names = Array.from({ length: 40 }, (_, i) => problem(i));
   await expired(database, first, project, names);
   expect((await partitions(database)).length).toBe(62 + nextDays.length);
 

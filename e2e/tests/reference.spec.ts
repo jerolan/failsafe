@@ -9,7 +9,9 @@ const decisions: Record<string, Partial<Observation> & { why: string }> = {
   "event of 4 MB": { status: 413, issues: [], why: "Sentry has a limit of 1 MB for an event" },
   "event id is not valid": { issues: ["Case 10 | error | 1"], why: "A new ID keeps an error that GlitchTip drops without a message" },
   "wrong types in the event": { issues: ["Case 17 | error | 1"], why: "One bad field must not lose the error" },
-  "empty store event": { status: 200, issues: ["<untitled> | error | 1"], why: "The envelope endpoint of GlitchTip accepts the same event" },
+  "empty event": { issues: ["<unlabeled event> | error | 1"], why: "Sentry names an event without a label this way" },
+  "two events in one envelope": { issues: ["Case 6 | error | 2"], why: "Only the number changes, and the newest event names the issue" },
+  "empty store event": { status: 200, issues: ["<unlabeled event> | error | 1"], why: "The envelope endpoint of GlitchTip accepts the same event" },
   "unsupported items around an event": { issues: ["Case 90 | error | 1"], why: "GlitchTip stops at the first type that it does not know, and loses the event" },
   "unknown item before an event": { issues: ["Case 11 | error | 1"], why: "The protocol tells servers to ignore unknown items, not the items after them" },
   // The SDK receives success only after its event is stored.
@@ -17,6 +19,14 @@ const decisions: Record<string, Partial<Observation> & { why: string }> = {
   "length over the end": { status: 400, why: "Nothing was stored" },
   "event that is not JSON before an event": { status: 400, why: "One of the events was not stored" },
 
+  "sdk node-fingerprint": { issues: ["Error: Another text | error | 2", "Error: Default and more | error | 1"], why: "The newest event names the issue" },
+  "group: different text": { issues: ["ValueError: Bad order | error | 2"], why: "The application stack matches despite the new value" },
+  "group: different transaction": { issues: ["ValueError: Bad cart | error | 2"], why: "The application stack matches across transactions" },
+  "group: other data": { issues: ["ValueError: Bad cart | fatal | 2"], why: "The newest event supplies the level" },
+  "group: fingerprint joins": { issues: ["ValueError: Bad order | error | 2"], why: "The newest event names the issue" },
+  "group: default fingerprint and more, different errors": { issues: ["ValueError: Bad order | error | 2"], why: "Both the stack and the extra fingerprint part match" },
+  "group: messages with different levels": { issues: ["Stock is low | info | 2"], why: "The newest event supplies the level" },
+  "group: message with parameters": { issues: ["Shop has 4 | error | 2"], why: "The template matches despite different parameters" },
   "group: default fingerprint without spaces": { issues: ["ValueError: Bad cart | error | 2"], why: "The spaces have no meaning" },
   "group: fingerprint parts that join to equal text": {
     issues: ["ValueError: Bad cart | error | 1", "ValueError: Bad cart | error | 1"],
@@ -85,6 +95,10 @@ test("a developer reads and finds the same data of real SDK events as in GlitchT
   }
   const expected = JSON.parse(await readFile(new URL("../reference/events.json", import.meta.url), "utf8")) as typeof observed;
   // Failsafe differs from GlitchTip here on purpose.
+  // GlitchTip returns the newest event under the first title.
+  const joined = expected["sdk node-fingerprint"]!;
+  joined["Error: Another text"] = joined["Error: Timeout A"]!;
+  delete joined["Error: Timeout A"];
   for (const [name, issues] of Object.entries(expected)) {
     for (const [title, event] of Object.entries(issues)) {
       const browser = name.startsWith("sdk browser");
@@ -111,7 +125,7 @@ test("a developer reads and finds the same data of real SDK events as in GlitchT
   for (const [search, all] of Object.entries(expectedSearches)) {
     // Their title is a function, but the text of the message finds them too.
     if (search === "query=stock+low") all.push("sdk browser-message | Object.message", "sdk node-message | Object.message");
-    expectedSearches[search] = all.sort();
+    expectedSearches[search] = all.map((item) => item.replace("sdk node-fingerprint | Error: Timeout A", "sdk node-fingerprint | Error: Another text")).sort();
   }
   expect(found).toEqual(expectedSearches);
 });
@@ -150,12 +164,13 @@ test("source maps give the same places as in GlitchTip", async ({ server }) => {
   const token = await createToken(server, session, ["project:releases"]);
   let last = 0;
   const observed = await sourceMaps({ url: server.url, token, org: "acme", project: project.slug }, dsnFor(project, server), async () => {
+    // Several builds can now report the same application stack.
     const issues = await until("the event arrives", async () => {
-      const all = await listIssues(server, session, "status=all");
-      return all.length > last && all;
+      const all = await listIssues(server, session, "status=all&sort=last_seen");
+      return all.reduce((sum, issue) => sum + issue.event_count, 0) > last && all;
     });
-    last = issues.length;
-    const { id, title, culprit } = issues.reduce((a, b) => (b.id > a.id ? b : a));
+    last++;
+    const { id, title, culprit } = issues[0]!;
     const event = await (await fetch(`${server.url}/internal/issues/${id}/events/latest`, { headers: { cookie: session.cookie } })).json();
     return {
       title,
