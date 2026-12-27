@@ -123,10 +123,7 @@ func (p Payload) Summary() Summary {
 		}
 	} else {
 		kind = "message"
-		title = p.Message.text()
-		if title == "" {
-			title = p.LogEntry.text()
-		}
+		title = p.message()
 	}
 	s := Summary{Title: short(title, 100), Culprit: short(p.culprit(exceptions), 200), Level: level(p.Level)}
 	if s.Title == "" {
@@ -152,6 +149,13 @@ func (p Payload) Summary() Summary {
 	hash := sha256.Sum256(input)
 	copy(s.Fingerprint[:], hash[:])
 	return s
+}
+
+func (p Payload) message() string {
+	if message := p.Message.text(); message != "" {
+		return message
+	}
+	return p.LogEntry.text()
 }
 
 var defaultPart = regexp.MustCompile(`^\{\{\s*default\s*\}\}$`)

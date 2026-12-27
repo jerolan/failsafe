@@ -3,6 +3,7 @@ import { Navigate, Route, Routes, useLocation } from "react-router";
 import { api, type Session } from "./api";
 import { ErrorMessage, Loading } from "./components/feedback";
 import { Shell } from "./components/Shell";
+import { IssuePage } from "./pages/IssuePage";
 import { Issues } from "./pages/Issues";
 import { Login } from "./pages/Login";
 import { NewProject } from "./pages/NewProject";
@@ -47,6 +48,8 @@ export function App() {
       <Route element={<Shell member={session.data.member} />}>
         <Route index element={<Navigate to="/issues" replace />} />
         <Route path="/issues" element={<Issues />} />
+        <Route path="/issues/:issue" element={<IssuePage />} />
+        <Route path="/issues/:issue/events/:event" element={<IssuePage />} />
         <Route path="/projects" element={<Projects />} />
         <Route path="/projects/new" element={<NewProject />} />
         <Route path="/projects/:slug" element={<ProjectPage />} />

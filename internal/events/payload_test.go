@@ -107,6 +107,7 @@ func FuzzSummary(f *testing.F) {
 	f.Add([]byte(`{"exception":{"values":[{"type":"E","value":"v","mechanism":{"synthetic":true},` + frames + `}]},"fingerprint":["{{ default }}",7,null]}`))
 	f.Add([]byte(`{"logentry":{"message":"%s {a} %%","params":["x"]},"threads":[{"id":1,"current":true}]}`))
 	f.Add([]byte(`{"message":{"message":"{a}","params":{"a":"\u0000"}},"level":"warning","request":{"url":"u"}}`))
+	f.Add([]byte(`{"timestamp":"2026-01-02T03:04:05Z","breadcrumbs":[{"timestamp":1e9,"data":[["a",1],{"key":"b","value":{}}]}],"request":{"query_string":"?a=%20b&c","cookies":"a=b; c","headers":{"User-Agent":"Mozilla/5.0 (X11; Linux x86_64) Chrome/1.0"}},"contexts":{"x":7,"os":{"name":"Linux"}},"tags":{"a":null}}`))
 	f.Fuzz(func(t *testing.T, text []byte) {
 		payload, err := Read(text)
 		var object map[string]json.RawMessage
@@ -115,6 +116,11 @@ func FuzzSummary(f *testing.F) {
 		}
 		if err != nil {
 			return
+		}
+		if detail, err := ReadDetail(text); err != nil {
+			t.Fatalf("a reader cannot open the event: %v", err)
+		} else if _, err := json.Marshal(detail); err != nil {
+			t.Fatalf("the detail is not JSON: %v", err)
 		}
 		one, two := payload.Summary(), payload.Summary()
 		if one != two {

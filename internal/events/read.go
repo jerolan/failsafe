@@ -1,0 +1,62 @@
+package events
+
+import (
+	"context"
+	"encoding/hex"
+	"time"
+
+	"github.com/jackc/pgx/v5"
+	"github.com/jackc/pgx/v5/pgtype"
+	"github.com/jackc/pgx/v5/pgxpool"
+	"github.com/klauspost/compress/zstd"
+)
+
+// Position is the place of an event in its issue. The order is the time when
+// the server received the event. Events of one commit have the same time, so
+// the ID decides between them. Previous and Next are empty at the ends.
+type Position struct {
+	ID         string    `json:"id"`
+	ReceivedAt time.Time `json:"received_at"`
+	First      string    `json:"first"`
+	Previous   string    `json:"previous"`
+	Next       string    `json:"next"`
+	Last       string    `json:"last"`
+}
+
+var decoder, _ = zstd.NewReader(nil)
+
+// Find returns an event of an issue and its JSON. Without an ID, it returns the
+// last event. The error is pgx.ErrNoRows if the event does not exist.
+func Find(ctx context.Context, db *pgxpool.Pool, project, issue int64, id *[16]byte) (p Position, data []byte, err error) {
+	const query = "select event_id, received_at, data from events where issue_id = $1 "
+	var row pgx.Row
+	if id == nil {
+		row = db.QueryRow(ctx, query+"order by received_at desc, event_id desc limit 1", issue)
+	} else {
+		row = db.QueryRow(ctx, query+"and project_id = $2 and event_id = $3", issue, project, *id)
+	}
+	var current, first, previous, next, last pgtype.UUID
+	var compressed []byte
+	if err := row.Scan(&current, &p.ReceivedAt, &compressed); err != nil {
+		return p, nil, err
+	}
+	if data, err = decoder.DecodeAll(compressed, nil); err != nil {
+		return p, nil, err
+	}
+	err = db.QueryRow(ctx, `select
+		(select event_id from events where issue_id = $1 order by received_at, event_id limit 1),
+		(select event_id from events where issue_id = $1 and (received_at, event_id) < ($2, $3) order by received_at desc, event_id desc limit 1),
+		(select event_id from events where issue_id = $1 and (received_at, event_id) > ($2, $3) order by received_at, event_id limit 1),
+		(select event_id from events where issue_id = $1 order by received_at desc, event_id desc limit 1)`,
+		issue, p.ReceivedAt, current).Scan(&first, &previous, &next, &last)
+	p.ID, p.First, p.Previous, p.Next, p.Last = text32(current), text32(first), text32(previous), text32(next), text32(last)
+	return p, data, err
+}
+
+// text32 returns the form of an event ID that SDKs use.
+func text32(id pgtype.UUID) string {
+	if !id.Valid {
+		return ""
+	}
+	return hex.EncodeToString(id.Bytes[:])
+}

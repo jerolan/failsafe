@@ -53,7 +53,9 @@ export function Issues() {
           {issues.data.map((issue) => (
             <tr key={issue.id} data-level={issue.level}>
               <td>
-                <strong>{issue.title}</strong>
+                <Link className="title" to={`/issues/${issue.id}`}>
+                  {issue.title}
+                </Link>
                 <small>{[issue.level, issue.culprit].filter(Boolean).join(" · ")}</small>
               </td>
               <td>

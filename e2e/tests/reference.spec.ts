@@ -1,5 +1,6 @@
 import { readFile } from "node:fs/promises";
-import { createProject, dsnFor, expect, setUp, test } from "../harness.ts";
+import { corpus, replay } from "../corpus.ts";
+import { createProject, dsnFor, expect, listIssues, setUp, test } from "../harness.ts";
 import { cases, type Observation, observe } from "../reference/cases.ts";
 
 /** Failsafe differs from GlitchTip here on purpose. */
@@ -46,5 +47,64 @@ test("Failsafe answers, stores, and groups like GlitchTip", async ({ server, dat
     expect(expected[name], `${name} is not a difference anymore`).not.toEqual(decided);
     expected[name] = decided;
   }
+  expect(observed).toEqual(expected);
+});
+
+interface Field {
+  key: string;
+  value: string;
+}
+
+interface Contents {
+  tags: Record<string, string>;
+  user: Record<string, unknown>;
+  /** The type, the value, and the number of frames. */
+  exceptions: [string, string, number][];
+  breadcrumbs: string[];
+  contexts: string[];
+}
+
+test("a developer reads the same data of real SDK events as in GlitchTip", async ({ server }) => {
+  const session = await setUp(server);
+  const names = new Map<string, string>();
+  const requests = Map.groupBy(await corpus(), ({ name }) => `sdk ${name.replace(/-\d+$/, "")}`);
+  for (const [name, all] of requests) {
+    const project = await createProject(server, session);
+    names.set(project.slug, name);
+    for (const request of all) expect((await replay(request, dsnFor(project, server))).status).toBe(200);
+  }
+  const observed: Record<string, Record<string, Contents>> = Object.fromEntries([...names.values()].map((name) => [name, {}]));
+  for (const { id, title, project } of await listIssues(server, session)) {
+    const event = await (await fetch(`${server.url}/internal/issues/${id}/events/latest`, { headers: { cookie: session.cookie } })).json();
+    const object = (fields: Field[] | null) => Object.fromEntries((fields ?? []).map(({ key, value }) => [key, value]));
+    observed[names.get(project.slug)!]![title] = {
+      tags: object(event.tags),
+      user: object(event.user),
+      // The interface of Failsafe has the most recent one first.
+      exceptions: (event.exceptions ?? []).map((e: { type: string; value: string; frames: unknown[] | null }) => [e.type, e.value, e.frames?.length ?? 0]).reverse(),
+      breadcrumbs: (event.breadcrumbs ?? []).map(({ message }: { message: string }) => message).reverse(),
+      contexts: (event.contexts ?? []).map(({ name }: { name: string }) => name),
+    };
+  }
+  const expected = JSON.parse(await readFile(new URL("../reference/events.json", import.meta.url), "utf8")) as typeof observed;
+  // Failsafe differs from GlitchTip here on purpose.
+  for (const [name, issues] of Object.entries(expected)) {
+    for (const [title, event] of Object.entries(issues)) {
+      const browser = name.startsWith("sdk browser");
+      // A context without data does not show. GlitchTip has an unknown device for each browser on a computer.
+      const empty = browser ? "device" : "cloud_resource";
+      event.contexts = event.contexts.filter((context) => context !== empty);
+      // The parsers of the user agent write this name in different ways.
+      if (browser) for (const key of ["browser", "browser.name"]) event.tags[key] = event.tags[key]!.replace("HeadlessChrome", "Headless Chrome");
+      if (title === "Object.message") {
+        // The message says more than the function that sent it.
+        delete issues[title];
+        issues["Stock is low"] = event;
+        event.exceptions = event.exceptions.map(([, value, frames]) => ["", value, frames]);
+      }
+    }
+  }
+  // This SDK sends the stack trace of a message in its thread. GlitchTip does not show it.
+  expected["sdk python-message"]!["Stock is low"]!.exceptions = [["", "", 2]];
   expect(observed).toEqual(expected);
 });

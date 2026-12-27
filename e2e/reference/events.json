@@ -1,0 +1,619 @@
+{
+ "sdk browser-crash": {
+  "TypeError: Cannot read properties of undefined (reading 'length')": {
+   "breadcrumbs": [],
+   "contexts": [
+    "browser",
+    "culture",
+    "device",
+    "os",
+    "trace"
+   ],
+   "exceptions": [
+    [
+     "TypeError",
+     "Cannot read properties of undefined (reading 'length')",
+     2
+    ]
+   ],
+   "tags": {
+    "browser": "HeadlessChrome 161.0.8219",
+    "browser.name": "HeadlessChrome",
+    "environment": "production",
+    "os.name": "Linux",
+    "release": "web@3.2.0"
+   },
+   "user": {}
+  }
+ },
+ "sdk browser-message": {
+  "Object.message": {
+   "breadcrumbs": [],
+   "contexts": [
+    "browser",
+    "culture",
+    "device",
+    "os",
+    "trace"
+   ],
+   "exceptions": [
+    [
+     null,
+     "Stock is low",
+     3
+    ]
+   ],
+   "tags": {
+    "browser": "HeadlessChrome 161.0.8219",
+    "browser.name": "HeadlessChrome",
+    "environment": "production",
+    "os.name": "Linux",
+    "release": "web@3.2.0"
+   },
+   "user": {}
+  }
+ },
+ "sdk browser-rich": {
+  "Error: Cannot show the cart": {
+   "breadcrumbs": [
+    "The cart is old",
+    "body > button#buy"
+   ],
+   "contexts": [
+    "browser",
+    "culture",
+    "device",
+    "order",
+    "os",
+    "trace"
+   ],
+   "exceptions": [
+    [
+     "TypeError",
+     "Cannot read properties of null (reading 'items')",
+     4
+    ],
+    [
+     "Error",
+     "Cannot show the cart",
+     3
+    ]
+   ],
+   "tags": {
+    "browser": "HeadlessChrome 161.0.8219",
+    "browser.name": "HeadlessChrome",
+    "environment": "production",
+    "os.name": "Linux",
+    "payment": "card",
+    "release": "web@3.2.0",
+    "user.email": "ana@example.com",
+    "user.id": "42"
+   },
+   "user": {
+    "email": "ana@example.com",
+    "id": "42"
+   }
+  }
+ },
+ "sdk browser-telemetry": {
+  "Error: Checkout failed": {
+   "breadcrumbs": [],
+   "contexts": [
+    "browser",
+    "culture",
+    "device",
+    "os",
+    "trace"
+   ],
+   "exceptions": [
+    [
+     "Error",
+     "Checkout failed",
+     3
+    ]
+   ],
+   "tags": {
+    "browser": "HeadlessChrome 161.0.8219",
+    "browser.name": "HeadlessChrome",
+    "environment": "production",
+    "os.name": "Linux",
+    "release": "web@3.2.0"
+   },
+   "user": {}
+  }
+ },
+ "sdk cli-event": {
+  "Backup failed": {
+   "breadcrumbs": [],
+   "contexts": [],
+   "exceptions": [],
+   "tags": {
+    "job": "nightly",
+    "release": "ops@1.0"
+   },
+   "user": {}
+  }
+ },
+ "sdk go-crash": {
+  "runtime.plainError: assignment to entry in nil map": {
+   "breadcrumbs": [],
+   "contexts": [
+    "device",
+    "os",
+    "runtime",
+    "trace"
+   ],
+   "exceptions": [
+    [
+     "runtime.plainError",
+     "assignment to entry in nil map",
+     2
+    ]
+   ],
+   "tags": {
+    "environment": "production",
+    "os.name": "linux",
+    "release": "worker@0.9.0",
+    "server_name": "app-host"
+   },
+   "user": {}
+  }
+ },
+ "sdk go-message": {
+  "Stock is low": {
+   "breadcrumbs": [],
+   "contexts": [
+    "device",
+    "os",
+    "runtime",
+    "trace"
+   ],
+   "exceptions": [],
+   "tags": {
+    "environment": "production",
+    "os.name": "linux",
+    "release": "worker@0.9.0",
+    "server_name": "app-host"
+   },
+   "user": {}
+  }
+ },
+ "sdk go-rich": {
+  "*fmt.wrapError: cannot load order 1234: connection refused": {
+   "breadcrumbs": [
+    "Added book"
+   ],
+   "contexts": [
+    "device",
+    "order",
+    "os",
+    "runtime",
+    "trace"
+   ],
+   "exceptions": [
+    [
+     "*errors.errorString",
+     "connection refused",
+     0
+    ],
+    [
+     "*fmt.wrapError",
+     "cannot load order 1234: connection refused",
+     2
+    ]
+   ],
+   "tags": {
+    "environment": "production",
+    "os.name": "linux",
+    "payment": "card",
+    "release": "worker@0.9.0",
+    "server_name": "app-host",
+    "user.email": "ana@example.com",
+    "user.id": "42"
+   },
+   "user": {
+    "email": "ana@example.com",
+    "id": "42"
+   }
+  }
+ },
+ "sdk go-telemetry": {
+  "*errors.errorString: checkout failed": {
+   "breadcrumbs": [],
+   "contexts": [
+    "device",
+    "os",
+    "runtime",
+    "trace"
+   ],
+   "exceptions": [
+    [
+     "*errors.errorString",
+     "checkout failed",
+     1
+    ]
+   ],
+   "tags": {
+    "environment": "production",
+    "os.name": "linux",
+    "release": "worker@0.9.0",
+    "server_name": "app-host"
+   },
+   "user": {}
+  }
+ },
+ "sdk node-crash": {
+  "TypeError: Cannot read the cart": {
+   "breadcrumbs": [],
+   "contexts": [
+    "app",
+    "cloud_resource",
+    "culture",
+    "device",
+    "os",
+    "runtime",
+    "trace"
+   ],
+   "exceptions": [
+    [
+     "TypeError",
+     "Cannot read the cart",
+     5
+    ]
+   ],
+   "tags": {
+    "environment": "production",
+    "os.name": "Ubuntu Linux",
+    "release": "shop@1.4.0",
+    "server_name": "app-host"
+   },
+   "user": {}
+  }
+ },
+ "sdk node-fingerprint": {
+  "Error: Default and more": {
+   "breadcrumbs": [],
+   "contexts": [
+    "app",
+    "cloud_resource",
+    "culture",
+    "device",
+    "os",
+    "runtime",
+    "trace"
+   ],
+   "exceptions": [
+    [
+     "Error",
+     "Default and more",
+     5
+    ]
+   ],
+   "tags": {
+    "environment": "production",
+    "os.name": "Ubuntu Linux",
+    "release": "shop@1.4.0",
+    "server_name": "app-host"
+   },
+   "user": {}
+  },
+  "Error: Timeout A": {
+   "breadcrumbs": [],
+   "contexts": [
+    "app",
+    "cloud_resource",
+    "culture",
+    "device",
+    "os",
+    "runtime",
+    "trace"
+   ],
+   "exceptions": [
+    [
+     "Error",
+     "Another text",
+     5
+    ]
+   ],
+   "tags": {
+    "environment": "production",
+    "os.name": "Ubuntu Linux",
+    "release": "shop@1.4.0",
+    "server_name": "app-host"
+   },
+   "user": {}
+  }
+ },
+ "sdk node-message": {
+  "Object.message": {
+   "breadcrumbs": [],
+   "contexts": [
+    "app",
+    "cloud_resource",
+    "culture",
+    "device",
+    "os",
+    "runtime",
+    "trace"
+   ],
+   "exceptions": [
+    [
+     null,
+     "Stock is low",
+     5
+    ]
+   ],
+   "tags": {
+    "environment": "production",
+    "os.name": "Ubuntu Linux",
+    "release": "shop@1.4.0",
+    "server_name": "app-host"
+   },
+   "user": {}
+  }
+ },
+ "sdk node-rich": {
+  "Error: Cannot load order 1234": {
+   "breadcrumbs": [
+    "Added book"
+   ],
+   "contexts": [
+    "app",
+    "cloud_resource",
+    "culture",
+    "device",
+    "order",
+    "os",
+    "runtime",
+    "trace"
+   ],
+   "exceptions": [
+    [
+     "SyntaxError",
+     "Expected property name or '}' in JSON at position 1 (line 1 column 2)",
+     7
+    ],
+    [
+     "Error",
+     "Cannot load order 1234",
+     6
+    ]
+   ],
+   "tags": {
+    "environment": "production",
+    "os.name": "Ubuntu Linux",
+    "payment": "card",
+    "release": "shop@1.4.0",
+    "server_name": "app-host",
+    "user.email": "ana@example.com",
+    "user.id": "42",
+    "user.username": "ana"
+   },
+   "user": {
+    "email": "ana@example.com",
+    "id": "42",
+    "username": "ana"
+   }
+  }
+ },
+ "sdk node-telemetry": {
+  "Error: Checkout failed": {
+   "breadcrumbs": [],
+   "contexts": [
+    "app",
+    "cloud_resource",
+    "culture",
+    "device",
+    "os",
+    "runtime",
+    "trace"
+   ],
+   "exceptions": [
+    [
+     "Error",
+     "Checkout failed",
+     10
+    ]
+   ],
+   "tags": {
+    "environment": "production",
+    "os.name": "Ubuntu Linux",
+    "release": "shop@1.4.0",
+    "server_name": "app-host"
+   },
+   "user": {}
+  }
+ },
+ "sdk python-1-crash": {
+  "ValueError: Invoice has no lines": {
+   "breadcrumbs": [],
+   "contexts": [
+    "runtime",
+    "trace"
+   ],
+   "exceptions": [
+    [
+     "ValueError",
+     "Invoice has no lines",
+     2
+    ]
+   ],
+   "tags": {
+    "environment": "staging",
+    "release": "billing@2.0.1",
+    "server_name": "app-host"
+   },
+   "user": {}
+  }
+ },
+ "sdk python-1-message": {
+  "Stock is low": {
+   "breadcrumbs": [],
+   "contexts": [
+    "runtime",
+    "trace"
+   ],
+   "exceptions": [],
+   "tags": {
+    "environment": "staging",
+    "release": "billing@2.0.1",
+    "server_name": "app-host"
+   },
+   "user": {}
+  }
+ },
+ "sdk python-1-rich": {
+  "RuntimeError: Cannot charge 20": {
+   "breadcrumbs": [
+    "Added book"
+   ],
+   "contexts": [
+    "order",
+    "runtime",
+    "trace"
+   ],
+   "exceptions": [
+    [
+     "ZeroDivisionError",
+     "division by zero",
+     1
+    ],
+    [
+     "RuntimeError",
+     "Cannot charge 20",
+     2
+    ]
+   ],
+   "tags": {
+    "environment": "staging",
+    "payment": "card",
+    "release": "billing@2.0.1",
+    "server_name": "app-host",
+    "user.email": "ana@example.com",
+    "user.id": "42"
+   },
+   "user": {
+    "email": "ana@example.com",
+    "id": "42"
+   }
+  }
+ },
+ "sdk python-1-telemetry": {
+  "RuntimeError: Checkout failed": {
+   "breadcrumbs": [],
+   "contexts": [
+    "runtime",
+    "trace"
+   ],
+   "exceptions": [
+    [
+     "RuntimeError",
+     "Checkout failed",
+     0
+    ]
+   ],
+   "tags": {
+    "environment": "staging",
+    "release": "billing@2.0.1",
+    "server_name": "app-host"
+   },
+   "user": {}
+  }
+ },
+ "sdk python-crash": {
+  "ValueError: Invoice has no lines": {
+   "breadcrumbs": [],
+   "contexts": [
+    "runtime",
+    "trace"
+   ],
+   "exceptions": [
+    [
+     "ValueError",
+     "Invoice has no lines",
+     2
+    ]
+   ],
+   "tags": {
+    "environment": "staging",
+    "release": "billing@2.0.1",
+    "server_name": "app-host"
+   },
+   "user": {}
+  }
+ },
+ "sdk python-message": {
+  "Stock is low": {
+   "breadcrumbs": [],
+   "contexts": [
+    "runtime",
+    "trace"
+   ],
+   "exceptions": [],
+   "tags": {
+    "environment": "staging",
+    "release": "billing@2.0.1",
+    "server_name": "app-host"
+   },
+   "user": {}
+  }
+ },
+ "sdk python-rich": {
+  "RuntimeError: Cannot charge 20": {
+   "breadcrumbs": [
+    "Added book"
+   ],
+   "contexts": [
+    "order",
+    "runtime",
+    "trace"
+   ],
+   "exceptions": [
+    [
+     "ZeroDivisionError",
+     "division by zero",
+     1
+    ],
+    [
+     "RuntimeError",
+     "Cannot charge 20",
+     2
+    ]
+   ],
+   "tags": {
+    "environment": "staging",
+    "payment": "card",
+    "release": "billing@2.0.1",
+    "server_name": "app-host",
+    "user.email": "ana@example.com",
+    "user.id": "42"
+   },
+   "user": {
+    "email": "ana@example.com",
+    "id": "42"
+   }
+  }
+ },
+ "sdk python-telemetry": {
+  "RuntimeError: Checkout failed": {
+   "breadcrumbs": [],
+   "contexts": [
+    "runtime",
+    "trace"
+   ],
+   "exceptions": [
+    [
+     "RuntimeError",
+     "Checkout failed",
+     0
+    ]
+   ],
+   "tags": {
+    "environment": "staging",
+    "release": "billing@2.0.1",
+    "server_name": "app-host"
+   },
+   "user": {}
+  }
+ }
+}

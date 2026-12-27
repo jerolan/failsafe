@@ -63,3 +63,71 @@ export interface Issue {
   first_seen: string;
   last_seen: string;
 }
+
+export interface Field {
+  key: string;
+  value: string;
+}
+
+export interface Frame {
+  file: string;
+  path: string;
+  module: string;
+  function: string;
+  line: number;
+  column: number;
+  in_app: boolean;
+  before: string[] | null;
+  code: string;
+  after: string[] | null;
+  vars: Field[] | null;
+}
+
+export interface Exception {
+  type: string;
+  value: string;
+  mechanism: string;
+  handled: boolean | null;
+  frames: Frame[] | null;
+}
+
+export interface Breadcrumb {
+  timestamp: string | null;
+  type: string;
+  category: string;
+  level: string;
+  message: string;
+  data: Field[] | null;
+}
+
+export interface HttpRequest {
+  method: string;
+  url: string;
+  query: Field[] | null;
+  headers: Field[] | null;
+  cookies: Field[] | null;
+  env: Field[] | null;
+  data: string;
+}
+
+export interface Event {
+  id: string;
+  received_at: string;
+  first: string;
+  previous: string;
+  next: string;
+  last: string;
+  level: string;
+  message: string;
+  timestamp: string | null;
+  platform: string;
+  sdk: string;
+  exceptions: Exception[] | null;
+  breadcrumbs: Breadcrumb[] | null;
+  tags: Field[] | null;
+  user: Field[] | null;
+  request: HttpRequest | null;
+  contexts: { name: string; fields: Field[] }[] | null;
+  extra: Field[] | null;
+  packages: Field[] | null;
+}

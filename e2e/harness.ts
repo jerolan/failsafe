@@ -173,6 +173,7 @@ export async function createProject(server: Server, session: { cookie: string },
 }
 
 export interface Issue {
+  id: number;
   title: string;
   level: string;
   project: { slug: string };

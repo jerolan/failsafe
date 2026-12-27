@@ -40,7 +40,7 @@ for _ in range(${count}):
   }));
 }
 
-/** Stores the behavior of a new GlitchTip in `reference/ingest.json`. */
+/** Stores the behavior of a new GlitchTip in `reference/ingest.json` and `reference/events.json`. */
 async function record() {
   await down();
   await up();
@@ -61,6 +61,25 @@ for id in [${projects.map(({ id }) => id)}]:
     },
   );
   await writeFile(join(import.meta.dirname, "reference/ingest.json"), `${JSON.stringify(observations, null, 1)}\n`);
+  const names = (await cases()).map(({ name }) => name).filter((name) => name.startsWith("sdk "));
+  const out = await manage(`
+import json
+from apps.issue_events.models import Issue, IssueEvent
+for id in [${projects.slice(0, names.length).map(({ id }) => id)}]:
+    seen = {}
+    for issue in Issue.objects.filter(project_id=id):
+        e = IssueEvent.objects.filter(issue=issue).order_by("-timestamp", "-id").first()
+        values = lambda name: (lambda v: v.get("values", []) if isinstance(v, dict) else v or [])(e.data.get(name))
+        seen[issue.title] = {
+            "tags": e.tags,
+            "user": e.data.get("user") or {},
+            "exceptions": [[x.get("type"), x.get("value"), len((x.get("stacktrace") or {}).get("frames") or [])] for x in values("exception")],
+            "breadcrumbs": [b.get("message") for b in values("breadcrumbs")],
+            "contexts": sorted(e.data.get("contexts") or {}),
+        }
+    print("EVENTS", json.dumps(seen, sort_keys=True))`);
+  const events = [...out.matchAll(/^EVENTS (.*)$/gm)].map(([, seen], i) => [names[i]!, JSON.parse(seen!)]);
+  await writeFile(join(import.meta.dirname, "reference/events.json"), `${JSON.stringify(Object.fromEntries(events), null, 1)}\n`);
 }
 
 export async function up() {
