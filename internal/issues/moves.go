@@ -14,16 +14,16 @@ import (
 	"github.com/jerolan/failsafe/internal/projects"
 )
 
-// RegisterPublic exposes the same operations to scoped tokens.
-func (s *Service) RegisterPublic(mux *http.ServeMux, auth *identity.Service) {
+// RegisterMoves exposes the same operations to scoped tokens.
+func (s *Service) RegisterMoves(mux *http.ServeMux, auth *identity.Service) {
 	const list = "/api/0/organizations/{org}/issues/"
-	auth.Public(mux, "PUT "+list, "event:write", s.bulk)
-	auth.Public(mux, "PUT /api/0/projects/{org}/{project}/issues/", "event:write", s.bulk)
-	auth.Public(mux, "DELETE "+list, "event:admin", s.bulk)
+	auth.Public(mux, "PUT "+list, identity.WriteEvents, s.bulk)
+	auth.Public(mux, "PUT /api/0/projects/{org}/{project}/issues/", identity.WriteEvents, s.bulk)
+	auth.Public(mux, "DELETE "+list, identity.AdminEvents, s.bulk)
 	for _, path := range []string{list + "{issue}/", "/api/0/issues/{issue}/"} {
-		auth.Public(mux, "DELETE "+path, "event:admin", s.bulk)
-		auth.Public(mux, "GET "+path+"hashes/", "event:read", s.hashes)
-		auth.Public(mux, "PUT "+path+"hashes/", "event:write", s.split)
+		auth.Public(mux, "DELETE "+path, identity.AdminEvents, s.bulk)
+		auth.Public(mux, "GET "+path+"hashes/", identity.ReadEvents, s.hashes)
+		auth.Public(mux, "PUT "+path+"hashes/", identity.WriteEvents, s.split)
 	}
 }
 

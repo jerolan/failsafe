@@ -20,6 +20,9 @@ import (
 
 // Scopes of an API token. The names are the same as in Sentry.
 const (
+	ReadEvents       = "event:read"
+	WriteEvents      = "event:write"
+	AdminEvents      = "event:admin"
 	ReadOrganization = "org:read"
 	ReadProjects     = "project:read"
 	WriteProjects    = "project:write"
@@ -27,7 +30,7 @@ const (
 	ManageReleases   = "project:releases"
 )
 
-var scopes = []string{ReadOrganization, ReadProjects, ManageReleases, WriteProjects, AdminProjects, "event:read", "event:write", "event:admin"}
+var scopes = []string{ReadOrganization, ReadProjects, ManageReleases, WriteProjects, AdminProjects, ReadEvents, WriteEvents, AdminEvents}
 
 // Token lets a program use the public API for its user.
 type Token struct {
@@ -224,8 +227,8 @@ func (s *Service) getOrganization(w http.ResponseWriter, r *http.Request) error 
 }
 
 func higherEventScope(granted []string, scope string) bool {
-	return scope == "event:read" && slices.Contains(granted, "event:write") ||
-		(scope == "event:read" || scope == "event:write") && slices.Contains(granted, "event:admin")
+	return scope == ReadEvents && slices.Contains(granted, WriteEvents) ||
+		(scope == ReadEvents || scope == WriteEvents) && slices.Contains(granted, AdminEvents)
 }
 
 func higherProjectScope(granted []string, scope string) bool {
