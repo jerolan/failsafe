@@ -16,6 +16,8 @@ jobs:
       FAILSAFE_IMAGE: failsafe:ci
     steps:
       - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
       - uses: actions/setup-go@v7
         with:
           go-version-file: go.mod
@@ -41,7 +43,11 @@ jobs:
       # address, and each new container adds one. https://issues.chromium.org/issues/41465264
       - run: sudo sysctl -w net.ipv6.conf.default.disable_ipv6=1
       # Includes the rolling upgrade from the public image, before publish.
-      - run: docker pull ghcr.io/jerolan/failsafe:main
+      - name: Select the newest published ancestor
+        run: |
+          image=$(bash scripts/published-ancestor.sh "$GITHUB_SHA")
+          docker pull "$image"
+          echo "FAILSAFE_PUBLISHED_IMAGE=$image" >> "$GITHUB_ENV"
       - run: npm test
         working-directory: e2e
       - uses: actions/upload-artifact@v7
