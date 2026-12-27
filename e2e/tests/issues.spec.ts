@@ -23,7 +23,8 @@ test("errors of a real SDK show as issues with a count and times", async ({ serv
   const crash = rows.filter({ hasText: "ValueError: Invoice has no lines" });
   await expect(crash.getByRole("cell")).toHaveText([/ValueError: Invoice has no lines/, "Shop", "2", "2 days ago", "just now"]);
   // The SDK set one fingerprint for two different errors, and a part after the default for the other.
-  await expect(rows.filter({ hasText: "Error: Timeout" }).getByRole("cell").nth(2)).toHaveText("2");
+  // The SDK sends them at the same time, and the one that arrives first gives the title.
+  await expect(rows.filter({ hasText: /Error: (Timeout A|Another text)/ }).getByRole("cell").nth(2)).toHaveText("2");
   await expect(rows.filter({ hasText: "Error: Default and more" }).getByRole("cell").nth(2)).toHaveText("1");
 });
 

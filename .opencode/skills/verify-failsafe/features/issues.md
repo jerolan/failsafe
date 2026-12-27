@@ -18,7 +18,7 @@ Log in. The first page is `/issues`. It loads new data every 15 seconds.
 1. `instance.sh setup`. Before a project exists, `/issues` says "Create your first project".
 2. `dsn=$(instance.sh dsn)`. `/issues` says "No issues yet".
 3. `cd e2e && node sdks.ts python crash "$dsn"`, two times. The list shows "ValueError: Invoice has no lines" with 2 events.
-4. `node sdks.ts node fingerprint "$dsn"`. "Error: Timeout A" has 2 events, because the SDK gave two different errors one fingerprint. "Error: Default and more" has 1.
+4. `node sdks.ts node fingerprint "$dsn"`. One issue has 2 events, because the SDK gave two different errors one fingerprint. Its title is "Error: Timeout A" or "Error: Another text": the one that arrived first. "Error: Default and more" has 1.
 5. `TEXT="Stock is empty" node sdks.ts python message "$dsn"`. A message makes an issue with its text and the level "warning".
 6. Look at the list at 390 px width too. Each issue is a card.
 
