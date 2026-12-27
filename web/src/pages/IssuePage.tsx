@@ -1,3 +1,4 @@
+import { Comments } from "../components/Comments";
 import { Fingerprints } from "../components/IssueMoves";
 import { useQuery } from "@tanstack/react-query";
 import { Link, useParams } from "react-router";
@@ -59,6 +60,7 @@ export function IssuePage() {
         <HistoryLinks path={path} />
         {issue.data.moving ? <p role="status">Moving events and tags. Refresh to see the updated history.</p> : <Fingerprints key={path} path={path} />}
       </header>
+      <Comments key={issue.data.id} issue={issue.data.id} />
       {event.data ? (
         <>
           <div className="event-bar">

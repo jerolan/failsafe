@@ -239,7 +239,7 @@ function Table({ page, params, onChanged, notify }: { notify: (message: string) 
                     </Link>
                     <small>
                       {issue.regressed_at && <span className="regression">Regression</span>}{" "}
-                      {[issue.shortId, issue.moving && "Moving events", issue.level, issue.status !== "unresolved" && issue.status, issue.culprit].filter(Boolean).join(" · ")}
+                      {[issue.shortId, issue.numComments === 1 ? "1 comment" : `${issue.numComments} comments`, issue.moving && "Moving events", issue.level, issue.status !== "unresolved" && issue.status, issue.culprit].filter(Boolean).join(" · ")}
                     </small>
                   </div>
                 </div>
