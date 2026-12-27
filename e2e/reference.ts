@@ -5,7 +5,7 @@ import { writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { setTimeout as sleep } from "node:timers/promises";
 import { docker, until } from "./harness.ts";
-import { cases, lifecycle, observe, releases, searches } from "./reference/cases.ts";
+import { cases, lifecycle, observe, releases, searches, sourceMaps } from "./reference/cases.ts";
 
 const image = "glitchtip/glitchtip:7.0.0";
 const network = "failsafe-reference";
@@ -102,7 +102,31 @@ for id in [${projects.slice(0, names.length).map(({ id }) => id)}]:
   await writeFile(join(import.meta.dirname, "reference/statuses.json"), `${JSON.stringify(statuses, null, 1)}\n`);
   const [other] = await createProjects(1);
   await writeFile(join(import.meta.dirname, "reference/releases.json"), `${JSON.stringify(await releases(url, token, "org", other!.slug), null, 1)}\n`);
+  await writeFile(join(import.meta.dirname, "reference/sourcemaps.json"), `${JSON.stringify(await recordSourceMaps(), null, 1)}\n`);
   await writeFile(join(import.meta.dirname, "reference/events.json"), `${JSON.stringify(Object.fromEntries(events), null, 1)}\n`);
+}
+
+export async function recordSourceMaps() {
+  const [project] = await createProjects(1);
+  let last = 0;
+  return sourceMaps({ url, token, org: "org", project: project!.slug }, project!.dsn, async () => {
+    const out = await until("GlitchTip processes the event", async () => {
+      const text = await manage(`
+import json
+from apps.issue_events.models import IssueEvent
+events = IssueEvent.objects.filter(issue__project_id=${project!.id})
+if events.count() == ${last + 1}:
+    e = events.order_by("-timestamp", "-id").first()
+    frames = [{
+        "file": f.get("filename") or "", "function": f.get("function") or "", "line": f.get("lineno") or 0, "column": f.get("colno") or 0,
+        "code": f.get("context_line") or "", "before": f.get("pre_context") or [], "after": f.get("post_context") or [], "in_app": bool(f.get("in_app")),
+    } for f in (e.data["exception"]["values"] if "values" in e.data["exception"] else e.data["exception"])[0]["stacktrace"]["frames"]]
+    print("SEEN", json.dumps({"title": e.issue.title, "culprit": e.transaction or "", "frames": frames}))`);
+      return /^SEEN (.*)$/m.exec(text)?.[1];
+    });
+    last++;
+    return JSON.parse(out);
+  });
 }
 
 export async function up() {

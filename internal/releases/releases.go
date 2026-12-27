@@ -2,6 +2,7 @@
 package releases
 
 import (
+	"context"
 	"errors"
 	"fmt"
 	"net/http"
@@ -97,7 +98,7 @@ const inProjects = "exists (select from release_projects rp where rp.release_id 
 // find returns the release in the path.
 func (s *Service) find(r *http.Request) (Release, error) {
 	version := r.PathValue("version")
-	if !validVersion(version) {
+	if !ValidVersion(version) {
 		return Release{}, httpapi.ErrNotFound
 	}
 	query, args := selectReleases+"and r.version = $2", []any{identity.From(r.Context()).Organization.ID, version}
@@ -152,7 +153,8 @@ func read(w http.ResponseWriter, r *http.Request) (input, error) {
 	return in, nil
 }
 
-func validVersion(version string) bool {
+// ValidVersion tells whether a release can have the version.
+func ValidVersion(version string) bool {
 	return version != "" && version != "." && version != ".." && version == strings.TrimSpace(version) &&
 		utf8.RuneCountInString(version) <= 255 && httpapi.IsText(version) && !strings.ContainsFunc(version, unicode.IsControl)
 }
@@ -164,7 +166,7 @@ func (s *Service) create(w http.ResponseWriter, r *http.Request) error {
 	if err != nil {
 		return err
 	}
-	if !validVersion(in.Version) {
+	if !ValidVersion(in.Version) {
 		return httpapi.Invalid("version", "The version must have from 1 to 255 characters, without line breaks or spaces at its ends")
 	}
 	organizationID := identity.From(r.Context()).Organization.ID
@@ -183,21 +185,31 @@ func (s *Service) create(w http.ResponseWriter, r *http.Request) error {
 		return err
 	}
 	err = pgx.BeginFunc(r.Context(), s.db, func(tx pgx.Tx) error {
-		var id int64
-		err := tx.QueryRow(r.Context(), `
-			insert into releases as r (organization_id, version, ref, released_at) values ($1, $2, $3, $4)
-			on conflict (organization_id, version) do update set
-				ref = coalesce(r.ref, excluded.ref), released_at = coalesce(r.released_at, excluded.released_at)
-			returning id`, organizationID, in.Version, in.Ref, in.Released).Scan(&id)
-		if err != nil {
-			return err
-		}
-		return addProjects(r, tx, id, append(ids, more...))
+		_, err := ensure(r.Context(), tx, organizationID, in, append(ids, more...))
+		return err
 	})
 	if err != nil {
 		return err
 	}
 	return s.answer(w, r, http.StatusCreated, in.Version)
+}
+
+// Ensure returns the ID of a release. It makes the release if it does not exist,
+// and adds the projects.
+func Ensure(ctx context.Context, tx pgx.Tx, organizationID int64, version string, projects []int64) (int64, error) {
+	return ensure(ctx, tx, organizationID, input{Version: version}, projects)
+}
+
+func ensure(ctx context.Context, tx pgx.Tx, organizationID int64, in input, projects []int64) (id int64, err error) {
+	err = tx.QueryRow(ctx, `
+		insert into releases as r (organization_id, version, ref, released_at) values ($1, $2, $3, $4)
+		on conflict (organization_id, version) do update set
+			ref = coalesce(r.ref, excluded.ref), released_at = coalesce(r.released_at, excluded.released_at)
+		returning id`, organizationID, in.Version, in.Ref, in.Released).Scan(&id)
+	if err != nil {
+		return 0, err
+	}
+	return id, addProjects(ctx, tx, id, projects)
 }
 
 // update changes only what the request contains.
@@ -222,7 +234,7 @@ func (s *Service) update(w http.ResponseWriter, r *http.Request) error {
 		if tag.RowsAffected() == 0 { // Another request deleted it.
 			return httpapi.ErrNotFound
 		}
-		return addProjects(r, tx, release.ID, ids)
+		return addProjects(r.Context(), tx, release.ID, ids)
 	})
 	if err != nil {
 		return err
@@ -240,8 +252,8 @@ func (s *Service) resolve(r *http.Request, names []string) ([]int64, error) {
 	return ids, err
 }
 
-func addProjects(r *http.Request, tx pgx.Tx, releaseID int64, ids []int64) error {
-	_, err := tx.Exec(r.Context(), "insert into release_projects (release_id, project_id) select $1, unnest($2::bigint[]) on conflict do nothing", releaseID, ids)
+func addProjects(ctx context.Context, tx pgx.Tx, releaseID int64, ids []int64) error {
+	_, err := tx.Exec(ctx, "insert into release_projects (release_id, project_id) select $1, unnest($2::bigint[]) on conflict do nothing", releaseID, ids)
 	return err
 }
 

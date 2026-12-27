@@ -23,6 +23,7 @@ import (
 	"github.com/jerolan/failsafe/internal/releases"
 	"github.com/jerolan/failsafe/internal/schedule"
 	"github.com/jerolan/failsafe/internal/server"
+	"github.com/jerolan/failsafe/internal/sourcemaps"
 )
 
 var version = "dev"
@@ -50,6 +51,7 @@ func main() {
 }
 
 func serve() error {
+	respectMemoryLimit()
 	ctx, stop := signal.NotifyContext(context.Background(), syscall.SIGINT, syscall.SIGTERM)
 	defer stop()
 
@@ -74,12 +76,17 @@ func serve() error {
 		return err
 	}
 
+	maps, err := sourcemaps.New(pool)
+	if err != nil {
+		return err
+	}
+
 	httpServer := &http.Server{
 		Addr: fmt.Sprintf(":%d", cfg.Port),
 		Handler: server.New(server.Options{
 			DB: pool, Version: version, Identity: identities, Projects: projects.New(pool, cfg.URL),
 			Issues: issues.New(pool), Releases: releases.New(pool, cfg.URL),
-			Ingest: ingest.New(pool, store),
+			Ingest: ingest.New(pool, store, maps), SourceMaps: maps,
 		}),
 		ReadHeaderTimeout: 10 * time.Second,
 		ReadTimeout:       60 * time.Second,
@@ -101,6 +108,7 @@ func serve() error {
 
 	go schedule.Every(ctx, pool, "delete expired sessions", time.Hour, identities.DeleteExpired)
 	go schedule.Every(ctx, pool, "create event partitions", time.Hour, store.CreatePartitions)
+	go schedule.Every(ctx, pool, "delete old uploads", time.Hour, maps.DeleteOldChunks)
 
 	failed := make(chan error, 1)
 	go func() { failed <- httpServer.Serve(listener) }()

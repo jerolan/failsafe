@@ -13,4 +13,5 @@ One file for each feature that a person or an SDK can use. A file explains how t
 | Resolve, ignore, and reopen issues | [status.md](status.md) |
 | Read an issue | [event-details.md](event-details.md) |
 | Create API tokens and releases | [releases.md](releases.md) |
+| Upload source maps and see the source code | [source-maps.md](source-maps.md) |
 | Publish and deploy | [deployment.md](deployment.md) |

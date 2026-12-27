@@ -98,6 +98,8 @@ function ExceptionDetail({ exception, cause }: { exception: Exception; cause: bo
   // The most recent call of the application is where a developer starts.
   const start = application[0] ?? frames[0];
   const title = [exception.type, exception.value].filter(Boolean).join(": ");
+  // Many frames of one file have the same problem.
+  const problems = [...new Set(frames.map(({ problem }) => problem).filter(Boolean))];
   return (
     <article>
       {title && <h3>{title}</h3>}
@@ -106,6 +108,16 @@ function ExceptionDetail({ exception, cause }: { exception: Exception; cause: bo
         {exception.handled !== null && <span>{exception.handled ? "Handled" : "Unhandled"}</span>}
         {exception.mechanism && <span>Mechanism: {exception.mechanism}</span>}
       </p>
+      {problems.length > 0 && (
+        <div className="problems" role="note" aria-label="Source map problems">
+          <strong>Some frames do not show the source code</strong>
+          <ul>
+            {problems.map((problem) => (
+              <li key={problem}>{problem}</li>
+            ))}
+          </ul>
+        </div>
+      )}
       {frames.length > 0 && (
         <ol className="frames">
           {(all ? frames : application).map((frame) => (
@@ -136,6 +148,7 @@ function FrameDetail({ frame, open }: { frame: Frame; open: boolean }) {
         </>
       )}
       {!frame.in_app && <small> Library</small>}
+      {frame.generated && <small className="generated">From {frame.generated}</small>}
     </>
   );
   const kind = frame.in_app ? undefined : "library";

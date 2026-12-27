@@ -1,6 +1,10 @@
 // Requests at the limits of the protocol. `reference.ts record` stores how
 // GlitchTip answers, and the tests compare Failsafe with it.
+import { randomUUID } from "node:crypto";
+import { cp, mkdtemp, readFile } from "node:fs/promises";
+import { join } from "node:path";
 import { compress, corpus, replay } from "../corpus.ts";
+import { built, runCli } from "../sdks.ts";
 
 export interface Case {
   name: string;
@@ -273,4 +277,81 @@ export async function releases(server: string, token: string, organization: stri
   await step("delete in the project", "DELETE", `${own}a@3/`);
   await step("list after the deletion", "GET", own);
   return answers;
+}
+
+/** An issue and the frames of its last event. The first frame is the outer one. */
+export interface Resolved {
+  title: string;
+  culprit: string;
+  frames: { file: string; function: string; line: number; column: number; code: string; before: string[]; after: string[]; in_app: boolean }[];
+}
+
+/** Uploads a build with sentry-cli, sends events with places in it, and reads each issue. */
+export async function sourceMaps(
+  server: { url: string; token: string; org: string; project: string },
+  dsn: string,
+  read: () => Promise<Resolved>,
+): Promise<Record<string, Resolved>> {
+  const fixtures = join(import.meta.dirname, "../../internal/sourcemaps/testdata");
+  const folder = await mkdtemp(join(built, "maps-"));
+  for (const file of ["esbuild.js", "esbuild.js.map", "webpack.js", "webpack.js.map"]) await cp(join(fixtures, file), join(folder, "js", file));
+  const cli = async (...args: string[]) => {
+    const { code, output } = await runCli("2", server, "sourcemaps", ...args);
+    if (code) throw new Error(output);
+  };
+  await cli("upload", "--release", "web@1", "--url-prefix", "~/js", join(folder, "js"));
+  await cli("upload", "--release", "web@2", "--dist", "7", "--url-prefix", "~/js", join(folder, "js"));
+  await cli("inject", join(folder, "js"));
+  await cli("upload", join(folder, "js"));
+  const debugIds = Object.fromEntries(
+    await Promise.all(["esbuild", "webpack"].map(async (tool) => [tool, /debugId=([\w-]+)/.exec(await readFile(join(folder, "js", `${tool}.js`), "utf8"))![1]!])),
+  ) as Record<string, string>;
+  const code = async (path: string) => (await readFile(path, "utf8")).split("\n");
+  /** The place in the build with debug IDs, which has more code at its start. */
+  const moved = async (tool: string, line: number, column: number) => {
+    const rest = (await code(join(fixtures, `${tool}.js`)))[line - 1]!.slice(column - 1);
+    const lines = await code(join(folder, "js", `${tool}.js`));
+    const at = lines.findIndex((text) => text.endsWith(rest));
+    return [at + 1, lines[at]!.length - rest.length + 1] as const;
+  };
+  const stacks = JSON.parse(await readFile(join(fixtures, "stacks.json"), "utf8")) as Record<string, Record<string, [string, number, number][]>>;
+
+  const { origin, pathname, username } = new URL(dsn);
+  const found: Record<string, Resolved> = {};
+  const step = async (name: string, change: { tool?: string; stack?: string; path?: string; debugId?: boolean; frame?: object; platform?: string; release?: string; dist?: string }) => {
+    const { tool = "esbuild", stack = "method", path = `https://example.com/js/${tool}.js`, debugId, frame, ...event } = change;
+    const frames = [];
+    for (const [function_, line, column] of stacks[tool]![stack]!.toReversed()) {
+      const [lineno, colno] = debugId ? await moved(tool, line, column) : [line, column];
+      frames.push({ function: function_, filename: path, lineno, colno, in_app: true, ...frame });
+    }
+    const response = await fetch(`${origin}/api${pathname}/store/?sentry_key=${username}`, {
+      method: "POST",
+      body: JSON.stringify({
+        event_id: randomUUID().replaceAll("-", ""), platform: "javascript", ...event,
+        exception: { values: [{ type: "TypeError", value: name, stacktrace: { frames } }] },
+        ...(debugId && { debug_meta: { images: [{ type: "sourcemap", code_file: path, debug_id: debugIds[tool] }] } }),
+      }),
+    });
+    if (!response.ok) throw new Error(`${name}: ${response.status}`);
+    found[name] = await read();
+  };
+  await step("debug ID", { debugId: true });
+  await step("debug ID of webpack", { tool: "webpack", debugId: true });
+  await step("debug ID at another address", { debugId: true, path: "https://cdn.example.com/other/name.js" });
+  await step("debug ID in Node.js", { debugId: true, path: "/srv/js/esbuild.js", platform: "node" });
+  await step("debug ID and an unknown release", { debugId: true, release: "web@9" });
+  await step("release", { release: "web@1" });
+  await step("release and a query", { release: "web@1", path: "https://example.com/js/esbuild.js?v=1" });
+  await step("release at another address", { release: "web@1", path: "https://cdn.example.com/esbuild.js" });
+  await step("release with a dist", { release: "web@2", dist: "7" });
+  await step("release with another dist", { release: "web@2", dist: "8" });
+  await step("release without the dist", { release: "web@2" });
+  await step("unknown release", { release: "web@9" });
+  await step("no release and no debug ID", {});
+  await step("unknown file", { release: "web@1", path: "https://example.com/js/other.js" });
+  await step("other platform", { release: "web@1", platform: "python" });
+  await step("no column", { release: "web@1", frame: { colno: undefined } });
+  await step("line after the end", { release: "web@1", frame: { lineno: 999 } });
+  return found;
 }

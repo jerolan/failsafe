@@ -36,6 +36,7 @@ type Event struct {
 	JSON      []byte
 	Summary   Summary
 	Tags      []Field
+	Originals Originals
 }
 
 // Store writes events in batches. Events that arrive together share one
@@ -50,8 +51,10 @@ type Store struct {
 
 type pending struct {
 	Event
-	data   []byte
-	result chan error
+	data []byte
+	// originals is empty for most events.
+	originals []byte
+	result    chan error
 }
 
 // Open creates the partitions that are missing and starts the writers.
@@ -80,6 +83,9 @@ func (s *Store) Close() {
 // is already stored and does not store it again.
 func (s *Store) Add(ctx context.Context, event Event) error {
 	p := pending{Event: event, data: s.encoder.EncodeAll(event.JSON, nil), result: make(chan error, 1)}
+	if originals := event.Originals.encode(); originals != nil {
+		p.originals = s.encoder.EncodeAll(originals, nil)
+	}
 	select {
 	case s.queue <- p:
 	case <-ctx.Done():
@@ -104,13 +110,13 @@ func (s *Store) run() {
 		case <-s.stop:
 			return
 		}
-		size := len(batch[0].data)
+		size := len(batch[0].data) + len(batch[0].originals)
 	fill:
 		for len(batch) < maxBatch && size < maxBatchBytes {
 			select {
 			case next := <-s.queue:
 				batch = append(batch, next)
-				size += len(next.data)
+				size += len(next.data) + len(next.originals)
 			default:
 				break fill
 			}
@@ -138,11 +144,11 @@ func (s *Store) insert(batch []pending) error {
 	// All replicas take row locks in the same order.
 	slices.SortFunc(batch, func(a, b pending) int { return bytes.Compare(a.ID[:], b.ID[:]) })
 	n := len(batch)
-	projects, ids, data := make([]int64, n), make([][16]byte, n), make([][]byte, n)
+	projects, ids, data, originals := make([]int64, n), make([][16]byte, n), make([][]byte, n), make([][]byte, n)
 	fingerprints, titles, culprits, levels := make([][16]byte, n), make([]string, n), make([]string, n), make([]string, n)
 	search := make([]string, n)
 	for i, e := range batch {
-		projects[i], ids[i], data[i] = e.ProjectID, e.ID, e.data
+		projects[i], ids[i], data[i], originals[i] = e.ProjectID, e.ID, e.data, e.originals
 		fingerprints[i], titles[i], culprits[i], levels[i] = e.Summary.Fingerprint, e.Summary.Title, e.Summary.Culprit, e.Summary.Level
 		search[i] = e.Summary.Search
 	}
@@ -166,7 +172,7 @@ func (s *Store) insert(batch []pending) error {
 		// PostgreSQL runs one batch as one transaction.
 		var both pgx.Batch
 		both.Queue(insertIssues, projects, ids, fingerprints, titles, culprits, levels, search)
-		both.Queue(insertEvents, projects, ids, fingerprints, data, tagProjects, tagEvents, keys, values)
+		both.Queue(insertEvents, projects, ids, fingerprints, data, tagProjects, tagEvents, keys, values, originals)
 		err = s.db.SendBatch(ctx, &both).Close()
 		cancel()
 		if err == nil || !temporary(err) {
@@ -200,9 +206,9 @@ const insertIssues = `
 // so two transactions cannot add tags to one issue at the same time.
 const insertEvents = `
 	with fresh as (
-		insert into events (day, project_id, event_id, issue_id, received_at, data)
-		select (now() at time zone 'utc')::date, n.project_id, n.event_id, i.id, now(), n.data
-		from unnest($1::bigint[], $2::uuid[], $3::uuid[], $4::bytea[]) as n (project_id, event_id, fingerprint, data)
+		insert into events (day, project_id, event_id, issue_id, received_at, data, originals)
+		select (now() at time zone 'utc')::date, n.project_id, n.event_id, i.id, now(), n.data, n.originals
+		from unnest($1::bigint[], $2::uuid[], $3::uuid[], $4::bytea[], $9::bytea[]) as n (project_id, event_id, fingerprint, data, originals)
 		join issues i on i.project_id = n.project_id and i.fingerprint = n.fingerprint
 		where not exists (select from events e where e.project_id = n.project_id and e.event_id = n.event_id)
 		order by n.event_id

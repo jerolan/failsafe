@@ -144,14 +144,14 @@ func (s *Service) event(w http.ResponseWriter, r *http.Request) error {
 		}
 		id = (*[16]byte)(value)
 	}
-	position, data, err := events.Find(r.Context(), s.db, issue.Project.ID, issue.ID, id)
+	position, data, originals, err := events.Find(r.Context(), s.db, issue.Project.ID, issue.ID, id)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return httpapi.ErrNotFound
 	}
 	if err != nil {
 		return err
 	}
-	detail, err := events.ReadDetail(data)
+	detail, err := events.ReadDetail(data, originals)
 	if err != nil {
 		return err
 	}

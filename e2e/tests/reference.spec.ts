@@ -1,7 +1,7 @@
 import { readFile } from "node:fs/promises";
 import { corpus, replay } from "../corpus.ts";
-import { createProject, createToken, dsnFor, expect, listIssues, setUp, test } from "../harness.ts";
-import { cases, type Observation, observe, releases, searches } from "../reference/cases.ts";
+import { createProject, createToken, dsnFor, expect, listIssues, setUp, test, until } from "../harness.ts";
+import { cases, type Observation, observe, releases, type Resolved, searches, sourceMaps } from "../reference/cases.ts";
 
 /** Failsafe differs from GlitchTip here on purpose. */
 const decisions: Record<string, Partial<Observation> & { why: string }> = {
@@ -146,5 +146,45 @@ test("a build uses the release API as in GlitchTip", async ({ server }) => {
     "version of 256 characters": "400",
     "list after the deletion": '200 ["a@2"]',
   });
+  expect(observed).toEqual(expected);
+});
+
+test("source maps give the same places as in GlitchTip", async ({ server }) => {
+  const session = await setUp(server);
+  const project = await createProject(server, session);
+  const token = await createToken(server, session, ["project:releases"]);
+  let last = 0;
+  const observed = await sourceMaps({ url: server.url, token, org: "acme", project: project.slug }, dsnFor(project, server), async () => {
+    const issues = await until("the event arrives", async () => {
+      const all = await listIssues(server, session, "status=all");
+      return all.length > last && all;
+    });
+    last = issues.length;
+    const { id, title, culprit } = issues.reduce((a, b) => (b.id > a.id ? b : a));
+    const event = await (await fetch(`${server.url}/internal/issues/${id}/events/latest`, { headers: { cookie: session.cookie } })).json();
+    return {
+      title,
+      culprit,
+      // The interface of Failsafe has the most recent call first.
+      frames: event.exceptions[0].frames.toReversed().map((f: Resolved["frames"][0]) => ({
+        file: f.file, function: f.function, line: f.line, column: f.column, code: f.code, before: f.before ?? [], after: f.after ?? [], in_app: f.in_app,
+      })),
+    };
+  });
+  const expected = JSON.parse(await readFile(new URL("../reference/sourcemaps.json", import.meta.url), "utf8")) as typeof observed;
+  // Failsafe differs from GlitchTip here on purpose.
+  for (const issue of Object.values(expected)) {
+    // GlitchTip names the generated file in the place of an issue, and the original function.
+    const { file, function: inner } = issue.frames.at(-1)!;
+    if (!file.startsWith("/js/")) issue.culprit = `${inner}(${file})`;
+  }
+  // A query is not a part of the name of a file.
+  const { frames, culprit } = expected["release"]!;
+  Object.assign(expected["release and a query"]!, { frames, culprit });
+  // A dist tells which build runs. The files of a different build can show the wrong source code.
+  for (const name of ["release with another dist", "release without the dist"]) {
+    const { frames, culprit } = expected["unknown release"]!;
+    Object.assign(expected[name]!, { frames, culprit });
+  }
   expect(observed).toEqual(expected);
 });

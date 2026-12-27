@@ -117,7 +117,7 @@ func FuzzSummary(f *testing.F) {
 		if err != nil {
 			return
 		}
-		if detail, err := ReadDetail(text); err != nil {
+		if detail, err := ReadDetail(text, nil); err != nil {
 			t.Fatalf("a reader cannot open the event: %v", err)
 		} else if _, err := json.Marshal(detail); err != nil {
 			t.Fatalf("the detail is not JSON: %v", err)

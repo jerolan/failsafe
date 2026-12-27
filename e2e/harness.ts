@@ -187,6 +187,7 @@ export interface Issue {
   status: string;
   regressed_at: string | null;
   id: number;
+  culprit: string;
   title: string;
   level: string;
   project: { slug: string };

@@ -1,0 +1,286 @@
+import { createHash, randomBytes } from "node:crypto";
+import { readFile, writeFile } from "node:fs/promises";
+import { join } from "node:path";
+import { setTimeout as sleep } from "node:timers/promises";
+import { gzipSync } from "node:zlib";
+import type { Page } from "@playwright/test";
+import { buildMinifiedApp, type CliVersion, cliVersions, runCli, serveFolder } from "../sdks.ts";
+import { createProject, createToken, dsnFor, expect, listIssues, logIn, type Project, Server, setUp, test, until } from "../harness.ts";
+
+const scope = ["project:releases"];
+
+interface Frame {
+  file: string;
+  function: string;
+  line: number;
+  in_app: boolean;
+  before: string[] | null;
+  code: string;
+  after: string[] | null;
+  generated: string;
+  problem: string;
+}
+
+async function prepare(server: Server) {
+  const session = await setUp(server);
+  const project = await createProject(server, session);
+  const token = await createToken(server, session, scope);
+  return { session, project, token };
+}
+
+async function run(version: CliVersion, server: Server, token: string, ...args: string[]) {
+  const result = await runCli(version, { url: server.url, token, org: "acme", project: "shop" }, ...args);
+  expect(result, `${args.join(" ")}: ${result.output}`).toMatchObject({ code: 0 });
+  return result.output;
+}
+
+/** Opens the application in a browser, where it fails, and returns the frames of its last event. */
+async function fail(page: Page, folder: string, server: Server, session: { cookie: string }, project: Project, options: Record<string, string> = {}) {
+  const count = async () => (await listIssues(server, session, "status=all")).reduce((sum, { event_count }) => sum + event_count, 0);
+  const before = await count();
+  await using app = await serveFolder(folder);
+  await page.goto(`${app.origin}/?${new URLSearchParams({ dsn: dsnFor(project, server), ...options })}`);
+  await until("the event arrives", async () => (await count()) > before);
+  return latest(server, session);
+}
+
+async function latest(server: Server, session: { cookie: string }) {
+  const issues = await listIssues(server, session, "status=all&sort=last_seen");
+  const issue = issues[0]!;
+  const response = await fetch(`${server.url}/internal/issues/${issue.id}/events/latest`, { headers: { cookie: session.cookie } });
+  const event = (await response.json()) as { exceptions: { frames: Frame[] }[] };
+  return { issue, frames: event.exceptions[0]!.frames };
+}
+
+/** Sends an event with one frame, as the browser SDK does. */
+async function send(server: Server, project: Project, frame: Record<string, unknown>, event: Record<string, unknown> = {}, signal?: AbortSignal) {
+  const dsn = new URL(dsnFor(project, server));
+  const response = await fetch(`${server.url}/api${dsn.pathname}/store/?sentry_key=${dsn.username}`, {
+    method: "POST",
+    signal,
+    body: JSON.stringify({
+      platform: "javascript",
+      exception: { values: [{ type: "Error", value: randomBytes(8).toString("hex"), stacktrace: { frames: [{ filename: frame.abs_path, function: "a", in_app: true, ...frame }] } }] },
+      ...event,
+    }),
+  });
+  expect(response.status).toBe(200);
+}
+
+const sha1 = (data: Buffer) => createHash("sha1").update(data).digest("hex");
+const api = (server: Server, token: string, path: string, init: RequestInit = {}) =>
+  fetch(`${server.url}/api/0/organizations/acme/${path}`, { ...init, headers: { Authorization: `Bearer ${token}` } });
+
+function sendChunk(server: Server, token: string, data: Buffer, name = sha1(data), field = "file_gzip") {
+  const form = new FormData();
+  form.append(field, new Blob([new Uint8Array(field === "file_gzip" ? gzipSync(data) : data)]), name);
+  return api(server, token, "chunk-upload/", { method: "POST", body: form });
+}
+
+const assemble = async (server: Server, token: string, body: Record<string, unknown>) => {
+  const response = await api(server, token, "artifactbundle/assemble/", { method: "POST", body: JSON.stringify({ projects: ["shop"], ...body }) });
+  return { status: response.status, ...((await response.json()) as { state?: string; missingChunks?: string[]; detail?: string }) };
+};
+
+for (const version of cliVersions) {
+  test(`a minified error shows its source code after an upload with sentry-cli ${version}`, async ({ server, page, context }) => {
+    const cookie = await logIn(server, context);
+    const project = await createProject(server, { cookie });
+    const token = await createToken(server, { cookie }, scope);
+    const folder = await buildMinifiedApp();
+    await run(version, server, token, "sourcemaps", "inject", folder);
+    await run(version, server, token, "sourcemaps", "upload", folder);
+
+    const { issue, frames } = await fail(page, folder, server, { cookie }, project);
+    const source = (await readFile(join(import.meta.dirname, "../sdks/minified/cart.ts"), "utf8")).split("\n");
+    const line = source.findIndex((text) => text.includes("cart.items.length")) + 1;
+    expect(frames[0]).toMatchObject({
+      file: expect.stringMatching(/minified\/cart\.ts$/), function: "countItems", line, in_app: true, code: source[line - 1],
+      before: source.slice(Math.max(0, line - 6), line - 1), problem: "",
+    });
+    expect(frames[0]!.generated).toMatch(/\/static\/app\.min\.js:\d+:\d+/);
+
+    // The issue list and the page of the issue show the source code, not the minified file.
+    await page.goto(`${server.url}/issues`);
+    await expect(page.getByRole("row", { name: /countItems/ })).toContainText("cart.ts");
+    await page.goto(`${server.url}/issues/${issue.id}`);
+    await expect(page.getByLabel("Source code").locator("mark").first()).toHaveText(source[line - 1]!);
+    await expect(page.getByText(/cart\.ts:\d+/).first()).toBeVisible();
+    await expect(page.getByText(/app\.min\.js:\d+:\d+/).first()).toBeVisible();
+  });
+
+  test(`sentry-cli ${version} uploads files for a release and a dist`, async ({ server, page }) => {
+    const { session, project, token } = await prepare(server);
+    const folder = await buildMinifiedApp();
+    // Version 4 adds debug IDs in each upload, and they need no release.
+    const exact = version === "4" ? ["--no-rewrite"] : [];
+    await run(version, server, token, "sourcemaps", "upload", "--release", "web@1", "--dist", "7", ...exact, folder);
+    const found = await fail(page, folder, server, session, project, { release: "web@1", dist: "7" });
+    expect(found.frames[0]).toMatchObject({ function: "countItems", file: expect.stringContaining("cart.ts") });
+
+    const otherDist = await fail(page, folder, server, session, project, { release: "web@1", dist: "8" });
+    expect(otherDist.frames[0]!.problem).toContain("only for a different dist");
+    expect(otherDist.frames[0]!.file).toContain("app.min.js");
+    const otherRelease = await fail(page, folder, server, session, project, { release: "web@2" });
+    expect(otherRelease.frames[0]!.problem).toContain("Release web@2 has no source map");
+  });
+}
+
+test("a large upload arrives in parts, and all replicas can use it", async ({ server, database, page }) => {
+  const replica = await Server.start(database);
+  const { session, project, token } = await prepare(server);
+  const folder = await buildMinifiedApp();
+  // Random text does not get much smaller, so the upload needs several parts.
+  await writeFile(join(folder, "static/large.min.js"), `// ${randomBytes(9 << 20).toString("base64")}\n`);
+  await run("2", server, token, "sourcemaps", "inject", folder);
+  await run("2", server, token, "sourcemaps", "upload", folder);
+  expect(Number(await database.sql("select count(*) from upload_chunks"))).toBeGreaterThan(1);
+  const { frames } = await fail(page, folder, replica, session, project);
+  expect(frames[0]).toMatchObject({ function: "countItems" });
+  // An equal upload does not store its files again.
+  const files = await database.sql("select count(*) from source_files");
+  await run("2", server, token, "sourcemaps", "upload", folder);
+  expect(await database.sql("select count(*) from source_files")).toBe(files);
+});
+
+test("parallel builds and a server that stops leave only complete uploads", async ({ server, database }) => {
+  const replica = await Server.start(database);
+  const { token } = await prepare(server);
+  const folder = await buildMinifiedApp();
+  const upload = (to: Server) => runCli("2", { url: to.url, token, org: "acme", project: "shop" }, "sourcemaps", "upload", "--release", "web@1", folder);
+  const stored = () => database.sql("select (select count(*) from source_names) || ' ' || (select count(*) from source_files)");
+  // The same version often builds for several platforms at the same time.
+  const results = await Promise.all([server, replica, server, replica, server, replica].map(upload));
+  for (const { code, output } of results) expect(code, output).toBe(0);
+  const complete = await stored();
+  expect(Number(complete.split(" ")[0])).toBeGreaterThanOrEqual(2);
+
+  await replica.kill();
+  // Many files need some time to store, and each stop hits another moment.
+  await Promise.all(Array.from({ length: 1500 }, (_, i) => writeFile(join(folder, `static/part-${i}.js`), `// ${randomBytes(2000).toString("hex")}\n`)));
+  let stopped = 0;
+  for (const delay of [300, 600, 900, 1200, 1500]) {
+    const running = upload(server);
+    await sleep(delay);
+    await server.kill();
+    if ((await running).code !== 0) stopped++;
+    const names = Number((await stored()).split(" ")[0]);
+    if (names !== Number(complete.split(" ")[0])) expect(names).toBeGreaterThanOrEqual(1500);
+    await server.restart();
+  }
+  expect(stopped).toBeGreaterThan(0);
+  const { code, output } = await upload(server);
+  expect(code, output).toBe(0);
+  expect(Number((await stored()).split(" ")[0])).toBeGreaterThanOrEqual(1500);
+});
+
+test("events are stored if the browser closes the page before the answer", async ({ server, database }) => {
+  const { session, project } = await prepare(server);
+  // The search for the source code waits for this lock.
+  const slow = database.sql("begin; lock table source_names; select pg_sleep(2); commit");
+  await sleep(500);
+  const page = new AbortController();
+  const answers = Array.from({ length: 12 }, () =>
+    send(server, project, { abs_path: "https://e.com/app.js", lineno: 1, colno: 9 }, { release: "web@1" }, page.signal));
+  await sleep(500);
+  page.abort();
+  for (const answer of await Promise.allSettled(answers)) expect(answer.status).toBe("rejected");
+  await slow;
+  await until("all events arrive", async () => (await listIssues(server, session)).length === 12);
+});
+
+test("the largest source maps do not stop a server with 512 MB", async ({ database }) => {
+  test.setTimeout(90_000);
+  const server = await Server.start(database, { memory: "512m" });
+  const { session, project, token } = await prepare(server);
+  const folder = await buildMinifiedApp();
+  // Each map is almost 64 MB and has 9 million places.
+  const mappings = "AAAAA" + (";" + Array.from({ length: 999 }, (_, i) => (i % 2 ? "CAAC" : "IAAIA")).join(",")).repeat(9000);
+  for (const i of [1, 2, 3]) {
+    await writeFile(join(folder, `static/big${i}.js`), `function a(){}\n//# sourceMappingURL=big${i}.js.map\n`);
+    await writeFile(join(folder, `static/big${i}.js.map`), JSON.stringify({ version: 3, sources: [`big${i}.ts`], sourcesContent: ["x\n".repeat(5_000_000)], names: ["n"], mappings }));
+  }
+  await Promise.all(["1", "2", "3"].map((release) => run("2", server, token, "sourcemaps", "upload", "--release", release, folder)));
+  await Promise.all([1, 2, 3].map((i) => send(server, project, { abs_path: `https://e.com/static/big${i}.js`, lineno: 5000, colno: 900 }, { release: "1" })));
+  const issues = await listIssues(server, session);
+  expect(issues.map(({ culprit }) => /big\d\.ts/.exec(culprit)?.[0]).sort()).toEqual(["big1.ts", "big2.ts", "big3.ts"]);
+});
+
+test("an event without a usable source map stays readable and shows the reason", async ({ server, page, context }) => {
+  const cookie = await logIn(server, context);
+  const session = { cookie };
+  const project = await createProject(server, session);
+  const token = await createToken(server, session, scope);
+  const folder = await buildMinifiedApp();
+
+  const missing = await fail(page, folder, server, session, project);
+  expect(missing.frames[0]).toMatchObject({ file: expect.stringContaining("app.min.js"), problem: expect.stringContaining("no debug ID"), generated: "" });
+
+  await run("2", server, token, "sourcemaps", "inject", folder);
+  const unknown = await fail(page, folder, server, session, project);
+  expect(unknown.frames[0]!.problem).toMatch(/No uploaded source map has the debug ID [0-9a-f-]{36}/);
+  await page.goto(`${server.url}/issues/${unknown.issue.id}`);
+  await expect(page.getByText(/No uploaded source map has the debug ID/).first()).toBeVisible();
+  await expect(page.getByText(/app\.min\.js:\d+:\d+/).first()).toBeVisible();
+
+  const map = join(folder, "static/app.min.js.map");
+  const content = JSON.parse(await readFile(map, "utf8"));
+  await writeFile(map, JSON.stringify({ ...content, mappings: "!!!" }));
+  await run("2", server, token, "sourcemaps", "upload", "--no-rewrite", folder);
+  const invalid = await fail(page, folder, server, session, project);
+  expect(invalid.frames[0]).toMatchObject({ file: expect.stringContaining("app.min.js"), problem: expect.stringContaining("is not valid: its mappings are not valid") });
+
+  // A new upload with the same debug ID replaces the wrong file.
+  await writeFile(map, JSON.stringify(content));
+  await run("2", server, token, "sourcemaps", "upload", folder);
+  const fixed = await fail(page, folder, server, session, project);
+  expect(fixed.frames[0]).toMatchObject({ function: "countItems", problem: "" });
+});
+
+test("events that need no source map show no reason", async ({ server }) => {
+  const { session, project } = await prepare(server);
+  await send(server, project, { abs_path: "/srv/app/cart.js", lineno: 12, colno: 8 }, { platform: "node", release: "api@1" });
+  expect((await latest(server, session)).frames[0]).toMatchObject({ file: "/srv/app/cart.js", problem: "", generated: "" });
+});
+
+test("files with equal names need the address of the frame", async ({ server, page }) => {
+  const { session, project, token } = await prepare(server);
+  const one = await buildMinifiedApp();
+  await run("2", server, token, "sourcemaps", "upload", "--release", "web@1", "--url-prefix", "~/admin", one);
+  await run("2", server, token, "sourcemaps", "upload", "--release", "web@1", "--url-prefix", "~/shop", one);
+  await send(server, project, { abs_path: "https://example.com/shop/static/app.min.js?v=2", lineno: 1, colno: 1 }, { release: "web@1" });
+  expect((await latest(server, session)).frames[0]!.problem).not.toContain("more than one file");
+  await send(server, project, { abs_path: "https://example.com/other/app.min.js", lineno: 1, colno: 1 }, { release: "web@1" });
+  expect((await latest(server, session)).frames[0]!.problem).toContain("more than one file with the name app.min.js");
+  await page.close();
+});
+
+test("uploads have limits, and a wrong upload gets a clear answer", async ({ database }) => {
+  const server = await Server.start(database, { memory: "512m" });
+  const { token, session } = await prepare(server);
+  const settings = (await (await api(server, token, "chunk-upload/")).json()) as { chunkSize: number; maxFileSize: number };
+
+  const chunk = randomBytes(1000);
+  expect((await sendChunk(server, token, chunk, sha1(Buffer.from("other")))).status).toBe(400);
+  expect((await sendChunk(server, token, chunk, sha1(chunk), "other")).status).toBe(400);
+  expect((await api(server, token, "chunk-upload/", { method: "POST", body: "text" })).status).toBe(400);
+  // A small request can have a very large content.
+  expect((await sendChunk(server, token, Buffer.alloc(settings.chunkSize + 1))).status).toBe(413);
+  expect((await sendChunk(server, token, randomBytes(settings.chunkSize + (1 << 20)), "x", "file")).status).toBe(413);
+
+  expect(await assemble(server, token, { checksum: sha1(chunk), chunks: [sha1(chunk)] })).toMatchObject({ status: 200, state: "not_found", missingChunks: [sha1(chunk)] });
+  expect((await sendChunk(server, token, chunk, sha1(chunk), "file")).status).toBe(200);
+  expect(await assemble(server, token, { checksum: sha1(chunk), chunks: [sha1(chunk)] })).toMatchObject({ status: 200, state: "error", detail: expect.stringContaining("not a complete ZIP file") });
+  expect(await assemble(server, token, { checksum: sha1(Buffer.from("x")), chunks: [sha1(chunk)] })).toMatchObject({ state: "error", detail: expect.stringContaining("checksum") });
+  const many = Array(Math.ceil(settings.maxFileSize / settings.chunkSize) + 1).fill(sha1(chunk));
+  expect((await assemble(server, token, { checksum: sha1(chunk), chunks: many })).status).toBe(400);
+  expect((await assemble(server, token, { checksum: sha1(chunk), chunks: ["zz"] })).status).toBe(400);
+  expect((await assemble(server, token, { checksum: sha1(chunk), chunks: [sha1(chunk)], projects: ["missing"] })).status).toBe(400);
+
+  // Other tokens and organizations have no access.
+  const reader = await createToken(server, session, ["org:read", "project:read"]);
+  expect((await sendChunk(server, reader, chunk)).status).toBe(403);
+  expect((await assemble(server, reader, { checksum: sha1(chunk), chunks: [sha1(chunk)] })).status).toBe(403);
+  expect((await fetch(`${server.url}/api/0/organizations/other/chunk-upload/`, { headers: { Authorization: `Bearer ${token}` } })).status).toBe(404);
+  expect(await server.state()).toBe("running");
+});

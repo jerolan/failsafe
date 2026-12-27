@@ -12,7 +12,7 @@ import { platforms } from "../web/src/platforms.ts";
 
 const exec = promisify(execFile);
 const sources = join(import.meta.dirname, "sdks");
-const built = join(import.meta.dirname, ".sdks");
+export const built = join(import.meta.dirname, ".sdks");
 
 /** Installs the SDKs. The result stays on disk for the next run. */
 export async function prepareSdks() {
@@ -117,26 +117,66 @@ export async function runDocumentedSteps(platform: string, dsn: string, page: Pa
 /** Serves the browser application from its own origin. */
 export async function serveBrowserApp() {
   const files: Record<string, string> = { "/": join(sources, "browser/index.html"), "/app.js": join(built, "browser/app.js") };
+  const app = await serve((path) => files[path]);
+  return { ...app, open: (page: Page, name: Case, dsn: string) => page.goto(`${app.origin}/?case=${name}&dsn=${encodeURIComponent(dsn)}`) };
+}
+
+async function serve(find: (path: string) => string | undefined) {
   const server = createServer(async (request, response) => {
-    const file = files[new URL(request.url!, "http://app").pathname];
-    if (!file) return void response.writeHead(404).end();
+    const file = find(new URL(request.url!, "http://app").pathname);
+    if (!file || !existsSync(file)) return void response.writeHead(404).end();
     response.setHeader("Content-Type", file.endsWith(".js") ? "text/javascript" : "text/html");
     response.end(await readFile(file));
   });
   await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve));
-  const origin = `http://127.0.0.1:${(server.address() as AddressInfo).port}`;
   return {
-    origin,
-    open: (page: Page, name: Case, dsn: string) => page.goto(`${origin}/?case=${name}&dsn=${encodeURIComponent(dsn)}`),
+    origin: `http://127.0.0.1:${(server.address() as AddressInfo).port}`,
     [Symbol.asyncDispose]: async () => void server.close(),
   };
 }
 
-// `node sdks.ts <sdk> <case> <dsn>` sends one case by hand.
+/** Builds an application as a team does for production, and returns its folder. */
+export async function buildMinifiedApp() {
+  const folder = await mkdtemp(join(built, "minified-"));
+  await build({
+    entryPoints: [join(sources, "minified/main.ts")], bundle: true, minify: true, sourcemap: true,
+    outfile: join(folder, "static/app.min.js"), logLevel: "error",
+  });
+  await writeFile(join(folder, "index.html"), '<!doctype html><title>Shop</title><script src="/static/app.min.js"></script>');
+  return folder;
+}
+
+/** Serves a folder from its own origin. */
+export const serveFolder = (folder: string) =>
+  serve((path) => join(folder, path === "/" ? "index.html" : path));
+
+/** Opens the minified application, and returns after it sent its error. */
+export async function openMinifiedApp(folder: string, dsn: string, release = "") {
+  const { chromium } = await import("@playwright/test");
+  const browser = await chromium.launch();
+  try {
+    await using app = await serveFolder(folder);
+    const page = await browser.newPage();
+    // The SDK also sends the session.
+    const sent = page.waitForResponse((response) => !!response.request().postData()?.includes('"type":"event"'));
+    await page.goto(`${app.origin}/?${new URLSearchParams({ dsn, ...(release && { release }) })}`);
+    return (await sent).status();
+  } finally {
+    await browser.close();
+  }
+}
+
+// `node sdks.ts <sdk> <case> <dsn>` sends one case by hand. `node sdks.ts build`
+// makes a minified application, and `node sdks.ts open <folder> <dsn> [release]`
+// opens it in a browser, where it fails.
 if (import.meta.main) {
   const [sdk, name, dsn] = process.argv.slice(2) as [string, Case, string];
   await prepareSdks();
-  if (sdk === "cli") {
+  if (sdk === "build") {
+    console.log(await buildMinifiedApp());
+  } else if (sdk === "open") {
+    console.log(await openMinifiedApp(name, dsn, process.argv[5]));
+  } else if (sdk === "cli") {
     console.log(await sendWithCli(dsn, "send-event", "-m", "Backup failed"));
   } else if (sdk === "browser") {
     const { chromium } = await import("@playwright/test");

@@ -69,6 +69,10 @@ type Call struct {
 	Code     string   `json:"code"`
 	After    []string `json:"after"`
 	Vars     []Field  `json:"vars"`
+	// Generated is the place that the SDK sent, if the others come from a
+	// source map. Problem tells why they do not.
+	Generated string `json:"generated"`
+	Problem   string `json:"problem"`
 }
 
 // Breadcrumb is something that happened before the error.
@@ -144,6 +148,7 @@ type details struct {
 		Name    text `json:"name"`
 		Version text `json:"version"`
 	} `json:"sdk"`
+	originals Originals
 }
 
 type stack struct {
@@ -163,7 +168,7 @@ type stack struct {
 }
 
 // ReadDetail decodes a stored event for a reader.
-func ReadDetail(data []byte) (Detail, error) {
+func ReadDetail(data, originals []byte) (Detail, error) {
 	payload, err := Read(data)
 	if err != nil {
 		return Detail{}, err
@@ -172,6 +177,11 @@ func ReadDetail(data []byte) (Detail, error) {
 	var wrongType *json.UnmarshalTypeError
 	if err := json.Unmarshal(data, &d); err != nil && !errors.As(err, &wrongType) {
 		return Detail{}, err
+	}
+	if len(originals) > 0 {
+		if err := json.Unmarshal(originals, &d.originals); err != nil {
+			return Detail{}, err
+		}
 	}
 	result := Detail{
 		Level:      level(payload.Level),
@@ -199,7 +209,7 @@ func ReadDetail(data []byte) (Detail, error) {
 func (d details) raised() []Raised {
 	var all []Raised
 	for i, e := range slices.Backward(d.Exceptions) {
-		frames := e.Stacktrace.calls()
+		frames := e.Stacktrace.calls(d.originals[exceptionKey(i)])
 		if len(frames) == 0 && (e.ThreadID != "" || i == len(d.Exceptions)-1) {
 			frames = d.thread(e.ThreadID)
 		}
@@ -210,7 +220,7 @@ func (d details) raised() []Raised {
 	}
 	if len(all) == 0 {
 		// An SDK can send a message with a stack trace.
-		frames := d.Stacktrace.calls()
+		frames := d.Stacktrace.calls(d.originals[""])
 		if len(frames) == 0 {
 			frames = d.thread("")
 		}
@@ -223,27 +233,35 @@ func (d details) raised() []Raised {
 
 // thread returns the calls of a thread, or else of the current thread.
 func (d details) thread(id text) []Call {
-	for _, t := range d.Threads {
+	for i, t := range d.Threads {
 		if id != "" && t.ID == id {
-			return t.Stacktrace.calls()
+			return t.Stacktrace.calls(d.originals[threadKey(i)])
 		}
 	}
-	for _, t := range d.Threads {
+	for i, t := range d.Threads {
 		if t.Current {
-			return t.Stacktrace.calls()
+			return t.Stacktrace.calls(d.originals[threadKey(i)])
 		}
 	}
 	return nil
 }
 
-func (s stack) calls() []Call {
+func (s stack) calls(originals map[int]Original) []Call {
 	var calls []Call
-	for _, f := range slices.Backward(s.Frames) {
-		calls = append(calls, Call{
+	for i, f := range slices.Backward(s.Frames) {
+		call := Call{
 			File: string(f.Filename), Path: string(f.AbsPath), Module: string(f.Module), Function: string(f.Function),
 			Line: int64(f.Line), Column: int64(f.Column), InApp: f.InApp,
 			Before: plain(f.Before), Code: string(f.Code), After: plain(f.After), Vars: f.Vars,
-		})
+		}
+		if file := withoutHost(call.File); file != call.File {
+			if call.Path == "" {
+				call.Path = call.File
+			}
+			call.File = file
+		}
+		originals[i].show(&call)
+		calls = append(calls, call)
 	}
 	return calls
 }

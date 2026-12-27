@@ -1,5 +1,6 @@
 // Smoke test of a server that is in use: real SDKs send two equal errors, and
-// the issue list must count them. Then sentry-cli makes releases. It changes only
+// the issue list must count them. Then sentry-cli makes releases and
+// uploads source maps. It changes only
 // the project "smoke-test".
 //
 //   node live.ts <file>
@@ -10,7 +11,7 @@ import { readFile } from "node:fs/promises";
 import { parseEnv } from "node:util";
 import { chromium } from "@playwright/test";
 import { createProject, createToken, dsnFor, listIssues, type Project, type Server, until } from "./harness.ts";
-import { type CliVersion, cliVersions, prepareSdks, runCli, runSdk } from "./sdks.ts";
+import { buildMinifiedApp, type CliVersion, cliVersions, openMinifiedApp, prepareSdks, runCli, runSdk } from "./sdks.ts";
 
 await prepareSdks();
 const settings = parseEnv(await readFile(process.argv[2]!, "utf8"));
@@ -93,6 +94,17 @@ for (const version of cliVersions) {
   if (made.code !== 0 || !list.output.includes(release)) throw new Error(`${made.output}\n${list.output}`.replaceAll(token, "<token>"));
   console.log(`sentry-cli ${version}: ${release} is in the list`);
 }
+// Source maps show the code of a minified application.
+const folder = await buildMinifiedApp();
+for (const step of ["inject", "upload"]) {
+  const { code, output } = await cli("3", "sourcemaps", step, folder);
+  if (code !== 0) throw new Error(output.replaceAll(token, "<token>"));
+}
+await openMinifiedApp(folder, dsnFor(project, server));
+const source = await until("the place in the source code", async () =>
+  (await listIssues(server, session, "status=all&sort=last_seen")).find(({ culprit }) => culprit.includes("cart.ts")));
+console.log(`source map: ${source.title} in ${source.culprit}`);
+
 const created = (await get<{ id: number; name: string }[]>("/tokens"))[0]!;
 await fetch(`${url}/internal/tokens/${created.id}`, { method: "DELETE", headers: session });
 if ((await cli("3", "releases", "list")).code === 0) throw new Error("The revoked token still works");

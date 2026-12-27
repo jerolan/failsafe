@@ -118,6 +118,10 @@ export interface Frame {
   code: string;
   after: string[] | null;
   vars: Field[] | null;
+  /** The place in the minified file, if the others come from a source map. */
+  generated: string;
+  /** Why a minified frame has no source code. */
+  problem: string;
 }
 
 export interface Exception {

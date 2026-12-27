@@ -1,0 +1,1264 @@
+{
+ "debug ID": {
+  "title": "TypeError: debug ID",
+  "culprit": "Checkout.validate(esbuild)",
+  "frames": [
+   {
+    "file": "../src/main.js",
+    "function": "window.run",
+    "line": 20,
+    "column": 21,
+    "code": "    await cases[name]();",
+    "before": [
+     "  nested: () => outer({}),",
+     "  generator: () => [...numbers({})],",
+     "};",
+     "window.run = async function run(name) {",
+     "  try {"
+    ],
+    "after": [
+     "  } catch (error) {",
+     "    return error.stack;",
+     "  }",
+     "};",
+     "window.names = Object.keys(cases);"
+    ],
+    "in_app": true
+   },
+   {
+    "file": "../src/main.js",
+    "function": "cases.method",
+    "line": 8,
+    "column": 34,
+    "code": "  method: () => new Checkout({}).pay({}),",
+    "before": [
+     "const cases = {",
+     "  function: () => total({}),",
+     "  arrow: () => discount({ price: 1 }, 2),",
+     "  short: () => short({}),",
+     "  constructor: () => new Checkout(\"bad\"),"
+    ],
+    "after": [
+     "  static: () => Checkout.create({}),",
+     "  async: () => new Checkout({}).later({}),",
+     "  field: () => new Checkout({}).handler(),",
+     "  object: () => api.load({}),",
+     "  property: () => api.save({}),"
+    ],
+    "in_app": true
+   },
+   {
+    "file": "../src/cart.js",
+    "function": "Checkout.pay",
+    "line": 19,
+    "column": 17,
+    "code": "    return this.validate(amount);",
+    "before": [
+     "  constructor(cart) {",
+     "    this.cart = cart;",
+     "    if (cart === \"bad\") throw new Error(\"constructor failed\");",
+     "  }",
+     "  pay(amount) {"
+    ],
+    "after": [
+     "  }",
+     "  validate(amount) {",
+     "    if (!amount.currency.code) throw new Error(\"no code\");",
+     "  }",
+     "  static create(options) {"
+    ],
+    "in_app": true
+   },
+   {
+    "file": "../src/cart.js",
+    "function": "Checkout.validate",
+    "line": 22,
+    "column": 26,
+    "code": "    if (!amount.currency.code) throw new Error(\"no code\");",
+    "before": [
+     "  }",
+     "  pay(amount) {",
+     "    return this.validate(amount);",
+     "  }",
+     "  validate(amount) {"
+    ],
+    "after": [
+     "  }",
+     "  static create(options) {",
+     "    return options.a.b;",
+     "  }",
+     "  async later(cart) {"
+    ],
+    "in_app": true
+   }
+  ]
+ },
+ "debug ID of webpack": {
+  "title": "TypeError: debug ID of webpack",
+  "culprit": "Checkout.validate(webpack)",
+  "frames": [
+   {
+    "file": "webpack://sm/./src/main.js",
+    "function": "window.run",
+    "line": 20,
+    "column": 17,
+    "code": "    await cases[name]();",
+    "before": [
+     "  nested: () => outer({}),",
+     "  generator: () => [...numbers({})],",
+     "};",
+     "window.run = async function run(name) {",
+     "  try {"
+    ],
+    "after": [
+     "  } catch (error) {",
+     "    return error.stack;",
+     "  }",
+     "};",
+     "window.names = Object.keys(cases);"
+    ],
+    "in_app": true
+   },
+   {
+    "file": "webpack://sm/./src/main.js",
+    "function": "cases.method",
+    "line": 8,
+    "column": 30,
+    "code": "  method: () => new Checkout({}).pay({}),",
+    "before": [
+     "const cases = {",
+     "  function: () => total({}),",
+     "  arrow: () => discount({ price: 1 }, 2),",
+     "  short: () => short({}),",
+     "  constructor: () => new Checkout(\"bad\"),"
+    ],
+    "after": [
+     "  static: () => Checkout.create({}),",
+     "  async: () => new Checkout({}).later({}),",
+     "  field: () => new Checkout({}).handler(),",
+     "  object: () => api.load({}),",
+     "  property: () => api.save({}),"
+    ],
+    "in_app": true
+   },
+   {
+    "file": "webpack://sm/./src/cart.js",
+    "function": "Checkout.pay",
+    "line": 19,
+    "column": 12,
+    "code": "    return this.validate(amount);",
+    "before": [
+     "  constructor(cart) {",
+     "    this.cart = cart;",
+     "    if (cart === \"bad\") throw new Error(\"constructor failed\");",
+     "  }",
+     "  pay(amount) {"
+    ],
+    "after": [
+     "  }",
+     "  validate(amount) {",
+     "    if (!amount.currency.code) throw new Error(\"no code\");",
+     "  }",
+     "  static create(options) {"
+    ],
+    "in_app": true
+   },
+   {
+    "file": "webpack://sm/./src/cart.js",
+    "function": "Checkout.validate",
+    "line": 22,
+    "column": 10,
+    "code": "    if (!amount.currency.code) throw new Error(\"no code\");",
+    "before": [
+     "  }",
+     "  pay(amount) {",
+     "    return this.validate(amount);",
+     "  }",
+     "  validate(amount) {"
+    ],
+    "after": [
+     "  }",
+     "  static create(options) {",
+     "    return options.a.b;",
+     "  }",
+     "  async later(cart) {"
+    ],
+    "in_app": true
+   }
+  ]
+ },
+ "debug ID at another address": {
+  "title": "TypeError: debug ID at another address",
+  "culprit": "Checkout.validate(other/name)",
+  "frames": [
+   {
+    "file": "../src/main.js",
+    "function": "window.run",
+    "line": 20,
+    "column": 21,
+    "code": "    await cases[name]();",
+    "before": [
+     "  nested: () => outer({}),",
+     "  generator: () => [...numbers({})],",
+     "};",
+     "window.run = async function run(name) {",
+     "  try {"
+    ],
+    "after": [
+     "  } catch (error) {",
+     "    return error.stack;",
+     "  }",
+     "};",
+     "window.names = Object.keys(cases);"
+    ],
+    "in_app": true
+   },
+   {
+    "file": "../src/main.js",
+    "function": "cases.method",
+    "line": 8,
+    "column": 34,
+    "code": "  method: () => new Checkout({}).pay({}),",
+    "before": [
+     "const cases = {",
+     "  function: () => total({}),",
+     "  arrow: () => discount({ price: 1 }, 2),",
+     "  short: () => short({}),",
+     "  constructor: () => new Checkout(\"bad\"),"
+    ],
+    "after": [
+     "  static: () => Checkout.create({}),",
+     "  async: () => new Checkout({}).later({}),",
+     "  field: () => new Checkout({}).handler(),",
+     "  object: () => api.load({}),",
+     "  property: () => api.save({}),"
+    ],
+    "in_app": true
+   },
+   {
+    "file": "../src/cart.js",
+    "function": "Checkout.pay",
+    "line": 19,
+    "column": 17,
+    "code": "    return this.validate(amount);",
+    "before": [
+     "  constructor(cart) {",
+     "    this.cart = cart;",
+     "    if (cart === \"bad\") throw new Error(\"constructor failed\");",
+     "  }",
+     "  pay(amount) {"
+    ],
+    "after": [
+     "  }",
+     "  validate(amount) {",
+     "    if (!amount.currency.code) throw new Error(\"no code\");",
+     "  }",
+     "  static create(options) {"
+    ],
+    "in_app": true
+   },
+   {
+    "file": "../src/cart.js",
+    "function": "Checkout.validate",
+    "line": 22,
+    "column": 26,
+    "code": "    if (!amount.currency.code) throw new Error(\"no code\");",
+    "before": [
+     "  }",
+     "  pay(amount) {",
+     "    return this.validate(amount);",
+     "  }",
+     "  validate(amount) {"
+    ],
+    "after": [
+     "  }",
+     "  static create(options) {",
+     "    return options.a.b;",
+     "  }",
+     "  async later(cart) {"
+    ],
+    "in_app": true
+   }
+  ]
+ },
+ "debug ID in Node.js": {
+  "title": "TypeError: debug ID in Node.js",
+  "culprit": "Checkout.validate(../src/cart.js)",
+  "frames": [
+   {
+    "file": "../src/main.js",
+    "function": "window.run",
+    "line": 20,
+    "column": 21,
+    "code": "    await cases[name]();",
+    "before": [
+     "  nested: () => outer({}),",
+     "  generator: () => [...numbers({})],",
+     "};",
+     "window.run = async function run(name) {",
+     "  try {"
+    ],
+    "after": [
+     "  } catch (error) {",
+     "    return error.stack;",
+     "  }",
+     "};",
+     "window.names = Object.keys(cases);"
+    ],
+    "in_app": true
+   },
+   {
+    "file": "../src/main.js",
+    "function": "cases.method",
+    "line": 8,
+    "column": 34,
+    "code": "  method: () => new Checkout({}).pay({}),",
+    "before": [
+     "const cases = {",
+     "  function: () => total({}),",
+     "  arrow: () => discount({ price: 1 }, 2),",
+     "  short: () => short({}),",
+     "  constructor: () => new Checkout(\"bad\"),"
+    ],
+    "after": [
+     "  static: () => Checkout.create({}),",
+     "  async: () => new Checkout({}).later({}),",
+     "  field: () => new Checkout({}).handler(),",
+     "  object: () => api.load({}),",
+     "  property: () => api.save({}),"
+    ],
+    "in_app": true
+   },
+   {
+    "file": "../src/cart.js",
+    "function": "Checkout.pay",
+    "line": 19,
+    "column": 17,
+    "code": "    return this.validate(amount);",
+    "before": [
+     "  constructor(cart) {",
+     "    this.cart = cart;",
+     "    if (cart === \"bad\") throw new Error(\"constructor failed\");",
+     "  }",
+     "  pay(amount) {"
+    ],
+    "after": [
+     "  }",
+     "  validate(amount) {",
+     "    if (!amount.currency.code) throw new Error(\"no code\");",
+     "  }",
+     "  static create(options) {"
+    ],
+    "in_app": true
+   },
+   {
+    "file": "../src/cart.js",
+    "function": "Checkout.validate",
+    "line": 22,
+    "column": 26,
+    "code": "    if (!amount.currency.code) throw new Error(\"no code\");",
+    "before": [
+     "  }",
+     "  pay(amount) {",
+     "    return this.validate(amount);",
+     "  }",
+     "  validate(amount) {"
+    ],
+    "after": [
+     "  }",
+     "  static create(options) {",
+     "    return options.a.b;",
+     "  }",
+     "  async later(cart) {"
+    ],
+    "in_app": true
+   }
+  ]
+ },
+ "debug ID and an unknown release": {
+  "title": "TypeError: debug ID and an unknown release",
+  "culprit": "Checkout.validate(esbuild)",
+  "frames": [
+   {
+    "file": "../src/main.js",
+    "function": "window.run",
+    "line": 20,
+    "column": 21,
+    "code": "    await cases[name]();",
+    "before": [
+     "  nested: () => outer({}),",
+     "  generator: () => [...numbers({})],",
+     "};",
+     "window.run = async function run(name) {",
+     "  try {"
+    ],
+    "after": [
+     "  } catch (error) {",
+     "    return error.stack;",
+     "  }",
+     "};",
+     "window.names = Object.keys(cases);"
+    ],
+    "in_app": true
+   },
+   {
+    "file": "../src/main.js",
+    "function": "cases.method",
+    "line": 8,
+    "column": 34,
+    "code": "  method: () => new Checkout({}).pay({}),",
+    "before": [
+     "const cases = {",
+     "  function: () => total({}),",
+     "  arrow: () => discount({ price: 1 }, 2),",
+     "  short: () => short({}),",
+     "  constructor: () => new Checkout(\"bad\"),"
+    ],
+    "after": [
+     "  static: () => Checkout.create({}),",
+     "  async: () => new Checkout({}).later({}),",
+     "  field: () => new Checkout({}).handler(),",
+     "  object: () => api.load({}),",
+     "  property: () => api.save({}),"
+    ],
+    "in_app": true
+   },
+   {
+    "file": "../src/cart.js",
+    "function": "Checkout.pay",
+    "line": 19,
+    "column": 17,
+    "code": "    return this.validate(amount);",
+    "before": [
+     "  constructor(cart) {",
+     "    this.cart = cart;",
+     "    if (cart === \"bad\") throw new Error(\"constructor failed\");",
+     "  }",
+     "  pay(amount) {"
+    ],
+    "after": [
+     "  }",
+     "  validate(amount) {",
+     "    if (!amount.currency.code) throw new Error(\"no code\");",
+     "  }",
+     "  static create(options) {"
+    ],
+    "in_app": true
+   },
+   {
+    "file": "../src/cart.js",
+    "function": "Checkout.validate",
+    "line": 22,
+    "column": 26,
+    "code": "    if (!amount.currency.code) throw new Error(\"no code\");",
+    "before": [
+     "  }",
+     "  pay(amount) {",
+     "    return this.validate(amount);",
+     "  }",
+     "  validate(amount) {"
+    ],
+    "after": [
+     "  }",
+     "  static create(options) {",
+     "    return options.a.b;",
+     "  }",
+     "  async later(cart) {"
+    ],
+    "in_app": true
+   }
+  ]
+ },
+ "release": {
+  "title": "TypeError: release",
+  "culprit": "Checkout.validate(esbuild)",
+  "frames": [
+   {
+    "file": "../src/main.js",
+    "function": "window.run",
+    "line": 20,
+    "column": 21,
+    "code": "    await cases[name]();",
+    "before": [
+     "  nested: () => outer({}),",
+     "  generator: () => [...numbers({})],",
+     "};",
+     "window.run = async function run(name) {",
+     "  try {"
+    ],
+    "after": [
+     "  } catch (error) {",
+     "    return error.stack;",
+     "  }",
+     "};",
+     "window.names = Object.keys(cases);"
+    ],
+    "in_app": true
+   },
+   {
+    "file": "../src/main.js",
+    "function": "cases.method",
+    "line": 8,
+    "column": 34,
+    "code": "  method: () => new Checkout({}).pay({}),",
+    "before": [
+     "const cases = {",
+     "  function: () => total({}),",
+     "  arrow: () => discount({ price: 1 }, 2),",
+     "  short: () => short({}),",
+     "  constructor: () => new Checkout(\"bad\"),"
+    ],
+    "after": [
+     "  static: () => Checkout.create({}),",
+     "  async: () => new Checkout({}).later({}),",
+     "  field: () => new Checkout({}).handler(),",
+     "  object: () => api.load({}),",
+     "  property: () => api.save({}),"
+    ],
+    "in_app": true
+   },
+   {
+    "file": "../src/cart.js",
+    "function": "Checkout.pay",
+    "line": 19,
+    "column": 17,
+    "code": "    return this.validate(amount);",
+    "before": [
+     "  constructor(cart) {",
+     "    this.cart = cart;",
+     "    if (cart === \"bad\") throw new Error(\"constructor failed\");",
+     "  }",
+     "  pay(amount) {"
+    ],
+    "after": [
+     "  }",
+     "  validate(amount) {",
+     "    if (!amount.currency.code) throw new Error(\"no code\");",
+     "  }",
+     "  static create(options) {"
+    ],
+    "in_app": true
+   },
+   {
+    "file": "../src/cart.js",
+    "function": "Checkout.validate",
+    "line": 22,
+    "column": 26,
+    "code": "    if (!amount.currency.code) throw new Error(\"no code\");",
+    "before": [
+     "  }",
+     "  pay(amount) {",
+     "    return this.validate(amount);",
+     "  }",
+     "  validate(amount) {"
+    ],
+    "after": [
+     "  }",
+     "  static create(options) {",
+     "    return options.a.b;",
+     "  }",
+     "  async later(cart) {"
+    ],
+    "in_app": true
+   }
+  ]
+ },
+ "release and a query": {
+  "title": "TypeError: release and a query",
+  "culprit": "e.validate(/js/esbuild.js)",
+  "frames": [
+   {
+    "file": "/js/esbuild.js",
+    "function": "window.run",
+    "line": 1,
+    "column": 974,
+    "code": "",
+    "before": [],
+    "after": [],
+    "in_app": true
+   },
+   {
+    "file": "/js/esbuild.js",
+    "function": "Object.method",
+    "line": 1,
+    "column": 729,
+    "code": "",
+    "before": [],
+    "after": [],
+    "in_app": true
+   },
+   {
+    "file": "/js/esbuild.js",
+    "function": "e.pay",
+    "line": 1,
+    "column": 220,
+    "code": "",
+    "before": [],
+    "after": [],
+    "in_app": true
+   },
+   {
+    "file": "/js/esbuild.js",
+    "function": "e.validate",
+    "line": 1,
+    "column": 259,
+    "code": "",
+    "before": [],
+    "after": [],
+    "in_app": true
+   }
+  ]
+ },
+ "release at another address": {
+  "title": "TypeError: release at another address",
+  "culprit": "Checkout.validate(esbuild)",
+  "frames": [
+   {
+    "file": "../src/main.js",
+    "function": "window.run",
+    "line": 20,
+    "column": 21,
+    "code": "    await cases[name]();",
+    "before": [
+     "  nested: () => outer({}),",
+     "  generator: () => [...numbers({})],",
+     "};",
+     "window.run = async function run(name) {",
+     "  try {"
+    ],
+    "after": [
+     "  } catch (error) {",
+     "    return error.stack;",
+     "  }",
+     "};",
+     "window.names = Object.keys(cases);"
+    ],
+    "in_app": true
+   },
+   {
+    "file": "../src/main.js",
+    "function": "cases.method",
+    "line": 8,
+    "column": 34,
+    "code": "  method: () => new Checkout({}).pay({}),",
+    "before": [
+     "const cases = {",
+     "  function: () => total({}),",
+     "  arrow: () => discount({ price: 1 }, 2),",
+     "  short: () => short({}),",
+     "  constructor: () => new Checkout(\"bad\"),"
+    ],
+    "after": [
+     "  static: () => Checkout.create({}),",
+     "  async: () => new Checkout({}).later({}),",
+     "  field: () => new Checkout({}).handler(),",
+     "  object: () => api.load({}),",
+     "  property: () => api.save({}),"
+    ],
+    "in_app": true
+   },
+   {
+    "file": "../src/cart.js",
+    "function": "Checkout.pay",
+    "line": 19,
+    "column": 17,
+    "code": "    return this.validate(amount);",
+    "before": [
+     "  constructor(cart) {",
+     "    this.cart = cart;",
+     "    if (cart === \"bad\") throw new Error(\"constructor failed\");",
+     "  }",
+     "  pay(amount) {"
+    ],
+    "after": [
+     "  }",
+     "  validate(amount) {",
+     "    if (!amount.currency.code) throw new Error(\"no code\");",
+     "  }",
+     "  static create(options) {"
+    ],
+    "in_app": true
+   },
+   {
+    "file": "../src/cart.js",
+    "function": "Checkout.validate",
+    "line": 22,
+    "column": 26,
+    "code": "    if (!amount.currency.code) throw new Error(\"no code\");",
+    "before": [
+     "  }",
+     "  pay(amount) {",
+     "    return this.validate(amount);",
+     "  }",
+     "  validate(amount) {"
+    ],
+    "after": [
+     "  }",
+     "  static create(options) {",
+     "    return options.a.b;",
+     "  }",
+     "  async later(cart) {"
+    ],
+    "in_app": true
+   }
+  ]
+ },
+ "release with a dist": {
+  "title": "TypeError: release with a dist",
+  "culprit": "Checkout.validate(esbuild)",
+  "frames": [
+   {
+    "file": "../src/main.js",
+    "function": "window.run",
+    "line": 20,
+    "column": 21,
+    "code": "    await cases[name]();",
+    "before": [
+     "  nested: () => outer({}),",
+     "  generator: () => [...numbers({})],",
+     "};",
+     "window.run = async function run(name) {",
+     "  try {"
+    ],
+    "after": [
+     "  } catch (error) {",
+     "    return error.stack;",
+     "  }",
+     "};",
+     "window.names = Object.keys(cases);"
+    ],
+    "in_app": true
+   },
+   {
+    "file": "../src/main.js",
+    "function": "cases.method",
+    "line": 8,
+    "column": 34,
+    "code": "  method: () => new Checkout({}).pay({}),",
+    "before": [
+     "const cases = {",
+     "  function: () => total({}),",
+     "  arrow: () => discount({ price: 1 }, 2),",
+     "  short: () => short({}),",
+     "  constructor: () => new Checkout(\"bad\"),"
+    ],
+    "after": [
+     "  static: () => Checkout.create({}),",
+     "  async: () => new Checkout({}).later({}),",
+     "  field: () => new Checkout({}).handler(),",
+     "  object: () => api.load({}),",
+     "  property: () => api.save({}),"
+    ],
+    "in_app": true
+   },
+   {
+    "file": "../src/cart.js",
+    "function": "Checkout.pay",
+    "line": 19,
+    "column": 17,
+    "code": "    return this.validate(amount);",
+    "before": [
+     "  constructor(cart) {",
+     "    this.cart = cart;",
+     "    if (cart === \"bad\") throw new Error(\"constructor failed\");",
+     "  }",
+     "  pay(amount) {"
+    ],
+    "after": [
+     "  }",
+     "  validate(amount) {",
+     "    if (!amount.currency.code) throw new Error(\"no code\");",
+     "  }",
+     "  static create(options) {"
+    ],
+    "in_app": true
+   },
+   {
+    "file": "../src/cart.js",
+    "function": "Checkout.validate",
+    "line": 22,
+    "column": 26,
+    "code": "    if (!amount.currency.code) throw new Error(\"no code\");",
+    "before": [
+     "  }",
+     "  pay(amount) {",
+     "    return this.validate(amount);",
+     "  }",
+     "  validate(amount) {"
+    ],
+    "after": [
+     "  }",
+     "  static create(options) {",
+     "    return options.a.b;",
+     "  }",
+     "  async later(cart) {"
+    ],
+    "in_app": true
+   }
+  ]
+ },
+ "release with another dist": {
+  "title": "TypeError: release with another dist",
+  "culprit": "Checkout.validate(esbuild)",
+  "frames": [
+   {
+    "file": "../src/main.js",
+    "function": "window.run",
+    "line": 20,
+    "column": 21,
+    "code": "    await cases[name]();",
+    "before": [
+     "  nested: () => outer({}),",
+     "  generator: () => [...numbers({})],",
+     "};",
+     "window.run = async function run(name) {",
+     "  try {"
+    ],
+    "after": [
+     "  } catch (error) {",
+     "    return error.stack;",
+     "  }",
+     "};",
+     "window.names = Object.keys(cases);"
+    ],
+    "in_app": true
+   },
+   {
+    "file": "../src/main.js",
+    "function": "cases.method",
+    "line": 8,
+    "column": 34,
+    "code": "  method: () => new Checkout({}).pay({}),",
+    "before": [
+     "const cases = {",
+     "  function: () => total({}),",
+     "  arrow: () => discount({ price: 1 }, 2),",
+     "  short: () => short({}),",
+     "  constructor: () => new Checkout(\"bad\"),"
+    ],
+    "after": [
+     "  static: () => Checkout.create({}),",
+     "  async: () => new Checkout({}).later({}),",
+     "  field: () => new Checkout({}).handler(),",
+     "  object: () => api.load({}),",
+     "  property: () => api.save({}),"
+    ],
+    "in_app": true
+   },
+   {
+    "file": "../src/cart.js",
+    "function": "Checkout.pay",
+    "line": 19,
+    "column": 17,
+    "code": "    return this.validate(amount);",
+    "before": [
+     "  constructor(cart) {",
+     "    this.cart = cart;",
+     "    if (cart === \"bad\") throw new Error(\"constructor failed\");",
+     "  }",
+     "  pay(amount) {"
+    ],
+    "after": [
+     "  }",
+     "  validate(amount) {",
+     "    if (!amount.currency.code) throw new Error(\"no code\");",
+     "  }",
+     "  static create(options) {"
+    ],
+    "in_app": true
+   },
+   {
+    "file": "../src/cart.js",
+    "function": "Checkout.validate",
+    "line": 22,
+    "column": 26,
+    "code": "    if (!amount.currency.code) throw new Error(\"no code\");",
+    "before": [
+     "  }",
+     "  pay(amount) {",
+     "    return this.validate(amount);",
+     "  }",
+     "  validate(amount) {"
+    ],
+    "after": [
+     "  }",
+     "  static create(options) {",
+     "    return options.a.b;",
+     "  }",
+     "  async later(cart) {"
+    ],
+    "in_app": true
+   }
+  ]
+ },
+ "release without the dist": {
+  "title": "TypeError: release without the dist",
+  "culprit": "Checkout.validate(esbuild)",
+  "frames": [
+   {
+    "file": "../src/main.js",
+    "function": "window.run",
+    "line": 20,
+    "column": 21,
+    "code": "    await cases[name]();",
+    "before": [
+     "  nested: () => outer({}),",
+     "  generator: () => [...numbers({})],",
+     "};",
+     "window.run = async function run(name) {",
+     "  try {"
+    ],
+    "after": [
+     "  } catch (error) {",
+     "    return error.stack;",
+     "  }",
+     "};",
+     "window.names = Object.keys(cases);"
+    ],
+    "in_app": true
+   },
+   {
+    "file": "../src/main.js",
+    "function": "cases.method",
+    "line": 8,
+    "column": 34,
+    "code": "  method: () => new Checkout({}).pay({}),",
+    "before": [
+     "const cases = {",
+     "  function: () => total({}),",
+     "  arrow: () => discount({ price: 1 }, 2),",
+     "  short: () => short({}),",
+     "  constructor: () => new Checkout(\"bad\"),"
+    ],
+    "after": [
+     "  static: () => Checkout.create({}),",
+     "  async: () => new Checkout({}).later({}),",
+     "  field: () => new Checkout({}).handler(),",
+     "  object: () => api.load({}),",
+     "  property: () => api.save({}),"
+    ],
+    "in_app": true
+   },
+   {
+    "file": "../src/cart.js",
+    "function": "Checkout.pay",
+    "line": 19,
+    "column": 17,
+    "code": "    return this.validate(amount);",
+    "before": [
+     "  constructor(cart) {",
+     "    this.cart = cart;",
+     "    if (cart === \"bad\") throw new Error(\"constructor failed\");",
+     "  }",
+     "  pay(amount) {"
+    ],
+    "after": [
+     "  }",
+     "  validate(amount) {",
+     "    if (!amount.currency.code) throw new Error(\"no code\");",
+     "  }",
+     "  static create(options) {"
+    ],
+    "in_app": true
+   },
+   {
+    "file": "../src/cart.js",
+    "function": "Checkout.validate",
+    "line": 22,
+    "column": 26,
+    "code": "    if (!amount.currency.code) throw new Error(\"no code\");",
+    "before": [
+     "  }",
+     "  pay(amount) {",
+     "    return this.validate(amount);",
+     "  }",
+     "  validate(amount) {"
+    ],
+    "after": [
+     "  }",
+     "  static create(options) {",
+     "    return options.a.b;",
+     "  }",
+     "  async later(cart) {"
+    ],
+    "in_app": true
+   }
+  ]
+ },
+ "unknown release": {
+  "title": "TypeError: unknown release",
+  "culprit": "e.validate(/js/esbuild.js)",
+  "frames": [
+   {
+    "file": "/js/esbuild.js",
+    "function": "window.run",
+    "line": 1,
+    "column": 974,
+    "code": "",
+    "before": [],
+    "after": [],
+    "in_app": true
+   },
+   {
+    "file": "/js/esbuild.js",
+    "function": "Object.method",
+    "line": 1,
+    "column": 729,
+    "code": "",
+    "before": [],
+    "after": [],
+    "in_app": true
+   },
+   {
+    "file": "/js/esbuild.js",
+    "function": "e.pay",
+    "line": 1,
+    "column": 220,
+    "code": "",
+    "before": [],
+    "after": [],
+    "in_app": true
+   },
+   {
+    "file": "/js/esbuild.js",
+    "function": "e.validate",
+    "line": 1,
+    "column": 259,
+    "code": "",
+    "before": [],
+    "after": [],
+    "in_app": true
+   }
+  ]
+ },
+ "no release and no debug ID": {
+  "title": "TypeError: no release and no debug ID",
+  "culprit": "e.validate(/js/esbuild.js)",
+  "frames": [
+   {
+    "file": "/js/esbuild.js",
+    "function": "window.run",
+    "line": 1,
+    "column": 974,
+    "code": "",
+    "before": [],
+    "after": [],
+    "in_app": true
+   },
+   {
+    "file": "/js/esbuild.js",
+    "function": "Object.method",
+    "line": 1,
+    "column": 729,
+    "code": "",
+    "before": [],
+    "after": [],
+    "in_app": true
+   },
+   {
+    "file": "/js/esbuild.js",
+    "function": "e.pay",
+    "line": 1,
+    "column": 220,
+    "code": "",
+    "before": [],
+    "after": [],
+    "in_app": true
+   },
+   {
+    "file": "/js/esbuild.js",
+    "function": "e.validate",
+    "line": 1,
+    "column": 259,
+    "code": "",
+    "before": [],
+    "after": [],
+    "in_app": true
+   }
+  ]
+ },
+ "unknown file": {
+  "title": "TypeError: unknown file",
+  "culprit": "e.validate(/js/other.js)",
+  "frames": [
+   {
+    "file": "/js/other.js",
+    "function": "window.run",
+    "line": 1,
+    "column": 974,
+    "code": "",
+    "before": [],
+    "after": [],
+    "in_app": true
+   },
+   {
+    "file": "/js/other.js",
+    "function": "Object.method",
+    "line": 1,
+    "column": 729,
+    "code": "",
+    "before": [],
+    "after": [],
+    "in_app": true
+   },
+   {
+    "file": "/js/other.js",
+    "function": "e.pay",
+    "line": 1,
+    "column": 220,
+    "code": "",
+    "before": [],
+    "after": [],
+    "in_app": true
+   },
+   {
+    "file": "/js/other.js",
+    "function": "e.validate",
+    "line": 1,
+    "column": 259,
+    "code": "",
+    "before": [],
+    "after": [],
+    "in_app": true
+   }
+  ]
+ },
+ "other platform": {
+  "title": "TypeError: other platform",
+  "culprit": "/js/esbuild.js in e.validate",
+  "frames": [
+   {
+    "file": "/js/esbuild.js",
+    "function": "window.run",
+    "line": 1,
+    "column": 974,
+    "code": "",
+    "before": [],
+    "after": [],
+    "in_app": true
+   },
+   {
+    "file": "/js/esbuild.js",
+    "function": "Object.method",
+    "line": 1,
+    "column": 729,
+    "code": "",
+    "before": [],
+    "after": [],
+    "in_app": true
+   },
+   {
+    "file": "/js/esbuild.js",
+    "function": "e.pay",
+    "line": 1,
+    "column": 220,
+    "code": "",
+    "before": [],
+    "after": [],
+    "in_app": true
+   },
+   {
+    "file": "/js/esbuild.js",
+    "function": "e.validate",
+    "line": 1,
+    "column": 259,
+    "code": "",
+    "before": [],
+    "after": [],
+    "in_app": true
+   }
+  ]
+ },
+ "no column": {
+  "title": "TypeError: no column",
+  "culprit": "e.validate(/js/esbuild.js)",
+  "frames": [
+   {
+    "file": "/js/esbuild.js",
+    "function": "window.run",
+    "line": 1,
+    "column": 0,
+    "code": "",
+    "before": [],
+    "after": [],
+    "in_app": true
+   },
+   {
+    "file": "/js/esbuild.js",
+    "function": "Object.method",
+    "line": 1,
+    "column": 0,
+    "code": "",
+    "before": [],
+    "after": [],
+    "in_app": true
+   },
+   {
+    "file": "/js/esbuild.js",
+    "function": "e.pay",
+    "line": 1,
+    "column": 0,
+    "code": "",
+    "before": [],
+    "after": [],
+    "in_app": true
+   },
+   {
+    "file": "/js/esbuild.js",
+    "function": "e.validate",
+    "line": 1,
+    "column": 0,
+    "code": "",
+    "before": [],
+    "after": [],
+    "in_app": true
+   }
+  ]
+ },
+ "line after the end": {
+  "title": "TypeError: line after the end",
+  "culprit": "e.validate(/js/esbuild.js)",
+  "frames": [
+   {
+    "file": "/js/esbuild.js",
+    "function": "window.run",
+    "line": 999,
+    "column": 974,
+    "code": "",
+    "before": [],
+    "after": [],
+    "in_app": true
+   },
+   {
+    "file": "/js/esbuild.js",
+    "function": "Object.method",
+    "line": 999,
+    "column": 729,
+    "code": "",
+    "before": [],
+    "after": [],
+    "in_app": true
+   },
+   {
+    "file": "/js/esbuild.js",
+    "function": "e.pay",
+    "line": 999,
+    "column": 220,
+    "code": "",
+    "before": [],
+    "after": [],
+    "in_app": true
+   },
+   {
+    "file": "/js/esbuild.js",
+    "function": "e.validate",
+    "line": 999,
+    "column": 259,
+    "code": "",
+    "before": [],
+    "after": [],
+    "in_app": true
+   }
+  ]
+ }
+}

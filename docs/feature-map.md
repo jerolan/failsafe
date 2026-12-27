@@ -29,9 +29,9 @@ This file is the only record of progress. The reference is GlitchTip 7.0.0 ([bac
 | Find issues by status, project, environment, time, and text | published | [search](../e2e/tests/search.spec.ts), [reference](../e2e/tests/reference.spec.ts) |
 | Read an issue: stack trace, breadcrumbs, tags, context, and request | published | [event](../e2e/tests/event.spec.ts), [reference](../e2e/tests/reference.spec.ts) |
 | Resolve, ignore, and reopen issues, and detect regressions | published | [status](../e2e/tests/status.spec.ts) |
-| API tokens for `sentry-cli` | verified | [releases](../e2e/tests/releases.spec.ts) |
-| Create releases with `sentry-cli` | verified | [releases](../e2e/tests/releases.spec.ts), [reference](../e2e/tests/reference.spec.ts) |
-| Upload source maps and show original source | pending | |
+| API tokens for `sentry-cli` | published | [releases](../e2e/tests/releases.spec.ts) |
+| Create releases with `sentry-cli` | published | [releases](../e2e/tests/releases.spec.ts), [reference](../e2e/tests/reference.spec.ts) |
+| Upload source maps and show original source | verified | [source maps](../e2e/tests/sourcemaps.spec.ts), [places](../internal/sourcemaps/sourcemaps_test.go), [reference](../e2e/tests/reference.spec.ts) |
 | Alert rules by email and webhook | pending | |
 | Delete expired data automatically | pending | |
 

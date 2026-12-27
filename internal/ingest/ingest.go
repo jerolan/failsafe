@@ -17,17 +17,21 @@ import (
 
 	"github.com/jerolan/failsafe/internal/events"
 	"github.com/jerolan/failsafe/internal/httpapi"
+	"github.com/jerolan/failsafe/internal/sourcemaps"
 )
 
 // Service receives events.
 type Service struct {
 	db     *pgxpool.Pool
 	store  *events.Store
+	maps   *sourcemaps.Service
 	memory memory
 }
 
 // New returns the ingestion service.
-func New(db *pgxpool.Pool, store *events.Store) *Service { return &Service{db: db, store: store} }
+func New(db *pgxpool.Pool, store *events.Store, maps *sourcemaps.Service) *Service {
+	return &Service{db: db, store: store, maps: maps}
+}
 
 // Register adds the public routes.
 func (s *Service) Register(mux *http.ServeMux) {
@@ -75,6 +79,9 @@ func (s *Service) handle(receive receiver) http.Handler {
 		if err != nil {
 			return explain(w, err)
 		}
+		// The event is complete. A browser often closes its page now, and the
+		// event must not be lost.
+		r = r.WithContext(context.WithoutCancel(r.Context()))
 		if key == "" {
 			if project, err = s.authorize(r, envelopeKey(body)); err != nil {
 				return explain(w, err)
@@ -210,7 +217,12 @@ func (s *Service) add(ctx context.Context, project int64, payload []byte, envelo
 	if !ok {
 		_, _ = rand.Read(id[:])
 	}
-	return hex.EncodeToString(id[:]), s.store.Add(ctx, events.Event{ProjectID: project, ID: id, JSON: payload, Summary: event.Summary(), Tags: event.SearchTags()})
+	// The title and the issue of an event come from the source code.
+	originals := s.maps.Resolve(ctx, project, &event)
+	event.Apply(originals)
+	return hex.EncodeToString(id[:]), s.store.Add(ctx, events.Event{
+		ProjectID: project, ID: id, JSON: payload, Summary: event.Summary(), Tags: event.SearchTags(), Originals: originals,
+	})
 }
 
 // parseID reads a UUID with or without dashes.

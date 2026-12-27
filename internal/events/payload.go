@@ -6,6 +6,7 @@ import (
 	"encoding/binary"
 	"encoding/json"
 	"errors"
+	"net/url"
 	"regexp"
 	"slices"
 	"strings"
@@ -27,7 +28,12 @@ type Payload struct {
 	LogEntry    Message         `json:"logentry"`
 	Exceptions  list[Exception] `json:"exception"`
 	Threads     list[Thread]    `json:"threads"`
+	Stacktrace  Stacktrace      `json:"stacktrace"`
 	Fingerprint []text          `json:"fingerprint"`
+	Dist        text            `json:"dist"`
+	DebugMeta   struct {
+		Images []Image `json:"images"`
+	} `json:"debug_meta"`
 	labels
 }
 
@@ -57,8 +63,18 @@ type Stacktrace struct {
 	Frames []Frame `json:"frames"`
 }
 
+// Image connects a generated file to its debug ID.
+type Image struct {
+	Type     string `json:"type"`
+	CodeFile string `json:"code_file"`
+	DebugID  string `json:"debug_id"`
+}
+
 // Frame is one call.
 type Frame struct {
+	Path     string `json:"abs_path"`
+	Line     number `json:"lineno"`
+	Column   number `json:"colno"`
 	Platform string `json:"platform"`
 	Module   string `json:"module"`
 	Filename string `json:"filename"`
@@ -77,7 +93,6 @@ func Read(data []byte) (Payload, error) {
 	if err != nil && !errors.As(err, &wrongType) {
 		return Payload{}, ErrNotObject
 	}
-	payload.addThreadStacks()
 	return payload, nil
 }
 
@@ -112,6 +127,7 @@ type Summary struct {
 // same title, place, and kind belong to the same issue, but an SDK can send
 // its own fingerprint.
 func (p Payload) Summary() Summary {
+	p.addThreadStacks()
 	kind, title := "error", ""
 	exceptions := slices.DeleteFunc(slices.Clone(p.Exceptions), func(e Exception) bool { return e.Type == "" && e.Value == "" && len(e.Stacktrace.Frames) == 0 })
 	if len(exceptions) > 0 {
@@ -223,13 +239,25 @@ func (s Stacktrace) find(text func(Frame) string) string {
 	return library
 }
 
+// withoutHost shortens the web address of a script to its path. The same error
+// on two hosts, or after a new "?v=", is one issue.
+func withoutHost(file string) string {
+	if !strings.HasPrefix(file, "https://") && !strings.HasPrefix(file, "http://") {
+		return file
+	}
+	if u, err := url.Parse(file); err == nil && u.Path != "" {
+		return u.Path
+	}
+	return file
+}
+
 func (f Frame) place(platform string) string {
 	if f.Platform != "" {
 		platform = f.Platform
 	}
 	file, function := f.Module, f.Function
 	if file == "" {
-		file = f.Filename
+		file = withoutHost(f.Filename)
 	}
 	if function == "" {
 		function = "?"

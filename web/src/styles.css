@@ -682,6 +682,25 @@ small .regression {
   border-top: 1px solid var(--line);
 }
 
+.problems {
+  margin: 0 0 12px;
+  padding: 10px 12px;
+  border: 1px solid var(--line);
+  border-left: 3px solid var(--warning);
+  border-radius: 8px;
+  overflow-wrap: anywhere;
+}
+
+.problems ul {
+  margin: 4px 0 0;
+  padding-left: 18px;
+}
+
+.frames .generated {
+  display: block;
+  color: var(--muted);
+}
+
 .frames summary,
 .frames .frame {
   padding: 8px 12px;

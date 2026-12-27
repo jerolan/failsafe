@@ -25,10 +25,11 @@ type Position struct {
 
 var decoder, _ = zstd.NewReader(nil)
 
-// Find returns an event of an issue and its JSON. Without an ID, it returns the
-// last event. The error is pgx.ErrNoRows if the event does not exist.
-func Find(ctx context.Context, db *pgxpool.Pool, project, issue int64, id *[16]byte) (p Position, data []byte, err error) {
-	const query = "select event_id, received_at, data from events where issue_id = $1 "
+// Find returns an event of an issue: its JSON, and the JSON of its original
+// places. Without an ID, it returns the last event. The error is pgx.ErrNoRows
+// if the event does not exist.
+func Find(ctx context.Context, db *pgxpool.Pool, project, issue int64, id *[16]byte) (p Position, data, originals []byte, err error) {
+	const query = "select event_id, received_at, data, originals from events where issue_id = $1 "
 	var row pgx.Row
 	if id == nil {
 		row = db.QueryRow(ctx, query+"order by received_at desc, event_id desc limit 1", issue)
@@ -36,12 +37,15 @@ func Find(ctx context.Context, db *pgxpool.Pool, project, issue int64, id *[16]b
 		row = db.QueryRow(ctx, query+"and project_id = $2 and event_id = $3", issue, project, *id)
 	}
 	var current, first, previous, next, last pgtype.UUID
-	var compressed []byte
-	if err := row.Scan(&current, &p.ReceivedAt, &compressed); err != nil {
-		return p, nil, err
+	var compressed, compressedOriginals []byte
+	if err := row.Scan(&current, &p.ReceivedAt, &compressed, &compressedOriginals); err != nil {
+		return p, nil, nil, err
 	}
 	if data, err = decoder.DecodeAll(compressed, nil); err != nil {
-		return p, nil, err
+		return p, nil, nil, err
+	}
+	if originals, err = decoder.DecodeAll(compressedOriginals, nil); err != nil {
+		return p, nil, nil, err
 	}
 	err = db.QueryRow(ctx, `select
 		(select event_id from events where issue_id = $1 order by received_at, event_id limit 1),
@@ -50,7 +54,7 @@ func Find(ctx context.Context, db *pgxpool.Pool, project, issue int64, id *[16]b
 		(select event_id from events where issue_id = $1 order by received_at desc, event_id desc limit 1)`,
 		issue, p.ReceivedAt, current).Scan(&first, &previous, &next, &last)
 	p.ID, p.First, p.Previous, p.Next, p.Last = text32(current), text32(first), text32(previous), text32(next), text32(last)
-	return p, data, err
+	return p, data, originals, err
 }
 
 // text32 returns the form of an event ID that SDKs use.

@@ -15,18 +15,20 @@ import (
 	"github.com/jerolan/failsafe/internal/issues"
 	"github.com/jerolan/failsafe/internal/projects"
 	"github.com/jerolan/failsafe/internal/releases"
+	"github.com/jerolan/failsafe/internal/sourcemaps"
 	"github.com/jerolan/failsafe/web"
 )
 
 // Options holds what the server needs.
 type Options struct {
-	DB       *pgxpool.Pool
-	Version  string
-	Identity *identity.Service
-	Projects *projects.Service
-	Ingest   *ingest.Service
-	Issues   *issues.Service
-	Releases *releases.Service
+	DB         *pgxpool.Pool
+	Version    string
+	Identity   *identity.Service
+	Projects   *projects.Service
+	Ingest     *ingest.Service
+	Issues     *issues.Service
+	Releases   *releases.Service
+	SourceMaps *sourcemaps.Service
 }
 
 // New returns the handler for all requests.
@@ -64,6 +66,7 @@ func New(o Options) http.Handler {
 	o.Identity.RegisterPublic(mux)
 	o.Projects.RegisterPublic(mux, o.Identity)
 	o.Releases.RegisterPublic(mux, o.Identity)
+	o.SourceMaps.RegisterPublic(mux, o.Identity)
 	mux.Handle("/", web.Handler())
 	return mux
 }
