@@ -46,7 +46,7 @@ func (s *Service) route(r *http.Request, ids []int64, change func(pgx.Tx, []Issu
 			return err
 		}
 		rows, err := tx.Query(ctx, selectIssues+`and i.id = any($2) and ($3::bigint = 0 or p.id = $3)
-			order by i.first_seen, i.event_count desc, i.id`, identity.From(ctx).Organization.ID, ids, project)
+			order by i.first_seen, i.event_count desc, i.id for share of p`, identity.From(ctx).Organization.ID, ids, project)
 		if err != nil {
 			return err
 		}
@@ -151,6 +151,9 @@ func retire(ctx context.Context, tx pgx.Tx, ids []int64, parent *int64) error {
 				return err
 			}
 		}
+	}
+	if _, err := tx.Exec(ctx, "delete from alert_issues where issue_id=any($1)", ids); err != nil {
+		return err
 	}
 	_, err := tx.Exec(ctx, `with removed as (
 		update issues set event_count=0 where id=any($1) returning id,fingerprint

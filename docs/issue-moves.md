@@ -17,3 +17,5 @@ The issue foreign keys are `events`, `issue_hashes`, `issue_tags`, `alert_issues
 All organization roles can manage issues. Use repeated `id` parameters (up to 1,000) on `/api/0/organizations/{org}/issues/`. PUT with `{"merge":true}` or `{"merge":1}` returns `{"merge":123}` where 123 is the survivor ID. PUT also accepts a status and works on `/api/0/projects/{org}/{project}/issues/`. DELETE with explicit IDs returns `{"status":"resolved"}`. Filters without IDs cannot delete issues.
 
 GET `/api/0/organizations/{org}/issues/{issue}/hashes/` returns rows with `id` and `count`. PUT on that path with repeated fingerprint `id` values returns 202. DELETE on the issue itself returns 204. Use `event:read` for fingerprints, `event:write` for PUT, and `event:admin` for DELETE. Higher scopes include lower ones.
+
+Project deletion stops the move worker between batches. Project cleanup removes the events, then the issues. Deleting either endpoint removes the pending job by foreign key cascade.

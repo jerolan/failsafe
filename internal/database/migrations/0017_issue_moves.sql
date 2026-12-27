@@ -5,6 +5,8 @@ create table issue_moves (
     destination bigint references issues on delete cascade,
     split boolean not null default false,
     legacy_hash uuid,
+    -- Bound the split scan even if new events arrive faster than it runs.
+    through_time timestamptz not null default clock_timestamp(),
     after_time timestamptz,
     after_event uuid
 );

@@ -24,7 +24,11 @@ func MovePending(ctx context.Context, db schedule.DB) error {
 			var source int64
 			var dest *int64
 			var split bool
-			err := tx.QueryRow(ctx, `select source,destination,split from issue_moves order by source limit 1 for update skip locked`).Scan(&source, &dest, &split)
+			// Project deletion takes over between batches. Its deletion of
+			// either issue cascades to the pending move.
+			err := tx.QueryRow(ctx, `select m.source,m.destination,m.split from issue_moves m
+				join issues i on i.id=m.source join active_projects p on p.id=i.project_id
+				order by m.source limit 1 for update of m skip locked for share of p skip locked`).Scan(&source, &dest, &split)
 			if err != nil {
 				return err
 			}
@@ -85,7 +89,7 @@ func splitBatch(ctx context.Context, tx pgx.Tx, source, dest int64) error {
 	rows, err := tx.Query(ctx, `select e.received_at,e.event_id,e.data,coalesce(h.issue_id=$2,false),e.day
 		from issue_moves m cross join lateral (
 			select received_at,event_id,data,day,project_id,grouping_hash from events
-			where issue_id=m.source and (received_at,event_id)>(coalesce(m.after_time,'-infinity'),m.after_event)
+			where issue_id=m.source and received_at<=m.through_time and (received_at,event_id)>(coalesce(m.after_time,'-infinity'),m.after_event)
 			order by received_at,event_id limit 128
 		) e
 		left join issue_hashes h on h.project_id=e.project_id and h.hash=coalesce(e.grouping_hash,m.legacy_hash)
