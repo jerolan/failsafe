@@ -5,7 +5,7 @@ import { writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { setTimeout as sleep } from "node:timers/promises";
 import { docker, until } from "./harness.ts";
-import { cases, lifecycle, observe, searches } from "./reference/cases.ts";
+import { cases, lifecycle, observe, releases, searches } from "./reference/cases.ts";
 
 const image = "glitchtip/glitchtip:7.0.0";
 const network = "failsafe-reference";
@@ -43,7 +43,7 @@ for _ in range(${count}):
   }));
 }
 
-/** Stores the behavior of a new GlitchTip in `reference/ingest.json`, `events.json`, `searches.json`, and `statuses.json`. */
+/** Stores the behavior of a new GlitchTip in `reference/ingest.json`, `events.json`, `searches.json`, `statuses.json`, and `releases.json`. */
 async function record() {
   await down();
   await up();
@@ -100,6 +100,8 @@ for id in [${projects.slice(0, names.length).map(({ id }) => id)}]:
     },
   );
   await writeFile(join(import.meta.dirname, "reference/statuses.json"), `${JSON.stringify(statuses, null, 1)}\n`);
+  const [other] = await createProjects(1);
+  await writeFile(join(import.meta.dirname, "reference/releases.json"), `${JSON.stringify(await releases(url, token, "org", other!.slug), null, 1)}\n`);
   await writeFile(join(import.meta.dirname, "reference/events.json"), `${JSON.stringify(Object.fromEntries(events), null, 1)}\n`);
 }
 

@@ -355,6 +355,10 @@ form {
   cursor: pointer;
 }
 
+.choices small {
+  display: block;
+}
+
 .choices label:has(:checked) {
   border-color: var(--accent);
   background: var(--accent-soft);
@@ -512,7 +516,7 @@ small .regression {
   color: var(--surface);
 }
 
-.issues {
+.list {
   width: 100%;
   border: 1px solid var(--line);
   border-radius: 8px;
@@ -520,7 +524,7 @@ small .regression {
   background: var(--surface);
 }
 
-.issues th {
+.list th {
   padding: 8px 12px;
   color: var(--muted);
   font-size: 12px;
@@ -529,18 +533,25 @@ small .regression {
   white-space: nowrap;
 }
 
-.issues td {
+.list td {
   padding: 10px 12px;
   border-top: 1px solid var(--line);
   vertical-align: top;
   white-space: nowrap;
 }
 
-.issues td:first-child {
+.list td:first-child {
   width: 100%;
-  border-left: 3px solid var(--danger);
   white-space: normal;
   overflow-wrap: anywhere;
+}
+
+.list .wrap {
+  white-space: normal;
+}
+
+.issues td:first-child {
+  border-left: 3px solid var(--danger);
 }
 
 .issues [data-level="warning"] td:first-child {
@@ -551,27 +562,27 @@ small .regression {
   border-left-color: var(--accent);
 }
 
-.issues tr:last-child td:first-child {
+.list tr:last-child td:first-child {
   border-bottom-left-radius: 8px;
 }
 
-.issues .number {
+.list .number {
   text-align: right;
   font-variant-numeric: tabular-nums;
 }
 
-.issues .title {
+.list .title {
   color: var(--text);
   font-weight: 650;
   text-decoration: none;
 }
 
-.issues .title:hover {
+.list .title:hover {
   color: var(--accent);
   text-decoration: underline;
 }
 
-.issues small {
+.list small {
   display: block;
 }
 
@@ -793,17 +804,17 @@ small .regression {
     max-width: none;
   }
 
-  .issues,
-  .issues tbody {
+  .list,
+  .list tbody {
     display: block;
   }
 
-  .issues thead {
+  .list thead {
     position: absolute;
     left: -9999px;
   }
 
-  .issues tr {
+  .list tr {
     display: flex;
     flex-wrap: wrap;
     gap: 4px 16px;
@@ -811,12 +822,12 @@ small .regression {
     border-top: 1px solid var(--line);
   }
 
-  .issues tbody tr:first-child {
+  .list tbody tr:first-child {
     border-top: 0;
   }
 
-  .issues td,
-  .issues tr:last-child td:first-child {
+  .list td,
+  .list tr:last-child td:first-child {
     padding: 0;
     border: 0;
     border-radius: 0;
@@ -824,14 +835,19 @@ small .regression {
     font-size: 12px;
   }
 
-  .issues td:first-child {
-    padding-left: 8px;
-    border-left: 3px solid var(--danger);
+  .list td:first-child,
+  .list tr:last-child td:first-child {
     color: var(--text);
     font-size: 14px;
   }
 
-  .issues td[data-label]::before {
+  .issues td:first-child,
+  .issues tr:last-child td:first-child {
+    padding-left: 8px;
+    border-left: 3px solid var(--danger);
+  }
+
+  .list td[data-label]::before {
     content: attr(data-label) " ";
   }
 

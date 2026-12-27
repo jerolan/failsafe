@@ -75,6 +75,32 @@ export interface IssuePage {
   next: string;
 }
 
+export interface Token {
+  id: number;
+  name: string;
+  scopes: string[];
+  created_at: string;
+}
+
+export interface NewToken extends Token {
+  token: string;
+}
+
+export interface Release {
+  id: number;
+  version: string;
+  ref: string | null;
+  created_at: string;
+  released_at: string | null;
+  projects: { name: string; slug: string }[];
+}
+
+export interface ReleasePage {
+  releases: Release[];
+  previous: string;
+  next: string;
+}
+
 export interface Field {
   key: string;
   value: string;

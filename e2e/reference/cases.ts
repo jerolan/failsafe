@@ -216,3 +216,61 @@ export async function lifecycle(dsn: string, set: (status: string) => Promise<un
   await step("new event after reopen", send(504));
   return steps;
 }
+
+/** Uses the release API as a build does. Returns the status and the main fields of each answer. */
+export async function releases(server: string, token: string, organization: string, project: string): Promise<Record<string, string>> {
+  const answers: Record<string, string> = {};
+  const show = (value: unknown): unknown => {
+    if (Array.isArray(value)) return value.map((one: { version?: string }) => one.version ?? one);
+    const release = value as { version?: string; ref?: string; dateReleased?: string; projects?: { slug: string }[] };
+    return release.version
+      ? { version: release.version, ref: release.ref, released: release.dateReleased?.replace(/\.\d+/, "") ?? null, projects: release.projects?.map(({ slug }) => slug.replace(project, "shop")) }
+      : undefined;
+  };
+  const step = async (name: string, method: string, path: string, body?: unknown, headers: Record<string, string> = { Authorization: `Bearer ${token}` }) => {
+    const response = await fetch(`${server}/api/0/${path}`, {
+      method,
+      headers: { ...headers, ...(body !== undefined && { "Content-Type": "application/json" }) },
+      ...(body !== undefined && { body: JSON.stringify(body) }),
+    });
+    const text = await response.text();
+    const shown = response.ok && text ? show(JSON.parse(text)) : undefined;
+    answers[name] = `${response.status}${shown === undefined ? "" : ` ${JSON.stringify(shown)}`}`;
+  };
+  const org = `organizations/${organization}/releases/`;
+  const own = `projects/${organization}/${project}/releases/`;
+  const projects = [project];
+  const dateReleased = "2026-01-02T03:04:05Z";
+  await step("no token", "GET", org, undefined, {});
+  await step("wrong token", "GET", org, undefined, { Authorization: "Bearer wrong" });
+  await step("unknown organization", "GET", "organizations/unknown/releases/");
+  await step("unknown project", "GET", `projects/${organization}/unknown/releases/`);
+  await step("empty list", "GET", own);
+  await step("create with a date", "POST", org, { version: "a@1", projects, dateReleased });
+  await step("create again without a date", "POST", org, { version: "a@1", projects });
+  await step("create again with another date", "POST", org, { version: "a@1", projects, dateReleased: "2026-05-05T05:05:05Z" });
+  await step("set the ref", "PUT", `${org}a@1/`, { ref: "main", dateReleased });
+  await step("read", "GET", `${org}a@1/`);
+  await step("read in the project", "GET", `${own}a@1/`);
+  await step("read with an escaped path", "GET", `${org}a%401/`);
+  await step("create without a date", "POST", org, { version: "a@2", projects });
+  await step("finalize", "PUT", `${org}a@2/`, { projects, dateReleased });
+  await step("create in the project", "POST", own, { version: "a@3", projects, dateReleased });
+  await step("list of the project", "GET", own);
+  await step("no version", "POST", org, { projects });
+  await step("empty version", "POST", org, { version: "", projects });
+  await step("line break in the version", "POST", org, { version: "b\n1", projects, dateReleased });
+  await step("version of 256 characters", "POST", org, { version: "b".repeat(256), projects });
+  await step("no projects", "POST", org, { version: "c@1", dateReleased });
+  await step("empty projects", "POST", org, { version: "c@2", projects: [], dateReleased });
+  await step("unknown project in the release", "POST", org, { version: "c@3", projects: ["unknown"], dateReleased });
+  await step("wrong date", "POST", org, { version: "c@4", projects, dateReleased: "yesterday" });
+  await step("read an unknown release", "GET", `${org}unknown/`);
+  await step("change an unknown release", "PUT", `${org}unknown/`, { dateReleased });
+  await step("delete an unknown release", "DELETE", `${org}unknown/`);
+  await step("delete", "DELETE", `${org}a@1/`);
+  await step("delete again", "DELETE", `${org}a@1/`);
+  await step("delete in the project", "DELETE", `${own}a@3/`);
+  await step("list after the deletion", "GET", own);
+  return answers;
+}

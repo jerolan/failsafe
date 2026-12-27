@@ -54,9 +54,27 @@ export const serverSdks = Object.keys(commands) as ServerSdk[];
 const bareEnvironment = { PATH: process.env.PATH!, HOME: built, TZ: "UTC", LANG: "C.UTF-8" };
 
 export async function sendWithCli(dsn: string, ...args: string[]) {
-  const cli = join(import.meta.dirname, "node_modules/.bin/sentry-cli");
+  const cli = join(import.meta.dirname, "node_modules", clis["4"]);
   const { stdout } = await exec(process.execPath, [cli, ...args], { env: { ...bareEnvironment, PATH: "/usr/bin:/bin", SENTRY_DSN: dsn } });
   return stdout;
+}
+
+// Version 4 is a new program with other requests. Many builds use 2 and 3.
+const clis = { "2": "sentry-cli-2/bin/sentry-cli", "3": "sentry-cli-3/bin/sentry-cli", "4": "@sentry/cli/dist/bin.cjs" };
+export type CliVersion = keyof typeof clis;
+export const cliVersions = Object.keys(clis) as CliVersion[];
+
+/** Runs sentry-cli as a build does: only the environment has the server and the token. */
+export async function runCli(version: CliVersion, server: { url: string; token: string; org?: string; project?: string }, ...args: string[]) {
+  const env = {
+    ...bareEnvironment, PATH: "/usr/bin:/bin", HOME: await mkdtemp(join(built, "cli-")), SENTRY_URL: server.url, SENTRY_AUTH_TOKEN: server.token,
+    ...(server.org && { SENTRY_ORG: server.org }), ...(server.project && { SENTRY_PROJECT: server.project }),
+  };
+  return new Promise<{ code: number; output: string }>((resolve) => {
+    execFile(process.execPath, [join(import.meta.dirname, "node_modules", clis[version]), ...args], { env, timeout: 60_000 }, (error, stdout, stderr) =>
+      resolve({ code: error ? Number(error.code ?? -1) : 0, output: stdout + stderr }),
+    );
+  });
 }
 
 /** Runs one case until the application ends. A crash gives an exit code. */

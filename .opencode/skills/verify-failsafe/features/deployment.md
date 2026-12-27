@@ -16,7 +16,7 @@ The README explains Docker, Docker Compose, Railway, and the upgrade.
 
 1. `docker run --rm ghcr.io/jerolan/failsafe:main version` prints the commit.
 2. `curl <live address>/healthz` prints the same commit after Railway deploys it.
-3. `cd e2e && node live.ts <file with the live login>`. A real SDK sends two equal errors, and the issue counts them. Compare "stored before" with the end of the previous run: a deployment must not change it. It counts the 100 latest issues.
+3. `cd e2e && node live.ts <file with the live login>`. It also makes one release with each version of `sentry-cli`. A real SDK sends two equal errors, and the issue counts them. Compare "stored before" with the end of the previous run: a deployment must not change it. It counts the 100 latest issues.
 
 Automated proof: the job `publish` in `.github/workflows/ci.yml`. "a newer image migrates once" in `startup.spec.ts` covers the upgrade.
 

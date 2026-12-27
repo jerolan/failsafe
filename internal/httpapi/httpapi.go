@@ -7,6 +7,7 @@ import (
 	"log/slog"
 	"net/http"
 	"strings"
+	"unicode/utf8"
 )
 
 const maxBody = 1 << 20
@@ -70,16 +71,28 @@ func Write(w http.ResponseWriter, status int, value any) error {
 
 // Read decodes a small JSON body.
 func Read(w http.ResponseWriter, r *http.Request, into any) error {
-	decoder := json.NewDecoder(http.MaxBytesReader(w, r.Body, maxBody))
+	return ReadUpTo(maxBody, w, r, into)
+}
+
+// ReadUpTo decodes a JSON body with a size limit.
+func ReadUpTo(limit int64, w http.ResponseWriter, r *http.Request, into any) error {
+	decoder := json.NewDecoder(http.MaxBytesReader(w, r.Body, limit))
 	if err := decoder.Decode(into); err != nil {
 		var tooLarge *http.MaxBytesError
 		if errors.As(err, &tooLarge) {
 			return Fail(http.StatusRequestEntityTooLarge, "The request is too large")
 		}
+		var wrongType *json.UnmarshalTypeError
+		if errors.As(err, &wrongType) && wrongType.Field != "" {
+			return Invalid(wrongType.Field, "The type of "+wrongType.Field+" is not correct")
+		}
 		return Fail(http.StatusBadRequest, "The request is not valid JSON")
 	}
 	return nil
 }
+
+// IsText reports whether PostgreSQL can store the text.
+func IsText(text string) bool { return utf8.ValidString(text) && !strings.Contains(text, "\x00") }
 
 // Slug makes a URL-safe name from text.
 func Slug(text string) string {

@@ -1,0 +1,222 @@
+package identity
+
+import (
+	"context"
+	"crypto/rand"
+	"encoding/hex"
+	"errors"
+	"fmt"
+	"net/http"
+	"slices"
+	"strconv"
+	"strings"
+	"time"
+	"unicode/utf8"
+
+	"github.com/jackc/pgx/v5"
+
+	"github.com/jerolan/failsafe/internal/httpapi"
+)
+
+// Scopes of an API token. The names are the same as in Sentry.
+const (
+	ReadOrganization = "org:read"
+	ReadProjects     = "project:read"
+	ManageReleases   = "project:releases"
+)
+
+var scopes = []string{ReadOrganization, ReadProjects, ManageReleases}
+
+// Token lets a program use the public API for its user.
+type Token struct {
+	ID        int64     `json:"id"`
+	Name      string    `json:"name"`
+	Scopes    []string  `json:"scopes"`
+	CreatedAt time.Time `json:"created_at"`
+}
+
+// RegisterTokens adds the routes that manage the tokens of the member.
+func (s *Service) RegisterTokens(mux *http.ServeMux) {
+	mux.Handle("GET /internal/tokens", httpapi.Handler(s.listTokens))
+	mux.Handle("POST /internal/tokens", httpapi.Handler(s.createToken))
+	mux.Handle("DELETE /internal/tokens/{id}", httpapi.Handler(s.revokeToken))
+}
+
+func (s *Service) listTokens(w http.ResponseWriter, r *http.Request) error {
+	rows, err := s.db.Query(r.Context(), "select id, name, scopes, created_at from api_tokens where user_id = $1 order by id desc", From(r.Context()).UserID)
+	if err != nil {
+		return err
+	}
+	all, err := pgx.CollectRows(rows, pgx.RowToStructByPos[Token])
+	if err != nil {
+		return err
+	}
+	return httpapi.Write(w, http.StatusOK, all)
+}
+
+func (s *Service) createToken(w http.ResponseWriter, r *http.Request) error {
+	var input struct {
+		Name   string
+		Scopes []string
+	}
+	if err := httpapi.Read(w, r, &input); err != nil {
+		return err
+	}
+	name := strings.TrimSpace(input.Name)
+	if name == "" || utf8.RuneCountInString(name) > 100 || !httpapi.IsText(name) {
+		return httpapi.Invalid("name", "Enter a token name of up to 100 characters")
+	}
+	slices.Sort(input.Scopes)
+	token := Token{Name: name, Scopes: slices.Compact(input.Scopes)}
+	if len(token.Scopes) == 0 {
+		return httpapi.Invalid("scopes", "Select one scope or more")
+	}
+	for _, scope := range token.Scopes {
+		if !slices.Contains(scopes, scope) {
+			return httpapi.Invalid("scopes", "The scopes must be from this list: "+strings.Join(scopes, ", "))
+		}
+	}
+	secret := make([]byte, 32)
+	_, _ = rand.Read(secret) // It never returns an error.
+	text := hex.EncodeToString(secret)
+	err := s.db.QueryRow(r.Context(), "insert into api_tokens (user_id, name, token_hash, scopes) values ($1, $2, $3, $4) returning id, created_at",
+		From(r.Context()).UserID, token.Name, hashToken(text), token.Scopes).Scan(&token.ID, &token.CreatedAt)
+	if err != nil {
+		return err
+	}
+	return httpapi.Write(w, http.StatusCreated, struct {
+		Token
+		Secret string `json:"token"`
+	}{token, text})
+}
+
+func (s *Service) revokeToken(w http.ResponseWriter, r *http.Request) error {
+	id, err := strconv.ParseInt(r.PathValue("id"), 10, 64)
+	if err != nil {
+		return httpapi.ErrNotFound
+	}
+	tag, err := s.db.Exec(r.Context(), "delete from api_tokens where id = $1 and user_id = $2", id, From(r.Context()).UserID)
+	if err != nil {
+		return err
+	}
+	if tag.RowsAffected() == 0 {
+		return httpapi.ErrNotFound
+	}
+	w.WriteHeader(http.StatusNoContent)
+	return nil
+}
+
+type tokenKey struct{}
+
+// Public adds a route of the public API, which needs a token with the scope. An
+// empty scope accepts all tokens. If the path has an {org}, which is a slug or
+// an ID, the member is in that organization.
+func (s *Service) Public(mux *http.ServeMux, route, scope string, next httpapi.Handler) {
+	handler := httpapi.Handler(func(w http.ResponseWriter, r *http.Request) error {
+		// The database reads each token again, so a revoked token stops on all
+		// replicas.
+		kind, secret, _ := strings.Cut(r.Header.Get("Authorization"), " ")
+		var granted []string
+		var m Member
+		var id *int64
+		var name, slug, role *string
+		org := r.PathValue("org")
+		if !httpapi.IsText(org) {
+			return httpapi.ErrNotFound
+		}
+		err := pgx.ErrNoRows
+		if strings.EqualFold(kind, "Bearer") {
+			err = s.db.QueryRow(r.Context(), `
+				select t.scopes, u.id, u.email, u.name, o.role, o.id, o.name, o.slug
+				from api_tokens t join users u on u.id = t.user_id
+				left join lateral (
+					select o.id, o.name, o.slug, m.role from members m join organizations o on o.id = m.organization_id
+					where m.user_id = u.id and ($2 = '' or o.slug = $2 or o.id::text = $2)
+					order by o.slug = $2 desc, m.created_at limit 1
+				) o on true
+				where t.token_hash = $1`, hashToken(strings.TrimSpace(secret)), org).
+				Scan(&granted, &m.UserID, &m.Email, &m.Name, &role, &id, &name, &slug)
+		}
+		if errors.Is(err, pgx.ErrNoRows) {
+			return httpapi.Fail(http.StatusUnauthorized, "The API token is not valid. Create a token in Failsafe and set SENTRY_AUTH_TOKEN")
+		}
+		if err != nil {
+			return err
+		}
+		if scope != "" && !slices.Contains(granted, scope) {
+			return httpapi.Fail(http.StatusForbidden, fmt.Sprintf("The API token does not have the scope %s", scope))
+		}
+		if id == nil {
+			return httpapi.ErrNotFound
+		}
+		m.Role, m.Organization = *role, Organization{ID: *id, Name: *name, Slug: *slug}
+		ctx := context.WithValue(r.Context(), contextKey{}, &m)
+		return next(w, r.WithContext(context.WithValue(ctx, tokenKey{}, granted)))
+	})
+	// Clients write the path with and without the last slash.
+	mux.Handle(route+"{$}", handler)
+	mux.Handle(strings.TrimSuffix(route, "/"), handler)
+}
+
+// RegisterPublic adds the routes of the Sentry API for users and organizations.
+func (s *Service) RegisterPublic(mux *http.ServeMux) {
+	s.Public(mux, "GET /api/0/", "", func(w http.ResponseWriter, r *http.Request) error {
+		return httpapi.Write(w, http.StatusOK, map[string]any{
+			"version": "0", "user": publicUser(r), "auth": map[string]any{"scopes": r.Context().Value(tokenKey{})},
+		})
+	})
+	s.Public(mux, "GET /api/0/users/me/", "", func(w http.ResponseWriter, r *http.Request) error {
+		return httpapi.Write(w, http.StatusOK, publicUser(r))
+	})
+	s.Public(mux, "GET /api/0/organizations/", ReadOrganization, s.listOrganizations)
+	s.Public(mux, "GET /api/0/organizations/{org}/", ReadOrganization, s.getOrganization)
+}
+
+func publicUser(r *http.Request) any {
+	m := From(r.Context())
+	name := m.Name
+	if name == "" {
+		name = m.Email
+	}
+	return map[string]any{"id": strconv.FormatInt(m.UserID, 10), "email": m.Email, "username": m.Email, "name": name, "isActive": true}
+}
+
+const selectOrganization = `
+	select o.id, o.name, o.slug, o.created_at from organizations o join members m on m.organization_id = o.id
+	where m.user_id = $1 `
+
+func scanPublicOrganization(row pgx.CollectableRow) (map[string]any, error) {
+	var id int64
+	var name, slug string
+	var created time.Time
+	err := row.Scan(&id, &name, &slug, &created)
+	return map[string]any{
+		"id": strconv.FormatInt(id, 10), "name": name, "slug": slug, "dateCreated": created, "isEarlyAdopter": false,
+		"require2FA": false, "requireEmailVerification": false, "status": map[string]string{"id": "active", "name": "active"}, "features": []string{},
+	}, err
+}
+
+func (s *Service) listOrganizations(w http.ResponseWriter, r *http.Request) error {
+	rows, err := s.db.Query(r.Context(), selectOrganization+"order by o.id", From(r.Context()).UserID)
+	if err != nil {
+		return err
+	}
+	all, err := pgx.CollectRows(rows, scanPublicOrganization)
+	if err != nil {
+		return err
+	}
+	return httpapi.Write(w, http.StatusOK, all)
+}
+
+func (s *Service) getOrganization(w http.ResponseWriter, r *http.Request) error {
+	m := From(r.Context())
+	rows, err := s.db.Query(r.Context(), selectOrganization+"and o.id = $2", m.UserID, m.Organization.ID)
+	if err != nil {
+		return err
+	}
+	organization, err := pgx.CollectExactlyOneRow(rows, scanPublicOrganization)
+	if err != nil {
+		return err
+	}
+	return httpapi.Write(w, http.StatusOK, organization)
+}

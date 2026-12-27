@@ -10,7 +10,9 @@ import { NewProject } from "./pages/NewProject";
 import { NotFound } from "./pages/NotFound";
 import { ProjectPage } from "./pages/ProjectPage";
 import { Projects } from "./pages/Projects";
+import { Releases } from "./pages/Releases";
 import { Setup } from "./pages/Setup";
+import { Tokens } from "./pages/Tokens";
 
 export function App() {
   const session = useQuery({ queryKey: ["session"], queryFn: ({ signal }) => api<Session>("/session", { signal }), staleTime: 60_000 });
@@ -53,6 +55,8 @@ export function App() {
         <Route path="/projects" element={<Projects />} />
         <Route path="/projects/new" element={<NewProject />} />
         <Route path="/projects/:slug" element={<ProjectPage />} />
+        <Route path="/releases" element={<Releases />} />
+        <Route path="/tokens" element={<Tokens />} />
         <Route path="*" element={<NotFound />} />
       </Route>
     </Routes>

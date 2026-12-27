@@ -172,6 +172,17 @@ export async function createProject(server: Server, session: { cookie: string },
   return response.json();
 }
 
+/** Creates an API token, for example for sentry-cli. */
+export async function createToken(server: Server, session: { cookie: string }, scopes: string[]): Promise<string> {
+  const response = await fetch(`${server.url}/internal/tokens`, {
+    method: "POST",
+    headers: { cookie: session.cookie },
+    body: JSON.stringify({ name: scopes.join(" "), scopes }),
+  });
+  if (response.status !== 201) throw new Error(`Cannot create a token: ${response.status} ${await response.text()}`);
+  return ((await response.json()) as { token: string }).token;
+}
+
 export interface Issue {
   status: string;
   regressed_at: string | null;

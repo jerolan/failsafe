@@ -14,6 +14,7 @@ import (
 	"github.com/jerolan/failsafe/internal/ingest"
 	"github.com/jerolan/failsafe/internal/issues"
 	"github.com/jerolan/failsafe/internal/projects"
+	"github.com/jerolan/failsafe/internal/releases"
 	"github.com/jerolan/failsafe/web"
 )
 
@@ -25,6 +26,7 @@ type Options struct {
 	Projects *projects.Service
 	Ingest   *ingest.Service
 	Issues   *issues.Service
+	Releases *releases.Service
 }
 
 // New returns the handler for all requests.
@@ -46,8 +48,10 @@ func New(o Options) http.Handler {
 
 	private := http.NewServeMux()
 	private.Handle("/internal/", notFound)
+	o.Identity.RegisterTokens(private)
 	o.Projects.Register(private)
 	o.Issues.Register(private)
+	o.Releases.Register(private)
 
 	internal := http.NewServeMux()
 	o.Identity.Register(internal)
@@ -57,6 +61,9 @@ func New(o Options) http.Handler {
 
 	mux.Handle("/api/", notFound)
 	o.Ingest.Register(mux)
+	o.Identity.RegisterPublic(mux)
+	o.Projects.RegisterPublic(mux, o.Identity)
+	o.Releases.RegisterPublic(mux, o.Identity)
 	mux.Handle("/", web.Handler())
 	return mux
 }

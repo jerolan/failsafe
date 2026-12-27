@@ -1,5 +1,6 @@
 // Smoke test of a server that is in use: real SDKs send two equal errors, and
-// the issue list must count them. It changes only the project "smoke-test".
+// the issue list must count them. Then sentry-cli makes releases. It changes only
+// the project "smoke-test".
 //
 //   node live.ts <file>
 //
@@ -8,8 +9,8 @@
 import { readFile } from "node:fs/promises";
 import { parseEnv } from "node:util";
 import { chromium } from "@playwright/test";
-import { createProject, dsnFor, listIssues, type Project, type Server, until } from "./harness.ts";
-import { prepareSdks, runSdk } from "./sdks.ts";
+import { createProject, createToken, dsnFor, listIssues, type Project, type Server, until } from "./harness.ts";
+import { type CliVersion, cliVersions, prepareSdks, runCli, runSdk } from "./sdks.ts";
 
 await prepareSdks();
 const settings = parseEnv(await readFile(process.argv[2]!, "utf8"));
@@ -44,7 +45,7 @@ for (const count of [1, 2]) {
   console.log(`"${text}": ${count}`);
 }
 // Spans, sessions, logs, and attachments must not add anything else.
-const events = async () => (await listIssues(server, session)).reduce((sum, issue) => sum + issue.event_count, 0);
+const events = async () => (await listIssues(server, session, "status=all")).reduce((sum, issue) => sum + issue.event_count, 0);
 const total = await events();
 const { code, output } = await runSdk("node", "telemetry", dsnFor(project, server));
 if (code !== 0) throw new Error(output);
@@ -65,11 +66,37 @@ try {
   await page.getByRole("link", { name: "Last" }).click();
   await page.getByRole("region", { name: "Tags" }).getByRole("row", { name: "release billing@2.0.1" }).waitFor();
   console.log(`detail in the browser: ${new URL(page.url()).pathname}`);
+  // The problem returns after the developer resolved it.
+  await page.getByRole("button", { name: "Resolve" }).click();
+  await page.getByText("Resolved", { exact: true }).waitFor();
+  await runSdk("python", "message", dsnFor(project, server), { TEXT: text });
+  await until("the issue is a regression", async () => !!(await listIssues(server, session)).find((issue) => issue.title === text)?.regressed_at);
+  await page.reload();
+  await page.getByText(/^Regression/).waitFor();
+  await page.getByRole("button", { name: "Resolve" }).click();
+  await page.getByText("Resolved", { exact: true }).waitFor();
+  console.log("resolved, regression after a new event, and resolved again");
   await page.getByRole("button", { name: "Log out" }).click();
   await page.getByRole("button", { name: "Log in" }).waitFor();
 } finally {
   await browser.close();
 }
+
+// A build reports its version. The release is always the same one.
+const token = await createToken(server, session, ["org:read", "project:read", "project:releases"]);
+const { slug: org } = ((await (await fetch(`${url}/api/0/organizations/`, { headers: { Authorization: `Bearer ${token}` } })).json()) as { slug: string }[])[0]!;
+const cli = (version: CliVersion, ...args: string[]) => runCli(version, { url, token, org, project: slug }, ...args);
+for (const version of cliVersions) {
+  const release = `smoke-test@${version}`;
+  const made = await cli(version, "releases", "new", "--finalize", release);
+  const list = await cli(version, "releases", "list");
+  if (made.code !== 0 || !list.output.includes(release)) throw new Error(`${made.output}\n${list.output}`.replaceAll(token, "<token>"));
+  console.log(`sentry-cli ${version}: ${release} is in the list`);
+}
+const created = (await get<{ id: number; name: string }[]>("/tokens"))[0]!;
+await fetch(`${url}/internal/tokens/${created.id}`, { method: "DELETE", headers: session });
+if ((await cli("3", "releases", "list")).code === 0) throw new Error("The revoked token still works");
+console.log("the revoked token does not work");
 
 await fetch(`${url}/internal/logout`, { method: "POST", headers: session });
 console.log("ok");

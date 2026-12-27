@@ -1,7 +1,7 @@
 import { readFile } from "node:fs/promises";
 import { corpus, replay } from "../corpus.ts";
-import { createProject, dsnFor, expect, listIssues, setUp, test } from "../harness.ts";
-import { cases, type Observation, observe, searches } from "../reference/cases.ts";
+import { createProject, createToken, dsnFor, expect, listIssues, setUp, test } from "../harness.ts";
+import { cases, type Observation, observe, releases, searches } from "../reference/cases.ts";
 
 /** Failsafe differs from GlitchTip here on purpose. */
 const decisions: Record<string, Partial<Observation> & { why: string }> = {
@@ -119,4 +119,32 @@ test("a developer reads and finds the same data of real SDK events as in GlitchT
     expectedSearches[search] = all.map((text) => text.replace("Object.message", "Stock is low")).sort();
   }
   expect(found).toEqual(expectedSearches);
+});
+
+test("a build uses the release API as in GlitchTip", async ({ server }) => {
+  const session = await setUp(server);
+  const { slug } = await createProject(server, session);
+  const token = await createToken(server, session, ["org:read", "project:read", "project:releases"]);
+  const observed = await releases(server.url, token, "acme", slug);
+  const expected = JSON.parse(await readFile(new URL("../reference/releases.json", import.meta.url), "utf8")) as typeof observed;
+  // Failsafe differs from GlitchTip here on purpose.
+  Object.assign(expected, {
+    // An empty list hides an error in the settings of the build.
+    "unknown organization": "404",
+    "unknown project": "404",
+    // GlitchTip finalizes each release when it starts. Then "finalize" has no meaning.
+    "create without a date": '201 {"version":"a@2","ref":null,"released":null,"projects":["shop"]}',
+    // Sentry uses 400 for a request that is not correct, not 422.
+    "no version": "400",
+    "no projects": "400",
+    "empty projects": "400",
+    "unknown project in the release": "400",
+    "wrong date": "400",
+    // No client can use these versions in a path or in a list. GlitchTip fails for the long one.
+    "empty version": "400",
+    "line break in the version": "400",
+    "version of 256 characters": "400",
+    "list after the deletion": '200 ["a@2"]',
+  });
+  expect(observed).toEqual(expected);
 });

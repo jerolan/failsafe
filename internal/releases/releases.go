@@ -1,0 +1,387 @@
+// Package releases owns the versions of applications that builds report.
+package releases
+
+import (
+	"errors"
+	"fmt"
+	"net/http"
+	"net/url"
+	"slices"
+	"strconv"
+	"strings"
+	"time"
+	"unicode"
+	"unicode/utf8"
+
+	"github.com/jackc/pgx/v5"
+	"github.com/jackc/pgx/v5/pgxpool"
+
+	"github.com/jerolan/failsafe/internal/httpapi"
+	"github.com/jerolan/failsafe/internal/identity"
+	"github.com/jerolan/failsafe/internal/projects"
+)
+
+const (
+	pageSize    = 50
+	maxPageSize = 100
+	// maxBody leaves space for the commits that sentry-cli can send.
+	maxBody = 10 << 20
+)
+
+// Service manages releases.
+type Service struct {
+	db        *pgxpool.Pool
+	publicURL string
+}
+
+// New returns the release service. Links to other pages contain the public URL.
+func New(db *pgxpool.Pool, publicURL string) *Service {
+	return &Service{db: db, publicURL: publicURL}
+}
+
+// Release is one version of the projects that it contains.
+type Release struct {
+	ID         int64      `json:"id"`
+	Version    string     `json:"version"`
+	Ref        *string    `json:"ref"`
+	CreatedAt  time.Time  `json:"created_at"`
+	ReleasedAt *time.Time `json:"released_at"`
+	Projects   []Project  `json:"projects"`
+}
+
+// Project is a project of a release.
+type Project struct {
+	Name string `json:"name"`
+	Slug string `json:"slug"`
+}
+
+// Register adds the routes of the private API.
+func (s *Service) Register(mux *http.ServeMux) {
+	mux.Handle("GET /internal/releases", httpapi.Handler(s.list))
+}
+
+// RegisterPublic adds the routes of the Sentry API. sentry-cli 2 uses the paths
+// of a project, and later versions use the paths of the organization.
+func (s *Service) RegisterPublic(mux *http.ServeMux, identities *identity.Service) {
+	for _, path := range []string{"/api/0/organizations/{org}/releases/", "/api/0/projects/{org}/{project}/releases/"} {
+		identities.Public(mux, "GET "+path, identity.ManageReleases, s.listPublic)
+		identities.Public(mux, "POST "+path, identity.ManageReleases, s.create)
+		identities.Public(mux, "GET "+path+"{version}/", identity.ManageReleases, s.get)
+		identities.Public(mux, "PUT "+path+"{version}/", identity.ManageReleases, s.update)
+		identities.Public(mux, "DELETE "+path+"{version}/", identity.ManageReleases, s.delete)
+	}
+	// sentry-cli looks for repositories before it sends commits.
+	identities.Public(mux, "GET /api/0/organizations/{org}/repos/", identity.ReadOrganization, func(w http.ResponseWriter, _ *http.Request) error {
+		return httpapi.Write(w, http.StatusOK, []string{})
+	})
+}
+
+// public is a release in the Sentry API.
+func public(release Release) any {
+	return map[string]any{
+		"id": release.ID, "version": release.Version, "shortVersion": release.Version, "ref": release.Ref, "url": nil,
+		"status": "open", "dateCreated": release.CreatedAt, "dateReleased": release.ReleasedAt, "projects": release.Projects,
+		"repository": nil, "data": map[string]any{}, "commitCount": 0, "deployCount": 0,
+	}
+}
+
+const selectReleases = `
+	select r.id, r.version, r.ref, r.created_at, r.released_at, (
+		select coalesce(json_agg(json_build_object('name', p.name, 'slug', p.slug) order by lower(p.name), p.id), '[]')
+		from release_projects rp join projects p on p.id = rp.project_id where rp.release_id = r.id
+	)
+	from releases r where r.organization_id = $1 `
+
+const inProjects = "exists (select from release_projects rp where rp.release_id = r.id and rp.project_id = any($2)) "
+
+// find returns the release in the path.
+func (s *Service) find(r *http.Request) (Release, error) {
+	version := r.PathValue("version")
+	if !validVersion(version) {
+		return Release{}, httpapi.ErrNotFound
+	}
+	query, args := selectReleases+"and r.version = $2", []any{identity.From(r.Context()).Organization.ID, version}
+	if r.PathValue("project") != "" {
+		project, err := projects.InPath(r, s.db)
+		if err != nil {
+			return Release{}, err
+		}
+		query, args = selectReleases+"and "+inProjects+"and r.version = $3", []any{args[0], []int64{project}, version}
+	}
+	rows, err := s.db.Query(r.Context(), query, args...)
+	if err != nil {
+		return Release{}, err
+	}
+	release, err := pgx.CollectExactlyOneRow(rows, pgx.RowToStructByPos[Release])
+	if errors.Is(err, pgx.ErrNoRows) {
+		err = httpapi.Fail(http.StatusNotFound, "This release does not exist")
+	}
+	return release, err
+}
+
+func (s *Service) get(w http.ResponseWriter, r *http.Request) error {
+	release, err := s.find(r)
+	if err != nil {
+		return err
+	}
+	return httpapi.Write(w, http.StatusOK, public(release))
+}
+
+// input is what a build can say about a release. Commits are not stored.
+type input struct {
+	Version  string
+	Projects []string
+	Ref      *string
+	Released *time.Time `json:"dateReleased"`
+	Status   string
+}
+
+func read(w http.ResponseWriter, r *http.Request) (input, error) {
+	var in input
+	if err := httpapi.ReadUpTo(maxBody, w, r, &in); err != nil {
+		return in, err
+	}
+	switch {
+	case in.Ref != nil && (utf8.RuneCountInString(*in.Ref) > 255 || !httpapi.IsText(*in.Ref)):
+		return in, httpapi.Invalid("ref", "The ref must have up to 255 characters")
+	case in.Released != nil && (in.Released.UTC().Year() < 1970 || in.Released.UTC().Year() > 9999):
+		return in, httpapi.Invalid("dateReleased", "The release date is not possible")
+	case in.Status != "" && in.Status != "open":
+		return in, httpapi.Invalid("status", "Failsafe cannot archive releases. Delete the release instead")
+	}
+	return in, nil
+}
+
+func validVersion(version string) bool {
+	return version != "" && version != "." && version != ".." && version == strings.TrimSpace(version) &&
+		utf8.RuneCountInString(version) <= 255 && httpapi.IsText(version) && !strings.ContainsFunc(version, unicode.IsControl)
+}
+
+// create makes the release, or adds projects to an equal version. A build can
+// run again, and several projects can build one version at the same time.
+func (s *Service) create(w http.ResponseWriter, r *http.Request) error {
+	in, err := read(w, r)
+	if err != nil {
+		return err
+	}
+	if !validVersion(in.Version) {
+		return httpapi.Invalid("version", "The version must have from 1 to 255 characters, without line breaks or spaces at its ends")
+	}
+	organizationID := identity.From(r.Context()).Organization.ID
+	var ids []int64
+	if r.PathValue("project") != "" {
+		id, err := projects.InPath(r, s.db)
+		if err != nil {
+			return err
+		}
+		ids = append(ids, id)
+	} else if len(in.Projects) == 0 {
+		return httpapi.Invalid("projects", "A release needs one project or more")
+	}
+	more, err := s.resolve(r, in.Projects)
+	if err != nil {
+		return err
+	}
+	err = pgx.BeginFunc(r.Context(), s.db, func(tx pgx.Tx) error {
+		var id int64
+		err := tx.QueryRow(r.Context(), `
+			insert into releases as r (organization_id, version, ref, released_at) values ($1, $2, $3, $4)
+			on conflict (organization_id, version) do update set
+				ref = coalesce(r.ref, excluded.ref), released_at = coalesce(r.released_at, excluded.released_at)
+			returning id`, organizationID, in.Version, in.Ref, in.Released).Scan(&id)
+		if err != nil {
+			return err
+		}
+		return addProjects(r, tx, id, append(ids, more...))
+	})
+	if err != nil {
+		return err
+	}
+	return s.answer(w, r, http.StatusCreated, in.Version)
+}
+
+// update changes only what the request contains.
+func (s *Service) update(w http.ResponseWriter, r *http.Request) error {
+	release, err := s.find(r)
+	if err != nil {
+		return err
+	}
+	in, err := read(w, r)
+	if err != nil {
+		return err
+	}
+	ids, err := s.resolve(r, in.Projects)
+	if err != nil {
+		return err
+	}
+	err = pgx.BeginFunc(r.Context(), s.db, func(tx pgx.Tx) error {
+		tag, err := tx.Exec(r.Context(), "update releases set ref = coalesce($2, ref), released_at = coalesce($3, released_at) where id = $1", release.ID, in.Ref, in.Released)
+		if err != nil {
+			return err
+		}
+		if tag.RowsAffected() == 0 { // Another request deleted it.
+			return httpapi.ErrNotFound
+		}
+		return addProjects(r, tx, release.ID, ids)
+	})
+	if err != nil {
+		return err
+	}
+	return s.answer(w, r, http.StatusOK, release.Version)
+}
+
+// resolve returns the IDs of all projects, or an error that has the unknown ones.
+func (s *Service) resolve(r *http.Request, names []string) ([]int64, error) {
+	organizationID := identity.From(r.Context()).Organization.ID
+	ids, err := projects.Resolve(r.Context(), s.db, organizationID, names...)
+	if err == nil && len(ids) != len(names) {
+		err = httpapi.Invalid("projects", fmt.Sprintf("One of these projects does not exist: %s", strings.Join(names, ", ")))
+	}
+	return ids, err
+}
+
+func addProjects(r *http.Request, tx pgx.Tx, releaseID int64, ids []int64) error {
+	_, err := tx.Exec(r.Context(), "insert into release_projects (release_id, project_id) select $1, unnest($2::bigint[]) on conflict do nothing", releaseID, ids)
+	return err
+}
+
+func (s *Service) answer(w http.ResponseWriter, r *http.Request, status int, version string) error {
+	rows, err := s.db.Query(r.Context(), selectReleases+"and r.version = $2", identity.From(r.Context()).Organization.ID, version)
+	if err != nil {
+		return err
+	}
+	release, err := pgx.CollectExactlyOneRow(rows, pgx.RowToStructByPos[Release])
+	if errors.Is(err, pgx.ErrNoRows) {
+		err = httpapi.ErrNotFound
+	}
+	if err != nil {
+		return err
+	}
+	return httpapi.Write(w, status, public(release))
+}
+
+func (s *Service) delete(w http.ResponseWriter, r *http.Request) error {
+	release, err := s.find(r)
+	if err != nil {
+		return err
+	}
+	if _, err := s.db.Exec(r.Context(), "delete from releases where id = $1", release.ID); err != nil {
+		return err
+	}
+	w.WriteHeader(http.StatusNoContent)
+	return nil
+}
+
+// page is one part of the list, with the newest release first. The cursors are
+// release IDs. They are empty at the ends of the list.
+type page struct {
+	Releases []Release `json:"releases"`
+	Previous string    `json:"previous"`
+	Next     string    `json:"next"`
+}
+
+// page reads the list. If the filter is nil, it contains all projects.
+func (s *Service) page(r *http.Request, filter []int64, after, before string, size int) (page, error) {
+	query, args := selectReleases, []any{identity.From(r.Context()).Organization.ID}
+	if filter != nil {
+		query, args = query+"and "+inProjects, append(args, filter)
+	}
+	order := "desc"
+	if cursor := after + before; cursor != "" {
+		id, err := strconv.ParseInt(cursor, 10, 64)
+		if err != nil {
+			return page{}, httpapi.Invalid("cursor", "The address of this page is not correct")
+		}
+		args = append(args, id)
+		if before != "" {
+			order = "asc"
+			query += fmt.Sprintf("and r.id > $%d ", len(args))
+		} else {
+			query += fmt.Sprintf("and r.id < $%d ", len(args))
+		}
+	}
+	rows, err := s.db.Query(r.Context(), fmt.Sprintf("%s order by r.id %s limit %d", query, order, size+1), args...)
+	if err != nil {
+		return page{}, err
+	}
+	all, err := pgx.CollectRows(rows, pgx.RowToStructByPos[Release])
+	if err != nil || len(all) == 0 {
+		return page{Releases: []Release{}}, err
+	}
+	more := len(all) > size
+	all = all[:min(len(all), size)]
+	if before != "" {
+		slices.Reverse(all)
+	}
+	p := page{Releases: all}
+	if after != "" || before != "" && more {
+		p.Previous = strconv.FormatInt(all[0].ID, 10)
+	}
+	if before != "" || more {
+		p.Next = strconv.FormatInt(all[len(all)-1].ID, 10)
+	}
+	return p, nil
+}
+
+func (s *Service) list(w http.ResponseWriter, r *http.Request) error {
+	q := r.URL.Query()
+	after, before := q.Get("after"), q.Get("before")
+	if before != "" {
+		after = ""
+	}
+	p, err := s.page(r, nil, after, before, pageSize)
+	// A build can delete releases. Nothing is left here, or the start is near.
+	if err == nil && (after != "" && len(p.Releases) == 0 || before != "" && p.Previous == "") {
+		p, err = s.page(r, nil, "", "", pageSize)
+	}
+	if err != nil {
+		return err
+	}
+	return httpapi.Write(w, http.StatusOK, p)
+}
+
+func (s *Service) listPublic(w http.ResponseWriter, r *http.Request) error {
+	q := r.URL.Query()
+	size := maxPageSize
+	if text := q.Get("per_page"); text != "" {
+		var err error
+		if size, err = strconv.Atoi(text); err != nil || size < 1 || size > maxPageSize {
+			return httpapi.Invalid("per_page", "The page size must be from 1 to 100")
+		}
+	}
+	var filter []int64
+	if r.PathValue("project") != "" {
+		id, err := projects.InPath(r, s.db)
+		if err != nil {
+			return err
+		}
+		filter = []int64{id}
+	} else if wanted := q["project"]; len(wanted) > 0 && !slices.Contains(wanted, "-1") { // -1 is all projects.
+		ids, err := projects.Resolve(r.Context(), s.db, identity.From(r.Context()).Organization.ID, wanted...)
+		if err != nil {
+			return err
+		}
+		filter = append([]int64{}, ids...)
+	}
+	p, err := s.page(r, filter, q.Get("cursor"), "", size)
+	if err != nil {
+		return err
+	}
+	w.Header().Set("Link", s.link(r.URL, p.Next))
+	all := make([]any, len(p.Releases))
+	for i, release := range p.Releases {
+		all[i] = public(release)
+	}
+	return httpapi.Write(w, http.StatusOK, all)
+}
+
+// link tells the client where the next page is, in the format of Sentry. A
+// client reads both relations, but it only goes forward.
+func (s *Service) link(address *url.URL, next string) string {
+	relation := func(name, cursor string, results bool) string {
+		q := address.Query()
+		q.Set("cursor", cursor)
+		return fmt.Sprintf(`<%s%s?%s>; rel="%s"; results="%t"; cursor="%s"`, s.publicURL, address.EscapedPath(), q.Encode(), name, results, cursor)
+	}
+	return relation("previous", "", false) + ", " + relation("next", next, next != "")
+}

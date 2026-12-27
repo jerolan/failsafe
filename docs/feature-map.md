@@ -28,9 +28,9 @@ This file is the only record of progress. The reference is GlitchTip 7.0.0 ([bac
 | Group events into issues | published | [rules](../internal/events/payload_test.go), [issues](../e2e/tests/issues.spec.ts), [reference](../e2e/tests/reference.spec.ts) |
 | Find issues by status, project, environment, time, and text | published | [search](../e2e/tests/search.spec.ts), [reference](../e2e/tests/reference.spec.ts) |
 | Read an issue: stack trace, breadcrumbs, tags, context, and request | published | [event](../e2e/tests/event.spec.ts), [reference](../e2e/tests/reference.spec.ts) |
-| Resolve, ignore, and reopen issues, and detect regressions | verified | [status](../e2e/tests/status.spec.ts) |
-| API tokens for `sentry-cli` | pending | |
-| Create releases with `sentry-cli` | pending | |
+| Resolve, ignore, and reopen issues, and detect regressions | published | [status](../e2e/tests/status.spec.ts) |
+| API tokens for `sentry-cli` | verified | [releases](../e2e/tests/releases.spec.ts) |
+| Create releases with `sentry-cli` | verified | [releases](../e2e/tests/releases.spec.ts), [reference](../e2e/tests/reference.spec.ts) |
 | Upload source maps and show original source | pending | |
 | Alert rules by email and webhook | pending | |
 | Delete expired data automatically | pending | |

@@ -3,6 +3,7 @@ import { type FormEvent, useEffect, useState } from "react";
 import { Link, useSearchParams } from "react-router";
 import { api, type IssuePage, projectsQuery, type Status } from "../api";
 import { Empty, ErrorMessage, Loading } from "../components/feedback";
+import { Pager } from "../components/Pager";
 import { StatusButtons } from "../components/StatusButtons";
 import { Time } from "../components/Time";
 import { useTitle } from "../title";
@@ -188,7 +189,7 @@ function Table({ page, params, onChanged }: { page: IssuePage; params: URLSearch
         />
         {selected.length > 0 && <span>{selected.length} selected</span>}
       </div>
-      <table className="issues">
+      <table className="list issues">
         <thead>
           <tr>
             <th scope="col">Issue</th>
@@ -242,21 +243,7 @@ function Table({ page, params, onChanged }: { page: IssuePage; params: URLSearch
           ))}
         </tbody>
       </table>
-      {(page.previous || page.next) && (
-        <nav className="pager list-pager" aria-label="Pages">
-          {([["Previous", "before", page.previous], ["Next", "after", page.next]] as const).map(([text, name, cursor]) =>
-            cursor ? (
-              <Link key={text} className="button" to={move(name, cursor)}>
-                {text}
-              </Link>
-            ) : (
-              <span key={text} className="button" aria-disabled="true">
-                {text}
-              </span>
-            ),
-          )}
-        </nav>
-      )}
+      <Pager page={page} link={move} />
     </>
   );
 }
