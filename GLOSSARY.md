@@ -37,11 +37,11 @@ One occurrence that an SDK reports.
 _Avoid_: Error, exception, log
 
 **Issue**:
-A set of events in one project that share a fingerprint. A GitHub issue is always called a "GitHub issue".
+A set of events in one project linked by one or more fingerprints. A GitHub issue is always called a "GitHub issue".
 _Avoid_: Error, bug, ticket
 
 **Fingerprint**:
-The value that decides which issue an event belongs to.
+A value that links an event to an issue. Either the application stack or the full stack can match. An SDK can replace or extend the default fingerprints.
 _Avoid_: Hash, group key
 
 **Regression**:
