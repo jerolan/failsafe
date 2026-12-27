@@ -56,6 +56,7 @@ export const projectsQuery = queryOptions({ queryKey: ["projects"], queryFn: ({ 
 export type Status = "unresolved" | "resolved" | "ignored";
 
 export interface Issue {
+  moving?: boolean;
   id: number;
   title: string;
   culprit: string;

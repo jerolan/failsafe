@@ -9,6 +9,9 @@ import { useTitle } from "../title";
 
 const scopes = {
   "org:read": "Read the organization",
+  "event:read": "Read issue fingerprints",
+  "event:write": "Change and merge issues",
+  "event:admin": "Change and delete issues",
   "project:read": "Read projects",
   "project:releases": "Read, create, and delete releases",
 };
@@ -19,7 +22,7 @@ export function Tokens() {
   const tokens = useQuery({ queryKey: ["tokens"], queryFn: ({ signal }) => api<Token[]>("/tokens", { signal }) });
   // Only this state has the complete token, so it is gone when the page closes.
   const [created, setCreated] = useState<NewToken>();
-  const [selected, setSelected] = useState(Object.keys(scopes));
+  const [selected, setSelected] = useState(Object.keys(scopes).filter((scope) => !scope.startsWith("event:")));
   const form = useForm(async ({ name }) => {
     setCreated(await api<NewToken>("/tokens", { method: "POST", body: { name, scopes: selected } }));
     await client.invalidateQueries({ queryKey: ["tokens"] });

@@ -42,7 +42,7 @@ test("merge, split by fingerprint, and delete from the issue list", async ({ ser
   expect(original.map(i => i.id)).not.toContain(fresh[0]!.id);
 });
 
-test("two replicas keep accepting events across routing changes and a worker crash", async ({ server, database }) => {
+test("two replicas keep accepting events across routing changes and a worker crash", { tag: "@alone" }, async ({ server, database }) => {
   test.setTimeout(150_000);
   const session = await setUp(server);
   const project = await createProject(server, session);
@@ -51,7 +51,7 @@ test("two replicas keep accepting events across routing changes and a worker cra
   const [child, parent] = await listIssues(server, session);
   await database.sql(`insert into events (day,project_id,event_id,issue_id,received_at,data,grouping_hash)
     select day,project_id,gen_random_uuid(),issue_id,received_at,data,grouping_hash from events cross join generate_series(1,100000) where issue_id=${child!.id};
-    update issues set event_count=100001 where id=${child!.id}`);
+    update issues set event_count=100001 where id=${child!.id}; analyze events`);
   const token = await createToken(server, session, ["event:write"]);
   const path = `/api/0/organizations/acme/issues/?id=${parent!.id}&id=${child!.id}`;
   const headers = { authorization: `Bearer ${token}`, "content-type": "application/json" };
@@ -62,7 +62,7 @@ test("two replicas keep accepting events across routing changes and a worker cra
     async function traffic() {
       for (let round = 0; round < 16; round++) {
         const start = Date.now();
-        const results = await Promise.all(Array.from({ length: 64 }, (_, i) => post(i % 2 ? dsn : dsnFor(project, second), sample(i % 4 < 2 ? "Tea" : "Coffee"))));
+        const results = await Promise.all(Array.from({ length: 64 }, (_, i) => post(dsnFor(project, i % 2 ? server : second), sample(i % 4 < 2 ? "Tea" : "Coffee"))));
         worst = Math.max(worst, Date.now() - start);
         expect(new Set(results.map(r => r.status))).toEqual(new Set([200]));
       }
@@ -81,7 +81,8 @@ test("two replicas keep accepting events across routing changes and a worker cra
     await idle();
     expect(await database.sql("select count(*),count(distinct issue_id) from events")).toBe("101026|1");
     const hashes = `${server.url}/internal/issues/${parent!.id}/hashes`;
-    const [hash] = await (await fetch(hashes, { headers: session })).json();
+    const fingerprints: { id: string; count: number }[] = await (await fetch(hashes, { headers: session })).json();
+    const hash = fingerprints.find(h => h.count === 513)!;
     const [split] = await Promise.all([fetch(`${hashes}?id=${hash.id}`, { method: "PUT", headers: session }), traffic()]);
     expect(split.status).toBe(202);
     await idle();
@@ -89,14 +90,79 @@ test("two replicas keep accepting events across routing changes and a worker cra
     const counts = () => database.sql("select count(*) from issues i where event_count <> (select count(*) from events e where e.issue_id=i.id)");
     expect(await counts()).toBe("0");
     const admin = await createToken(server, session, ["event:admin"]);
-    const deleted = await fetch(`${server.url}/api/0/organizations/acme/issues/?id=${parent!.id}`, { method: "DELETE", headers: { authorization: `Bearer ${admin}` } });
+    // Coffee stays live in the same project across the deletion boundary.
+    // After commit Tea must start a new issue while 100k old events drain.
+    const [deleted, during] = await Promise.all([
+      fetch(`${server.url}/api/0/organizations/acme/issues/?id=${parent!.id}`, { method: "DELETE", headers: { authorization: `Bearer ${admin}` } }),
+      Promise.all(Array.from({ length: 64 }, (_, i) => post(dsnFor(project, i % 2 ? server : second), sample("Coffee")))),
+    ]);
+    expect(new Set(during.map(r => r.status))).toEqual(new Set([200]));
     expect(deleted.status).toBe(200);
     await traffic();
     await idle();
     expect(await counts()).toBe("0");
     expect(await database.sql(`select count(*) from events where issue_id=${parent!.id}`)).toBe("0");
-    expect(await database.sql("select min(event_count) from issues")).toBe("512");
+    expect(await database.sql("select title,event_count from issues order by title")).toBe("Coffee|1601\nTea|512");
+    expect(await database.sql("select count(*) from events e join issue_hashes h on h.project_id=e.project_id and h.hash=e.grouping_hash where h.issue_id<>e.issue_id")).toBe("0");
   } finally {
     await docker("rm", "-f", second.container);
   }
+});
+
+test("legacy events keep their original fingerprint through merge, split and deletion", async ({ server, database }) => {
+  const session = await setUp(server);
+  const dsn = dsnFor(await createProject(server, session), server);
+  for (const name of ["Coffee", "Tea"]) await post(dsn, sample(name));
+  const [child, parent] = await listIssues(server, session);
+  const legacy = await database.sql(`update events set grouping_hash=null; select replace(fingerprint::text,'-','') from issues where id=${parent!.id}`);
+  expect(legacy).toHaveLength(32);
+  const token = await createToken(server, session, ["event:admin"]);
+  const headers = { authorization: `Bearer ${token}`, "content-type": "application/json" };
+  const url = `${server.url}/api/0/organizations/acme/issues/`;
+  const hashes = `${url}${parent!.id}/hashes/`;
+  const idle = () => expect.poll(() => database.sql("select count(*) from issue_moves")).toBe("0");
+  const result = await fetch(`${url}?id=${child!.id}&id=${parent!.id}`, { method: "PUT", headers, body: '{"merge":1}' });
+  expect(result.status).toBe(200);
+  await idle();
+  expect(await (await fetch(hashes, { headers })).json()).toContainEqual({ id: legacy, count: 1 });
+  expect((await fetch(`${hashes}?id=${legacy}`, { method: "PUT", headers })).status).toBe(202);
+  await idle();
+  const split = (await listIssues(server, session)).find(i => i.id !== parent!.id)!;
+  expect(split.title).toBe("Coffee");
+  expect((await fetch(`${url}${split.id}/`, { method: "DELETE", headers })).status).toBe(204);
+  await post(dsn, sample("Coffee"));
+  const fresh = (await listIssues(server, session)).find(i => i.title === "Coffee")!;
+  expect([parent!.id, child!.id, split.id]).not.toContain(fresh.id);
+});
+
+test("a bulk request cannot merge projects or delete another organization's issues", async ({ server }) => {
+  const session = await setUp(server);
+  for (const name of ["Shop", "Checkout"]) await post(dsnFor(await createProject(server, session, "", name), server), sample(name));
+  const ids = (await listIssues(server, session)).map(i => `id=${i.id}`).join("&");
+  const token = await createToken(server, session, ["event:admin"]);
+  const headers = { authorization: `Bearer ${token}`, "content-type": "application/json" };
+  const org = `${server.url}/api/0/organizations/`;
+  expect((await fetch(`${org}acme/issues/?${ids}`, { headers, method: "PUT", body: '{"merge":true}' })).status).toBe(400);
+  expect((await fetch(`${org}other/issues/?${ids}`, { headers, method: "DELETE" })).status).toBe(404);
+  expect((await fetch(`${org}acme/issues/?${ids}&id=999999`, { headers, method: "DELETE" })).status).toBe(404);
+  expect((await fetch(`${org}acme/issues/`, { headers, method: "DELETE" })).status).toBe(400);
+  expect(await listIssues(server, session)).toHaveLength(2);
+});
+
+test("the published writer follows a merged literal fingerprint during a rolling upgrade", async ({ database }) => {
+  const old = await Server.start(database, { image: "ghcr.io/jerolan/failsafe:f96f465aec0d38f70e20de252029faa39fa8c6f0" });
+  const session = await setUp(old);
+  const project = await createProject(old, session);
+  for (const name of ["Coffee", "Tea"]) expect((await post(dsnFor(project, old), sample(name))).status).toBe(200);
+  const server = await Server.start(database);
+  const [child, parent] = await listIssues(server, session);
+  const response = await fetch(`${server.url}/internal/issues?id=${child!.id}&id=${parent!.id}`, {
+    method: "PUT", headers: session, body: '{"merge":true}',
+  });
+  expect(response.status).toBe(200);
+  const results = await Promise.all([old, server].map(replica => post(dsnFor(project, replica), sample("Tea"))));
+  expect(results.map(r => r.status)).toEqual([200, 200]);
+  await expect.poll(() => database.sql("select count(*) from issue_moves")).toBe("0");
+  expect(await listIssues(server, session)).toMatchObject([{ id: parent!.id, event_count: 4 }]);
+  expect(await database.sql(`select count(*) from events where issue_id=${parent!.id}`)).toBe("4");
 });

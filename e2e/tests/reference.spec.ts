@@ -1,5 +1,5 @@
 import { readFile } from "node:fs/promises";
-import { corpus, replay } from "../corpus.ts";
+import { corpus, envelope, newId, post, replay } from "../corpus.ts";
 import { createProject, createToken, dsnFor, expect, listIssues, setUp, test, until } from "../harness.ts";
 import { cases, type Observation, observe, releases, type Resolved, searches, sourceMaps } from "../reference/cases.ts";
 
@@ -197,4 +197,25 @@ test("source maps give the same places as in GlitchTip", async ({ server }) => {
     Object.assign(expected[name]!, { frames, culprit });
   }
   expect(observed).toEqual(expected);
+});
+
+// GlitchTip 7.0.0 selects the largest ID and accepts event:write for deletion.
+// Sentry selects the oldest issue and requires event:admin to delete.
+test("project bulk merge returns the oldest issue ID and preserves its status", async ({ server, database }) => {
+  const session = await setUp(server);
+  const project = await createProject(server, session);
+  const dsn = dsnFor(project, server);
+  for (const name of ["First", "Second"]) await post(dsn, envelope(newId(), name));
+  const [second, first] = await listIssues(server, session);
+  const times = await database.sql("select min(first_seen),max(last_seen) from issues");
+  const token = await createToken(server, session, ["event:write"]);
+  const url = `${server.url}/api/0/projects/acme/${project.slug}/issues/`;
+  const put = (query: string, body: object) => fetch(url + query, {
+    method: "PUT", headers: { authorization: `Bearer ${token}`, "content-type": "application/json" }, body: JSON.stringify(body),
+  });
+  expect((await put(`?id=${first!.id}`, { status: "ignored" })).status).toBe(200);
+  const result = await put(`?id=${second!.id}&id=${first!.id}`, { merge: 1 });
+  expect(await result.json()).toMatchObject({ merge: first!.id });
+  expect(await listIssues(server, session, "status=all")).toMatchObject([{ id: first!.id, status: "ignored", event_count: 2 }]);
+  expect(await database.sql("select first_seen,last_seen from issues where event_count>0")).toBe(times);
 });

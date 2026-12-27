@@ -31,3 +31,12 @@ Automated proof: `go test ./internal/events` for the rules, and `cd e2e && npx p
 - JavaScript SDKs send a message as a synthetic error. As in Sentry, the title is the function that sent it, and the stack trace makes the group. Search finds the text of the message.
 - A title has at most 100 characters, and a culprit 200.
 - The times come from the server, not from the clock of the application.
+
+## Move and delete issues
+
+1. Send two different SDK errors to one project. Check both rows, choose Merge, cancel and verify both remain. Confirm on the next attempt.
+2. Refresh and check the oldest ID, total events and both tag searches. Repeat both errors and check the same ID.
+3. Open Fingerprints. Select one, choose Unmerge and confirm. Refresh until both issues have their own events. Verify each tag search again.
+4. Select both issues and confirm Delete. Repeat an error and check for one event at a new ID.
+
+Automated proof: `e2e/tests/moves.spec.ts` includes a restart during a large merge and two writers.
