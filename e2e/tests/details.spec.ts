@@ -97,3 +97,24 @@ test("a real Python chain copies in traceback order on a phone", async ({ server
   await expect(page.getByText("card", { exact: true })).toBeVisible();
   expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(390);
 });
+
+test("raw frames use the event platform and show the newest call first outside Python", async ({ server, context, page }) => {
+  const session = { cookie: await logIn(server, context) };
+  const dsn = dsnFor(await createProject(server, session), server);
+  for (const [platform, expected] of [
+    ["javascript", "    at pay (shop.js:8:3)"],
+    ["java", "    at checkout.pay(shop.js:8)"],
+    ["other", '  File "shop.js", line 8, col 3, in pay'],
+  ] as const) {
+    const id = newId();
+    const event = { event_id: id, platform, fingerprint: ["same"], exception: { values: [{ type: "Error", value: "failed",
+      stacktrace: { frames: [{ filename: "caller", function: "start" }, { filename: "shop.js", module: "checkout", function: "pay", lineno: 8, colno: 3 }] },
+    }] } };
+    expect((await post(dsn, JSON.stringify(event), { endpoint: "store" })).status).toBe(200);
+    await page.goto(`${server.url}/issues/SHOP-1/events/${id}`);
+    await page.getByText("Raw stack trace", { exact: true }).click();
+    const text = await page.locator("details").filter({ hasText: "Raw stack trace" }).locator("pre").textContent();
+    expect(text).toContain(`Error: failed\n${expected}\n`);
+    expect(text!.indexOf("start")).toBeGreaterThan(text!.indexOf("pay"));
+  }
+});
