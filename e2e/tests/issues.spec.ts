@@ -140,3 +140,15 @@ test("a race between different payloads for one ID leaves no empty issue", async
     await docker("rm", "-f", second.container);
   }
 });
+
+test("a literal fingerprint still finds an issue opened by an old replica during upgrade", async ({ server, database }) => {
+  const session = await setUp(server);
+  const dsn = dsnFor(await createProject(server, session), server);
+  // The published encoder hashes the length byte 04 followed by cart.
+  const id = await database.sql(`insert into issues (project_id, fingerprint, title, culprit, level, first_seen, last_seen)
+    values (1, '69d20ee1-c3d2-5271-8e0d-2da4a485a385', 'Cart', '', 'error', now(), now()) returning id`);
+  const event = { event_id: newId(), message: "Checkout stopped", fingerprint: ["cart"] };
+  expect((await post(dsn, JSON.stringify(event), { endpoint: "store" })).status).toBe(200);
+  expect(await listIssues(server, session)).toMatchObject([{ id: Number(id), title: event.message, event_count: 1 }]);
+  expect(await database.sql("select issue_id from issue_hashes")).toBe(id);
+});
