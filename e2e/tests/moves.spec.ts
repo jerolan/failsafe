@@ -206,3 +206,89 @@ test("project deletion takes over an unfinished issue move", async ({ server, da
   for (const table of ["issues", "issue_hashes", "events"]) expect(await database.sql(`select count(*) from ${table}`)).toBe("1");
   expect(await listIssues(server, session)).toMatchObject([{ project: { slug: other.slug }, event_count: 1 }]);
 });
+
+test("a short writer delays a merge, a long one returns a conflict and permits status and ingestion", async ({ server, database }) => {
+  const session = await setUp(server);
+  const project = await createProject(server, session);
+  const dsn = dsnFor(project, server);
+  for (const name of ["Coffee", "Tea", "Water"]) await post(dsn, sample(name));
+  const [water, tea, coffee] = await listIssues(server, session);
+  const token = await createToken(server, session, ["event:write"]);
+  const put = (ids: number[], body: object) => fetch(`${server.url}/api/0/projects/acme/shop/issues/?id=${ids.join("&id=")}`, {
+    method: "PUT", headers: { authorization: `Bearer ${token}` }, body: JSON.stringify(body),
+  });
+  const holding = "from pg_stat_activity where datname=current_database() and application_name='hold_issues' and wait_event='PgSleep'";
+  async function withWriter(seconds: number, run: () => Promise<void>) {
+    const writer = database.sql(`begin; set application_name='hold_issues'; lock table issues in row exclusive mode; select pg_sleep(${seconds}); rollback`).catch(() => undefined);
+    try {
+      await expect.poll(() => database.sql(`select count(*) ${holding}`)).toBe("1");
+      await run();
+    } finally {
+      await database.sql(`select pg_terminate_backend(pid) ${holding}`);
+      await writer;
+    }
+  }
+  await withWriter(0.85, async () => {
+    const result = await put([coffee!.id, tea!.id], { merge: true });
+    expect(result.status).toBe(200);
+    expect(await result.json()).toEqual({ merge: coffee!.id });
+  });
+  await expect.poll(() => database.sql("select count(*) from issue_moves")).toBe("0");
+  await withWriter(30, async () => {
+    expect((await put([water!.id], { status: "ignored" })).status).toBe(200);
+    expect(await database.sql(`select status from issues where id=${water!.id}`)).toBe("ignored");
+    const before = await database.sql("select hash,issue_id from issue_hashes order by hash");
+    const merge = put([coffee!.id, water!.id], { merge: true });
+    await expect.poll(() => database.sql("select count(*) from pg_locks where relation='issues'::regclass and not granted and mode='ShareRowExclusiveLock'"), { intervals: [30] }).toBe("1");
+    expect((await post(dsn, sample("Tea"))).status).toBe(200);
+    expect(await database.sql(`select count(*) ${holding}`)).toBe("1");
+    const result = await merge;
+    expect(result.status).toBe(409);
+    expect((await result.json()).detail).toMatch(/try again/i);
+    expect(await database.sql("select hash,issue_id from issue_hashes order by hash")).toBe(before);
+    expect(await database.sql("select count(*) from issue_moves")).toBe("0");
+    expect(await database.sql("select event_count from issues order by id")).toBe("3\n1");
+  });
+});
+
+test("page through 2,000 fingerprints and split a selection across pages", async ({ server, database, context, page }) => {
+  test.setTimeout(120_000);
+  const session = { cookie: await logIn(server, context) };
+  const dsn = dsnFor(await createProject(server, session), server);
+  await post(dsn, sample("Coffee"));
+  const [issue] = await listIssues(server, session);
+  await database.sql(`insert into issue_hashes(project_id,hash,issue_id) select 1,gen_random_uuid(),${issue!.id} from generate_series(1,1999);
+    insert into events(day,project_id,event_id,issue_id,received_at,data,grouping_hash)
+    select e.day,e.project_id,gen_random_uuid(),e.issue_id,e.received_at,e.data,h.hash from events e cross join issue_hashes h cross join generate_series(1,50) n
+    where h.hash<>e.grouping_hash or n>1;
+    update issues set event_count=100000; analyze events`);
+  const token = await createToken(server, session, ["event:read"]);
+  const url = `${server.url}/api/0/organizations/acme/issues/${issue!.id}/hashes/`;
+  const start = Date.now();
+  const response = await fetch(url, { headers: { authorization: `Bearer ${token}` } });
+  const first: { id: string; count: number }[] = await response.json();
+  console.log("Fingerprint GET, 100000 events / 2000 groups, ms:", Date.now() - start);
+  expect(first).toHaveLength(50);
+  expect(first.every(h => h.count === 50)).toBe(true);
+  expect(response.headers.get("link")).toContain(`after=${first.at(-1)!.id}`);
+  await page.goto(`${server.url}/issues/${issue!.id}`);
+  await page.getByText("Fingerprints", { exact: true }).click();
+  const panel = page.locator("details").filter({ hasText: "Fingerprints" });
+  const boxes = panel.getByRole("checkbox");
+  await expect(boxes).toHaveCount(50);
+  await boxes.first().check();
+  await panel.getByRole("button", { name: "Next" }).click();
+  await expect(panel.getByText(first[0]!.id)).toHaveCount(0);
+  await boxes.first().check();
+  await panel.getByRole("button", { name: "Previous" }).click();
+  await expect(panel.getByText(first[0]!.id)).toBeVisible();
+  await expect(boxes.first()).toBeChecked();
+  page.once("dialog", dialog => dialog.accept());
+  const result = page.waitForResponse(r => r.request().method() === "PUT" && r.url().includes("/hashes?"));
+  await panel.getByRole("button", { name: "Unmerge" }).click();
+  const split = await result;
+  expect(split.status()).toBe(202);
+  console.log("Fingerprint PUT, 100000 events / 2000 groups, ms:", split.request().timing().responseStart);
+  await expect.poll(() => database.sql("select count(*) from issue_moves"), { timeout: 60000 }).toBe("0");
+  expect(await database.sql("select event_count from issues order by id")).toBe("99900\n100");
+});
