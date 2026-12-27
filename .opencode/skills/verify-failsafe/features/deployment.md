@@ -1,0 +1,27 @@
+# Publish and deploy
+
+A push to `main` publishes the tested image and updates the live service. The operator keeps the data.
+
+## Sub-features
+
+- CI publishes `ghcr.io/jerolan/failsafe:main` and `:<commit SHA>`, with the image that passed the tests.
+- Railway builds the same commit after CI passes, and waits for `/healthz` before it sends traffic.
+- A new deployment migrates the database and keeps the data.
+
+## How to get to it (user POV)
+
+The README explains Docker, Docker Compose, Railway, and the upgrade.
+
+## Driving it
+
+1. `docker run --rm ghcr.io/jerolan/failsafe:main version` prints the commit.
+2. `curl <live address>/healthz` prints the same commit after Railway deploys it.
+3. `cd e2e && node live.ts <file with the live login>`. A real SDK sends two equal errors, and the issue counts them. The first line says what was stored before, so a run after a deployment shows that the data is still there.
+
+Automated proof: the job `publish` in `.github/workflows/ci.yml`. "a newer image migrates once" in `startup.spec.ts` covers the upgrade.
+
+## Gotchas
+
+- Each live run adds one issue to the project `smoke-test`. Do not test with other live projects.
+- Railway builds the `Dockerfile` again. It is the same commit, but not the same image file as in the registry.
+- The live setup address is in the Railway log. Never print it.

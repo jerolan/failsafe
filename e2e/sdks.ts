@@ -130,6 +130,7 @@ if (import.meta.main) {
     await page.waitForTimeout(2500);
     await browser.close();
   } else {
-    console.log(await runSdk(sdk as ServerSdk, name, dsn));
+    // TEXT changes the text of the Python message.
+    console.log(await runSdk(sdk as ServerSdk, name, dsn, process.env.TEXT ? { TEXT: process.env.TEXT } : {}));
   }
 }

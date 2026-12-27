@@ -39,7 +39,7 @@ def rich():
 
 
 def message():
-    sentry_sdk.capture_message("Stock is low", level="warning")
+    sentry_sdk.capture_message(os.environ.get("TEXT", "Stock is low"), level="warning")
 
 
 def telemetry():
