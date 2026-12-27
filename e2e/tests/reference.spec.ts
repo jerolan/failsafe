@@ -8,6 +8,7 @@ const decisions: Record<string, Partial<Observation> & { why: string }> = {
   "event id is not valid": { issues: ["Case 10 | error | 1"], why: "A new ID keeps an error that GlitchTip drops without a message" },
   "wrong types in the event": { issues: ["Case 17 | error | 1"], why: "One bad field must not lose the error" },
   "empty store event": { status: 200, issues: ["<untitled> | error | 1"], why: "The envelope endpoint of GlitchTip accepts the same event" },
+  "unsupported items around an event": { issues: ["Case 90 | error | 1"], why: "GlitchTip stops at the first type that it does not know, and loses the event" },
   "unknown item before an event": { issues: ["Case 11 | error | 1"], why: "The protocol tells servers to ignore unknown items, not the items after them" },
   // The SDK receives success only after its event is stored.
   "only an event that is not JSON": { status: 400, why: "Nothing was stored" },

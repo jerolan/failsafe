@@ -1,0 +1,9 @@
+{
+ "path": "/api/987654321/envelope/",
+ "headers": {
+  "content-type": "application/x-sentry-envelope",
+  "x-sentry-auth": "Sentry sentry_version=7, sentry_client=sentry.go/0.50.1, sentry_key=00000000000000000000000000000001",
+  "user-agent": "sentry.go/0.50.1"
+ },
+ "body": "{\"event_id\":\"5c55917cfb3e45e7a3d362490e1917f5\",\"sent_at\":\"2026-12-27T03:33:19.965894694Z\",\"dsn\":\"http://00000000000000000000000000000001@errors.example.com/987654321\",\"sdk\":{\"name\":\"sentry.go\",\"version\":\"0.50.1\",\"integrations\":[\"Environment\",\"GlobalTags\",\"IgnoreErrors\",\"IgnoreTransactions\",\"Modules\"],\"packages\":[{\"name\":\"sentry-go\",\"version\":\"0.50.1\"}]}}\n{\"type\":\"log\",\"length\":500,\"content_type\":\"application/vnd.sentry.items.log+json\",\"item_count\":1}\n{\"items\":[{\"timestamp\":\"2026-12-27T03:33:19.965312667Z\",\"trace_id\":\"a4b52928c5f1245ba1626edb615b0719\",\"span_id\":\"420735247f1d5046\",\"level\":\"info\",\"severity_number\":9,\"body\":\"Checkout started\",\"attributes\":{\"sentry.environment\":{\"value\":\"production\",\"type\":\"string\"},\"sentry.release\":{\"value\":\"worker@0.9.0\",\"type\":\"string\"},\"sentry.sdk.name\":{\"value\":\"sentry.go\",\"type\":\"string\"},\"sentry.sdk.version\":{\"value\":\"0.50.1\",\"type\":\"string\"},\"sentry.server.address\":{\"value\":\"app-host\",\"type\":\"string\"}}}]}\n"
+}

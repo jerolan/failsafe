@@ -193,6 +193,14 @@
   "status": 422,
   "issues": []
  },
+ "unsupported items around an event": {
+  "status": 200,
+  "issues": []
+ },
+ "only unsupported items": {
+  "status": 200,
+  "issues": []
+ },
  "unknown item before an event": {
   "status": 200,
   "issues": []

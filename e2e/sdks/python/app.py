@@ -44,13 +44,21 @@ def message():
 
 def telemetry():
     if sentry_sdk.VERSION.startswith("1."):
-        # Version 1 has no logs and has another name for this function.
+        # Version 1 has no logs and has other names for these functions.
+        with sentry_sdk.configure_scope() as scope:
+            scope.add_attachment(bytes=b"book\npen\n", filename="cart.txt")
+        sentry_sdk.Hub.current.start_session()
         with sentry_sdk.start_transaction(name="checkout"):
             sentry_sdk.capture_exception(RuntimeError("Checkout failed"))
+        sentry_sdk.Hub.current.end_session()
         return
+    scope = sentry_sdk.get_isolation_scope()
+    scope.add_attachment(bytes=b"book\npen\n", filename="cart.txt")
+    scope.start_session()
     with sentry_sdk.start_span(name="checkout"):
         sentry_sdk.logger.info("Checkout started")
         sentry_sdk.capture_exception(RuntimeError("Checkout failed"))
+    scope.end_session()
 
 
 globals()[case]()

@@ -9,6 +9,7 @@ A developer changes only the DSN of an application. Its next error reaches Fails
 - Accept events from browser applications on other sites.
 - Reject a wrong key, and a request over 5 MB after decompression.
 - Answer 503 with `Retry-After` when the server or its database cannot take more.
+- Accept and discard transactions, spans, sessions, logs, attachments, and unknown item types. Keep the error of the same envelope.
 - Show when the first event arrived.
 
 ## How to get to it (user POV)
@@ -20,9 +21,10 @@ Copy the DSN from the project page into the application. The project page says "
 1. `instance.sh setup`, then `dsn=$(instance.sh dsn)`. Open `/projects/demo` in the browser and keep it open.
 2. `cd e2e && node sdks.ts python crash "$dsn"`. The page shows "The first event arrived on" after a few seconds: it asks every 2 seconds.
 3. Use other senders in the same way: `node`, `python`, `python-1` (store endpoint, needs Python 3.12 or earlier), `go`, `browser`, or `cli`. The cases are `crash`, `rich`, `message`, `telemetry`, and `fingerprint` (only `node`). `cli` ignores the case.
-4. Change one character of the key in the DSN. The SDK sends, but nothing arrives.
+4. `node sdks.ts node telemetry "$dsn"`. The SDK also sends spans, sessions, logs, and an attachment, but `/issues` shows only "Checkout failed", with one more event.
+5. Change one character of the key in the DSN. The SDK sends, but nothing arrives.
 
-Automated proof: `cd e2e && npx playwright test ingest reference`.
+Automated proof: `cd e2e && npx playwright test ingest telemetry reference`.
 
 ## Compare with GlitchTip
 
@@ -33,4 +35,5 @@ Automated proof: `cd e2e && npx playwright test ingest reference`.
 - SDKs do not report a rejected event. Look at the HTTP answer or start the SDK with `debug`.
 - `npm run corpus` records the requests of the SDKs again. Read the diff before you commit it, because the repository is public.
 - One malformed event makes the answer 400, but the valid events of the same request are stored.
+- A discarded item counts toward the 5 MB limit. A large attachment can make the server reject its error with 413.
 - An event with the same ID is accepted again but not stored again.

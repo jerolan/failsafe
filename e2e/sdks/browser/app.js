@@ -39,6 +39,7 @@ const cases = {
     Sentry.captureMessage("Stock is low", "warning");
   },
   telemetry() {
+    Sentry.getCurrentScope().addAttachment({ filename: "cart.txt", data: "book\npen\n" });
     Sentry.logger.info("Checkout started");
     Sentry.captureException(new Error("Checkout failed"));
   },

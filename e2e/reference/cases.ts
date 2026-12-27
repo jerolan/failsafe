@@ -119,7 +119,12 @@ export async function cases(): Promise<Case[]> {
     raw("event id is not valid", { body: `{}\n${item('{"event_id":"zz","message":"Case 10"}')}` }),
     raw("empty event", { body: `{}\n${item("{}")}` }),
     raw("empty store event", { endpoint: "store", body: "{}" }),
-    raw("unknown item before an event", { body: `{}\n${item("{}", "future_type")}${item(event(11))}` }),
+    raw("unsupported items around an event", {
+    body: `{}\n${["transaction", "session", "sessions", "client_report", "user_report", "attachment", "check_in", "log", "span", "replay_event", "statsd"]
+      .map((type) => item("{}", type)).join("")}${item(event(90))}${item("{}", "session")}`,
+  }),
+  raw("only unsupported items", { body: `{}\n${item("{}", "session")}${item("{}", "client_report")}` }),
+  raw("unknown item before an event", { body: `{}\n${item("{}", "future_type")}${item(event(11))}` }),
     raw("attachment before an event", { body: `{}\n${item("a\nb", "attachment", ',"length":3,"filename":"a"')}${item(event(12))}` }),
     raw("event that is not JSON before an event", { body: `{}\n${item("{")}${item(event(13))}` }),
     raw("only an event that is not JSON", { body: `{}\n${item("{")}` }),

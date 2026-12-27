@@ -1,0 +1,10 @@
+{
+ "path": "/api/987654321/envelope/",
+ "headers": {
+  "content-type": "application/x-sentry-envelope",
+  "content-encoding": "gzip",
+  "x-sentry-auth": "Sentry sentry_key=00000000000000000000000000000001, sentry_version=7, sentry_client=sentry.python/3.1.0",
+  "user-agent": "sentry.python/3.1.0"
+ },
+ "body": "{\"sent_at\":\"2026-12-27T03:33:19.349206Z\"}\n{\"item_count\":1,\"type\":\"log\",\"content_type\":\"application/vnd.sentry.items.log+json\",\"length\":702}\n{\"version\":2,\"items\":[{\"timestamp\":1798342399.3442347,\"level\":\"info\",\"body\":\"Checkout started\",\"attributes\":{\"sentry.sdk.name\":{\"value\":\"sentry.python\",\"type\":\"string\"},\"sentry.sdk.version\":{\"value\":\"3.1.0\",\"type\":\"string\"},\"process.runtime.name\":{\"value\":\"CPython\",\"type\":\"string\"},\"process.runtime.version\":{\"value\":\"3.12.3\",\"type\":\"string\"},\"server.address\":{\"value\":\"app-host\",\"type\":\"string\"},\"sentry.environment\":{\"value\":\"staging\",\"type\":\"string\"},\"sentry.release\":{\"value\":\"billing@2.0.1\",\"type\":\"string\"},\"sentry.severity_number\":{\"value\":9,\"type\":\"integer\"},\"sentry.severity_text\":{\"value\":\"info\",\"type\":\"string\"}},\"trace_id\":\"e2d86ec0c5ff4375bc24ce48d3da5aea\",\"span_id\":\"95af1e31452c511f\"}]}\n"
+}

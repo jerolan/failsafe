@@ -3,5 +3,5 @@
  "headers": {
   "user-agent": "sentry.javascript.node/11.29.0"
  },
- "body": "{\"sent_at\":\"2026-12-27T02:14:46.738Z\",\"sdk\":{\"name\":\"sentry.javascript.node\",\"version\":\"11.29.0\"}}\n{\"type\":\"session\"}\n{\"sid\":\"e18a1b0b092f4d479048b1fdcb1f4e24\",\"init\":true,\"started\":\"2026-12-27T02:14:46.697Z\",\"timestamp\":\"2026-12-27T02:14:46.738Z\",\"status\":\"ok\",\"errors\":1,\"duration\":0.041149139404296875,\"attrs\":{\"release\":\"shop@1.4.0\",\"environment\":\"production\",\"user_agent\":\"Node.js/24\"}}\n"
+ "body": "{\"sent_at\":\"2026-12-27T03:33:18.541Z\",\"sdk\":{\"name\":\"sentry.javascript.node\",\"version\":\"11.29.0\"}}\n{\"type\":\"session\"}\n{\"sid\":\"7952c26567614d34b97f2862b16f43cd\",\"init\":true,\"started\":\"2026-12-27T03:33:18.505Z\",\"timestamp\":\"2026-12-27T03:33:18.541Z\",\"status\":\"ok\",\"errors\":1,\"duration\":0.035680532455444336,\"attrs\":{\"release\":\"shop@1.4.0\",\"environment\":\"production\",\"user_agent\":\"Node.js/24\"}}\n"
 }

@@ -24,7 +24,7 @@ This file is the only record of progress. The reference is GlitchTip 7.0.0 ([bac
 | First-run setup, password login, and logout | published | [access](../e2e/tests/access.spec.ts) |
 | Create projects and get a DSN | published | [projects](../e2e/tests/projects.spec.ts) |
 | Receive error events from Sentry SDKs | published | [ingest](../e2e/tests/ingest.spec.ts), [reference](../e2e/tests/reference.spec.ts) |
-| Accept and discard telemetry that is not supported yet | pending | |
+| Accept and discard telemetry that is not supported yet | verified | [telemetry](../e2e/tests/telemetry.spec.ts), [reference](../e2e/tests/reference.spec.ts) |
 | Group events into issues | published | [rules](../internal/events/payload_test.go), [issues](../e2e/tests/issues.spec.ts), [reference](../e2e/tests/reference.spec.ts) |
 | Find issues by status, project, environment, time, and text | pending | |
 | Read an issue: stack trace, breadcrumbs, tags, context, and request | pending | |

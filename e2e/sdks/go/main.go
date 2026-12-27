@@ -32,6 +32,10 @@ func main() {
 		sentry.CaptureMessage("Stock is low")
 	case "telemetry":
 		span := sentry.StartSpan(sentry.SetHubOnContext(context.Background(), sentry.CurrentHub()), "task", sentry.WithTransactionName("checkout"))
+		sentry.ConfigureScope(func(scope *sentry.Scope) {
+			scope.AddAttachment(&sentry.Attachment{Filename: "cart.txt", Payload: []byte("book\npen\n")})
+		})
+		sentry.NewLogger(span.Context()).Info().Emit("Checkout started")
 		sentry.CaptureException(errors.New("checkout failed"))
 		span.Finish()
 	default:

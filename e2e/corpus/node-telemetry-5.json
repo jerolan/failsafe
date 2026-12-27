@@ -3,5 +3,5 @@
  "headers": {
   "user-agent": "sentry.javascript.node/11.29.0"
  },
- "body": "{\"sent_at\":\"2026-12-27T02:14:46.741Z\",\"sdk\":{\"name\":\"sentry.javascript.node\",\"version\":\"11.29.0\"}}\n{\"type\":\"session\"}\n{\"sid\":\"e18a1b0b092f4d479048b1fdcb1f4e24\",\"init\":false,\"started\":\"2026-12-27T02:14:46.697Z\",\"timestamp\":\"2026-12-27T02:14:46.741Z\",\"status\":\"exited\",\"errors\":1,\"duration\":0.04377937316894531,\"attrs\":{\"release\":\"shop@1.4.0\",\"environment\":\"production\",\"user_agent\":\"Node.js/24\"}}\n"
+ "body": "{\"sent_at\":\"2026-12-27T03:33:18.544Z\",\"sdk\":{\"name\":\"sentry.javascript.node\",\"version\":\"11.29.0\"}}\n{\"type\":\"session\"}\n{\"sid\":\"7952c26567614d34b97f2862b16f43cd\",\"init\":false,\"started\":\"2026-12-27T03:33:18.505Z\",\"timestamp\":\"2026-12-27T03:33:18.544Z\",\"status\":\"exited\",\"errors\":1,\"duration\":0.03843402862548828,\"attrs\":{\"release\":\"shop@1.4.0\",\"environment\":\"production\",\"user_agent\":\"Node.js/24\"}}\n"
 }

@@ -33,6 +33,7 @@ const cases = {
     Sentry.captureException(new Error("Default and more"), { fingerprint: ["{{ default }}", "tenant-7"] });
   },
   telemetry() {
+    Sentry.getCurrentScope().addAttachment({ filename: "cart.txt", data: "book\npen\n" });
     Sentry.startSpan({ op: "task", name: "checkout" }, () => {
       Sentry.logger.info("Checkout started", { cart: 7 });
       Sentry.captureException(new Error("Checkout failed"));

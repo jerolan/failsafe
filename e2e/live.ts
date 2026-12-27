@@ -42,5 +42,14 @@ for (const count of [1, 2]) {
   await until(`the issue has ${count} events`, async () => (await listIssues(server, session)).find((issue) => issue.title === text)?.event_count === count);
   console.log(`"${text}": ${count}`);
 }
+// Spans, sessions, logs, and attachments must not add anything else.
+const events = async () => (await listIssues(server, session)).reduce((sum, issue) => sum + issue.event_count, 0);
+const total = await events();
+const { code, output } = await runSdk("node", "telemetry", dsnFor(project, server));
+if (code !== 0) throw new Error(output);
+await until("one more event", async () => (await events()) > total);
+if ((await events()) !== total + 1) throw new Error("The telemetry was stored as events");
+console.log(`telemetry of the Node.js SDK: ${total} -> ${total + 1} events`);
+
 await fetch(`${url}/internal/logout`, { method: "POST", headers: session });
 console.log("ok");
