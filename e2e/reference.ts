@@ -5,7 +5,7 @@ import { writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { setTimeout as sleep } from "node:timers/promises";
 import { docker, until } from "./harness.ts";
-import { alerts, cases, lifecycle, observe, releases, searches, sourceMaps } from "./reference/cases.ts";
+import { alerts, cases, lifecycle, observe, releases, retention, searches, sourceMaps } from "./reference/cases.ts";
 
 const image = "glitchtip/glitchtip:7.0.0";
 const network = "failsafe-reference";
@@ -43,7 +43,7 @@ for _ in range(${count}):
   }));
 }
 
-/** Stores the behavior of a new GlitchTip in `reference/ingest.json`, `events.json`, `searches.json`, `statuses.json`, `releases.json`, `sourcemaps.json`, and `alerts.json`. */
+/** Stores the behavior of a new GlitchTip in `reference/ingest.json`, `events.json`, `searches.json`, `statuses.json`, `releases.json`, `sourcemaps.json`, `alerts.json`, and `retention.json`. */
 async function record() {
   await down();
   await up();
@@ -104,6 +104,7 @@ for id in [${projects.slice(0, names.length).map(({ id }) => id)}]:
   await writeFile(join(import.meta.dirname, "reference/releases.json"), `${JSON.stringify(await releases(url, token, "org", other!.slug), null, 1)}\n`);
   await writeFile(join(import.meta.dirname, "reference/sourcemaps.json"), `${JSON.stringify(await recordSourceMaps(), null, 1)}\n`);
   await writeFile(join(import.meta.dirname, "reference/alerts.json"), `${JSON.stringify(await recordAlerts(), null, 1)}\n`);
+  await writeFile(join(import.meta.dirname, "reference/retention.json"), `${JSON.stringify(await recordRetention(), null, 1)}\n`);
   await writeFile(join(import.meta.dirname, "reference/events.json"), `${JSON.stringify(Object.fromEntries(events), null, 1)}\n`);
 }
 
@@ -137,6 +138,50 @@ import json
 from apps.alerts.models import Notification
 print("ALERTS", json.dumps([i.title for n in Notification.objects.filter(project_alert__project_id=${id}) for i in n.issues.all()]))`);
       return JSON.parse(/^ALERTS (.*)$/m.exec(out)![1]!) as string[];
+    },
+  });
+}
+
+export async function recordRetention() {
+  const projects = new Map<number, string>();
+  return retention({
+    create: async (days) => {
+      const [project] = await createProjects(1);
+      projects.set(days, project!.id);
+      return project!.dsn;
+    },
+    // The time of an event is in its ID, which selects its partition.
+    age: async () => {
+      await sleep(10_000);
+      await manage(`
+from datetime import datetime, timedelta, UTC
+from django.db import connection
+from glitchtip.partition_manager import PartitionManager
+today = datetime.now(UTC).replace(hour=0, minute=0, second=0, microsecond=0)
+for days, project in ${JSON.stringify([...projects].filter(([days]) => days))}:
+    day = today - timedelta(days=days)
+    PartitionManager().create_partitions_for_date_range(parent_table="issue_events_issueevent", start_date=day, end_date=day + timedelta(days=1), partition_interval="DAY", hash_buckets=None, hash_column="organization_id", key_type="uuid7")
+    with connection.cursor() as c:
+        c.execute("""update issue_events_issueevent e set timestamp = timestamp - make_interval(days => %s),
+            id = (lpad(to_hex(('x' || left(replace(e.id::text, '-', ''), 12))::bit(48)::bigint - %s::bigint * 86400000), 12, '0') || right(replace(e.id::text, '-', ''), 20))::uuid
+            from issue_events_issue i where i.id = e.issue_id and i.project_id = %s""", [days, days, project])
+        assert c.rowcount == 1
+        c.execute("update issue_events_issueindex x set last_seen = last_seen - make_interval(days => %s) from issue_events_issue i where i.id = x.issue_id and i.project_id = %s", [days, project])
+        assert c.rowcount == 1`);
+    },
+    clean: () =>
+      manage(`
+from asgiref.sync import async_to_sync
+from django.core.management import call_command
+from apps.issue_events.maintenance import cleanup_old_issues
+call_command("maintain_partitions")
+async_to_sync(cleanup_old_issues)()`),
+    read: async (days) => {
+      const out = await manage(`
+from apps.issue_events.models import Issue, IssueEvent
+print("LEFT", Issue.objects.filter(project_id=${projects.get(days)}).count(), IssueEvent.objects.filter(issue__project_id=${projects.get(days)}).count())`);
+      const [, issues, events] = /^LEFT (\d+) (\d+)$/m.exec(out)!;
+      return { issues: Number(issues), events: Number(events) };
     },
   });
 }

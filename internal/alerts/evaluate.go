@@ -50,3 +50,11 @@ const evaluate = `
 		insert into alert_deliveries (alert_id, recipient_id) select a.id, r.id from new_alerts a join alert_recipients r using (rule_id)
 	)
 	update alert_progress set evaluated_at = now()`
+
+// DeleteExpired removes old alerts after all their issues are gone.
+func (s *Service) DeleteExpired(ctx context.Context, db schedule.DB, days int) error {
+	_, err := db.Exec(ctx, `
+		delete from alerts a where created_at < now() - make_interval(days => $1)
+		and not exists (select from alert_issues n where n.alert_id = a.id)`, days)
+	return err
+}

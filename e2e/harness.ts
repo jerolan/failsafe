@@ -21,7 +21,7 @@ export async function startPostgres(name: string, postgresImage = "postgres:18-a
   await docker(
     "run", "-d", "--name", container, "--network", run(), "--label", `failsafe-e2e=${run()}`,
     "-e", "POSTGRES_PASSWORD=postgres", "--tmpfs", "/var/lib/postgresql", postgresImage,
-    "-c", "max_connections=400", "-c", "fsync=off",
+    "-c", "max_connections=400", "-c", "fsync=off", "-c", "max_wal_size=128MB",
   );
   // The image starts a temporary server first, which has no TCP listener.
   await until(`${name} accepts connections`, async () => {
@@ -225,7 +225,12 @@ export async function logIn(server: Server, context: BrowserContext) {
 }
 
 export const test = base.extend<{ database: Database; server: Server }>({
-  database: async ({}, use) => use(await Database.create()),
+  database: async ({}, use) => {
+    const database = await Database.create();
+    await use(database);
+    // The databases are in memory. Servers that a test did not stop can still use it.
+    await docker("exec", database.server, "dropdb", "-U", "postgres", "--force", database.name);
+  },
   server: async ({ database }, use, info) => {
     const server = await Server.start(database);
     await use(server);

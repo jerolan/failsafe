@@ -3,7 +3,7 @@
 import { randomUUID } from "node:crypto";
 import { cp, mkdtemp, readFile } from "node:fs/promises";
 import { join } from "node:path";
-import { compress, corpus, replay } from "../corpus.ts";
+import { compress, corpus, replay, newId, post } from "../corpus.ts";
 import { built, runCli } from "../sdks.ts";
 
 export interface Case {
@@ -445,4 +445,23 @@ export async function alerts<P>(server: {
   const found: Record<string, string[]> = {};
   for (const { name, project } of all) found[name] = (await server.read(project)).sort();
   return found;
+}
+
+/** What stays of an issue and its only event, by age in days, after a cleanup with the default settings. */
+export async function retention(server: {
+  create(days: number): Promise<string>;
+  age(): Promise<unknown>;
+  clean(): Promise<unknown>;
+  read(days: number): Promise<{ issues: number; events: number }>;
+}): Promise<Record<string, { issues: number; events: number }>> {
+  const ages = [0, 89, 92, 96, 98];
+  for (const days of ages) {
+    const response = await post(await server.create(days), `{"event_id":"${newId()}"}\n{"type":"event"}\n${JSON.stringify({ message: `Problem ${days}` })}\n`);
+    if (response.status !== 200) throw new Error(`the event was not accepted: ${response.status}`);
+  }
+  await server.age();
+  await server.clean();
+  const seen: Record<string, { issues: number; events: number }> = {};
+  for (const days of ages) seen[`${days} days`] = await server.read(days);
+  return seen;
 }

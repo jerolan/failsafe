@@ -14,8 +14,6 @@ import (
 	"github.com/jackc/pgx/v5/pgconn"
 	"github.com/jackc/pgx/v5/pgxpool"
 	"github.com/klauspost/compress/zstd"
-
-	"github.com/jerolan/failsafe/internal/schedule"
 )
 
 const (
@@ -24,8 +22,6 @@ const (
 	maxBatch      = 100
 	maxBatchBytes = 4 << 20
 	attempts      = 4
-	// daysAhead is how long events are safe if the schedule stops working.
-	daysAhead = 7
 )
 
 // ErrStopped means that the server is stopping.
@@ -66,7 +62,9 @@ func Open(ctx context.Context, db *pgxpool.Pool) (*Store, error) {
 		return nil, err
 	}
 	s := &Store{db: db, encoder: encoder, queue: make(chan pending), stop: make(chan struct{})}
-	if err := s.CreatePartitions(ctx, db); err != nil {
+	// The schedule creates the other days. A backup can block them for a long
+	// time, and that must not stop the start.
+	if err := createPartitions(ctx, db, 1); err != nil {
 		return nil, err
 	}
 	for range writers {
@@ -258,38 +256,4 @@ func temporary(err error) bool {
 		return true
 	}
 	return false
-}
-
-// CreatePartitions makes the partitions of the next days.
-func (s *Store) CreatePartitions(ctx context.Context, db schedule.DB) error {
-	return pgx.BeginFunc(ctx, db, func(tx pgx.Tx) error {
-		if _, err := tx.Exec(ctx, "select pg_advisory_xact_lock(7237122302)"); err != nil {
-			return err
-		}
-		rows, err := tx.Query(ctx, `
-			select d::date, to_regclass('events_' || to_char(d, 'YYYYMMDD')) is not null
-			from generate_series((now() at time zone 'utc')::date, (now() at time zone 'utc')::date + $1::int, interval '1 day') d`, daysAhead)
-		if err != nil {
-			return err
-		}
-		var day time.Time
-		var exists bool
-		var missing []time.Time
-		if _, err := pgx.ForEachRow(rows, []any{&day, &exists}, func() error {
-			if !exists {
-				missing = append(missing, day)
-			}
-			return nil
-		}); err != nil {
-			return err
-		}
-		for _, day := range missing {
-			_, err := tx.Exec(ctx, "create table events_"+day.Format("20060102")+" partition of events for values from ('"+
-				day.Format(time.DateOnly)+"') to ('"+day.AddDate(0, 0, 1).Format(time.DateOnly)+"')")
-			if err != nil {
-				return err
-			}
-		}
-		return nil
-	})
 }

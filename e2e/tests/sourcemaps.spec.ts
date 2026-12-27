@@ -189,7 +189,7 @@ test("events are stored if the browser closes the page before the answer", async
   await until("all events arrive", async () => (await listIssues(server, session)).length === 12);
 });
 
-test("the largest source maps do not stop a server with 512 MB", async ({ database }) => {
+test("the largest source maps do not stop a server with 512 MB", { tag: "@alone" }, async ({ database }) => {
   test.setTimeout(90_000);
   const server = await Server.start(database, { memory: "512m" });
   const { session, project, token } = await prepare(server);

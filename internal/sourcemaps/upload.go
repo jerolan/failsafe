@@ -166,9 +166,24 @@ func unreadable(err error) error {
 	return httpapi.Fail(http.StatusBadRequest, "The chunk is not complete")
 }
 
-// DeleteOldChunks removes the chunks of uploads that ended or stopped, and the
+// DeleteExpired removes the chunks of uploads that ended or stopped, and the
 // files that nothing uses anymore.
-func (s *Service) DeleteOldChunks(ctx context.Context, db schedule.DB) error {
+//
+// The names of a file go when no upload or event used the file for a number of
+// days. A script stays with its source map, because events use only the map.
+func (s *Service) DeleteExpired(ctx context.Context, db schedule.DB, days int) error {
+	if _, err := db.Exec(ctx, `
+		with unused as materialized (select id from source_files where used_on < current_date - $1::int)
+		delete from source_names n using unused where n.file_id = unused.id
+		and not exists (
+			select from source_names m join source_files f on f.id = m.file_id
+			where f.used_on >= current_date - $1::int and m.organization_id = n.organization_id and m.debug_id = n.debug_id
+		) and not exists (
+			select from source_names m join source_files f on f.id = m.file_id
+			where f.used_on >= current_date - $1::int and m.release_id = n.release_id and m.dist = n.dist and m.name = n.map_name
+		)`, days); err != nil {
+		return err
+	}
 	if _, err := db.Exec(ctx, "delete from upload_chunks where created_at < now() - $1::interval", chunkLife); err != nil {
 		return err
 	}

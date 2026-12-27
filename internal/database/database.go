@@ -35,6 +35,13 @@ func Open(ctx context.Context, databaseURL string) (*pgxpool.Pool, error) {
 	if err != nil {
 		return nil, fmt.Errorf("DATABASE_URL is not valid: %w", err)
 	}
+	// The events have a partition for each day, so their queries look expensive
+	// to PostgreSQL. It would compile each one for up to 20 seconds, to then run
+	// it in some milliseconds.
+	poolConfig.AfterConnect = func(ctx context.Context, conn *pgx.Conn) error {
+		_, err := conn.Exec(ctx, "set jit = off")
+		return err
+	}
 	pool, err := pgxpool.NewWithConfig(ctx, poolConfig)
 	if err != nil {
 		return nil, err

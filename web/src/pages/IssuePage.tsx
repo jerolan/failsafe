@@ -2,7 +2,7 @@ import { useQuery } from "@tanstack/react-query";
 import { Link, useParams } from "react-router";
 import { ApiError, api, type Event, type Issue } from "../api";
 import { EventDetail } from "../components/EventDetail";
-import { ErrorMessage, Loading } from "../components/feedback";
+import { Empty, ErrorMessage, Loading } from "../components/feedback";
 import { StatusButtons } from "../components/StatusButtons";
 import { Time } from "../components/Time";
 import { useTitle } from "../title";
@@ -19,8 +19,10 @@ export function IssuePage() {
   });
   useTitle(issue.data?.title ?? "Issue");
 
-  const failed = [issue, event].find(({ isError }) => isError);
-  if (failed?.error instanceof ApiError && failed.error.status === 404) return <NotFound />;
+  // The issue stays for some days after its last events expire.
+  const noEvent = isNotFound(event.error);
+  const failed = [issue, event].find(({ error }) => error && !(error === event.error && noEvent));
+  if (isNotFound(issue.error)) return <NotFound />;
   if (failed) return <ErrorMessage error={failed.error!} onRetry={() => failed.refetch()} />;
   if (!issue.data) return <Loading />;
   const { title, culprit, level, project, event_count, first_seen, last_seen, status, regressed_at } = issue.data;
@@ -62,12 +64,23 @@ export function IssuePage() {
           </div>
           <EventDetail key={event.data.id} event={event.data} />
         </>
+      ) : noEvent && eventID === "latest" ? (
+        <Empty title="The events of this issue expired">
+          <p>Failsafe keeps events for a limited time. If the error happens again, its new events show here.</p>
+        </Empty>
+      ) : noEvent ? (
+        <Empty title="Event not found">
+          <p>The address is wrong, or the event expired.</p>
+          <Link to={`/issues/${issue.data.id}`}>Open the latest event</Link>
+        </Empty>
       ) : (
         <Loading />
       )}
     </>
   );
 }
+
+const isNotFound = (error: unknown) => error instanceof ApiError && error.status === 404;
 
 function Pager({ issue, event }: { issue: number; event: Event }) {
   const targets = [

@@ -1,0 +1,150 @@
+package events
+
+import (
+	"context"
+	"errors"
+	"log/slog"
+	"time"
+
+	"github.com/jackc/pgx/v5"
+	"github.com/jackc/pgx/v5/pgconn"
+
+	"github.com/jerolan/failsafe/internal/schedule"
+)
+
+const (
+	// daysAhead is how long events are safe if the schedule stops working.
+	daysAhead = 7
+	// issueDays is how long an issue stays after its last events expire. If the
+	// error comes back in this time, the issue keeps its status and history.
+	issueDays = 7
+	// PostgreSQL looks for deadlocks after 1 second. A shorter wait means that
+	// maintenance always gives way, and never makes another transaction fail.
+	lockWait     = "400ms"
+	lockAttempts = 20
+)
+
+// Partitions makes the partitions of the next days.
+func (s *Store) Partitions(ctx context.Context, db schedule.DB) error {
+	return createPartitions(ctx, db, daysAhead)
+}
+
+func createPartitions(ctx context.Context, db schedule.DB, days int) error {
+	rows, err := db.Query(ctx, `
+		select d::date from generate_series((now() at time zone 'utc')::date, (now() at time zone 'utc')::date + $1::int, interval '1 day') d
+		where to_regclass('events_' || to_char(d, 'YYYYMMDD')) is null order by d`, days)
+	if err != nil {
+		return err
+	}
+	missing, err := pgx.CollectRows(rows, pgx.RowTo[time.Time])
+	if err != nil {
+		return err
+	}
+	for _, day := range missing {
+		// Another replica can create the same partition first.
+		if err := withLock(ctx, db, "access exclusive", func(tx pgx.Tx) error {
+			_, err := tx.Exec(ctx, "create table if not exists events_"+day.Format("20060102")+" partition of events for values from ('"+
+				day.Format(time.DateOnly)+"') to ('"+day.AddDate(0, 0, 1).Format(time.DateOnly)+"')")
+			return err
+		}); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+// DeleteExpired removes the events that are older than the number of days, by
+// complete partitions, and then what no event needs. The cutoff is a complete
+// UTC day, so each event stays for at least the number of days.
+func (s *Store) DeleteExpired(ctx context.Context, db schedule.DB, days int) error {
+	rows, err := db.Query(ctx, `
+		select c.relname from pg_inherits i join pg_class c on c.oid = i.inhrelid
+		where i.inhparent = 'events'::regclass and c.relname ~ '^events_\d{8}$'
+			and c.relname < 'events_' || to_char((now() at time zone 'utc')::date - $1::int, 'YYYYMMDD')
+		order by 1`, days)
+	if err != nil {
+		return err
+	}
+	expired, err := pgx.CollectRows(rows, pgx.RowTo[string])
+	if err != nil {
+		return err
+	}
+	for _, partition := range expired {
+		if err := withLock(ctx, db, "access exclusive", func(tx pgx.Tx) error {
+			_, err := tx.Exec(ctx, "drop table if exists "+pgx.Identifier{partition}.Sanitize())
+			return err
+		}); err != nil {
+			return err
+		}
+		slog.Info("deleted expired events", "partition", partition)
+	}
+
+	// An event that arrives now can use a tag again. PostgreSQL then reads the
+	// new day of the row and keeps it.
+	for {
+		tag, err := db.Exec(ctx, `
+			delete from issue_tags where ctid = any(array(
+				select ctid from issue_tags where day < (now() at time zone 'utc')::date - $1::int limit 10000 for update skip locked))`, days)
+		if err != nil {
+			return err
+		}
+		if tag.RowsAffected() == 0 {
+			break
+		}
+	}
+	return s.deleteIssues(ctx, db, days+issueDays)
+}
+
+func (s *Store) deleteIssues(ctx context.Context, db schedule.DB, days int) error {
+	const old = "last_seen < ((now() at time zone 'utc')::date - $1::int) at time zone 'utc'"
+	total := int64(0)
+	for {
+		rows, err := db.Query(ctx, "select id from issues where "+old+" limit 100", days)
+		if err != nil {
+			return err
+		}
+		ids, err := pgx.CollectRows(rows, pgx.RowTo[int64])
+		if err != nil {
+			return err
+		}
+		if len(ids) == 0 {
+			break
+		}
+		// Writers find the issue of an event first and store the event later. The
+		// lock stops them in between, so no event loses its issue.
+		if err := withLock(ctx, db, "share row exclusive", func(tx pgx.Tx) error {
+			tag, err := tx.Exec(ctx, "delete from issues where id = any($2) and "+old, days, ids)
+			total += tag.RowsAffected()
+			return err
+		}); err != nil {
+			return err
+		}
+	}
+	if total > 0 {
+		slog.Info("deleted issues without events", "issues", total)
+	}
+	return nil
+}
+
+// withLock runs a short change that writers must not see in progress. All
+// writers wait behind this lock, so it gives up soon and tries again later.
+func withLock(ctx context.Context, db schedule.DB, mode string, change func(pgx.Tx) error) error {
+	for attempt := 1; ; attempt++ {
+		err := pgx.BeginFunc(ctx, db, func(tx pgx.Tx) error {
+			// The names are in the order in which writers lock them.
+			if _, err := tx.Exec(ctx, "set local lock_timeout = '"+lockWait+"'; lock table issues, events, projects in "+mode+" mode"); err != nil {
+				return err
+			}
+			return change(tx)
+		})
+		var answer *pgconn.PgError
+		if !errors.As(err, &answer) || answer.Code != "55P03" || attempt == lockAttempts {
+			return err
+		}
+		select {
+		case <-ctx.Done():
+			return ctx.Err()
+		case <-time.After(time.Second):
+		}
+	}
+}

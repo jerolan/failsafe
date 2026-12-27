@@ -213,7 +213,7 @@ test("events are in daily partitions, and an old event is not stored again", asy
   const day = await database.sql("select to_char(now() at time zone 'utc', 'YYYYMMDD')");
   expect(await database.sql("select tableoid::regclass from events")).toBe(`events_${day}`);
   // Partitions for the next days exist before they are necessary.
-  expect(Number(await database.sql("select count(*) from pg_inherits where inhparent = 'events'::regclass"))).toBe(8);
+  await expect.poll(() => database.sql("select count(*) from pg_inherits where inhparent = 'events'::regclass")).toBe("8");
 
   await database.sql(
     "create table events_old partition of events for values from ('2020-01-01') to ('2020-01-02'); update events set day = '2020-01-01'",

@@ -18,11 +18,17 @@ type Config struct {
 	Port         int
 	URL          string // public address, without a trailing slash
 	URLIsDefault bool
+	// RetentionDays is how long events stay.
+	RetentionDays int
 	// AllowPrivateWebhooks lets members send alerts to the network of the server.
 	AllowPrivateWebhooks bool
 	// Email is nil if the operator does not configure an SMTP server.
 	Email *email.Server
 }
+
+// maxRetentionDays limits the partitions. PostgreSQL locks each one for each
+// write, and its default lock table has space for a limited number.
+const maxRetentionDays = 365
 
 // Load reads every setting and reports all problems at the same time, so that
 // the operator can fix them in one pass.
@@ -64,6 +70,15 @@ func Load(getenv func(string) string) (Config, error) {
 			invalid("ALLOW_PRIVATE_WEBHOOKS", fmt.Sprintf("is %q. Use true or false", value))
 		}
 		cfg.AllowPrivateWebhooks = allow
+	}
+
+	cfg.RetentionDays = 90
+	if value := getenv("RETENTION_DAYS"); value != "" {
+		days, err := strconv.Atoi(value)
+		if err != nil || days < 1 || days > maxRetentionDays {
+			invalid("RETENTION_DAYS", fmt.Sprintf("is %q. Use a number of days from 1 to %d", value, maxRetentionDays))
+		}
+		cfg.RetentionDays = days
 	}
 
 	cfg.Email = loadEmail(getenv, invalid)

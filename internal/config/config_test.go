@@ -14,7 +14,7 @@ func TestLoadUsesDefaults(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if cfg.Port != 8000 || cfg.URL != "http://localhost:8000" || !cfg.URLIsDefault {
+	if cfg.Port != 8000 || cfg.URL != "http://localhost:8000" || !cfg.URLIsDefault || cfg.RetentionDays != 90 {
 		t.Fatalf("unexpected defaults: %+v", cfg)
 	}
 }
@@ -32,6 +32,9 @@ func TestLoadNamesEachInvalidSetting(t *testing.T) {
 		{"port is too large", map[string]string{"DATABASE_URL": database, "PORT": "70000"}, "PORT"},
 		{"URL has no scheme", map[string]string{"DATABASE_URL": database, "FAILSAFE_URL": "errors.example.com"}, "FAILSAFE_URL"},
 		{"URL has a path", map[string]string{"DATABASE_URL": database, "FAILSAFE_URL": "https://example.com/errors"}, "FAILSAFE_URL"},
+		{"retention is text", map[string]string{"DATABASE_URL": database, "RETENTION_DAYS": "90d"}, "RETENTION_DAYS"},
+		{"retention is zero", map[string]string{"DATABASE_URL": database, "RETENTION_DAYS": "0"}, "RETENTION_DAYS"},
+		{"retention is too long", map[string]string{"DATABASE_URL": database, "RETENTION_DAYS": "366"}, "RETENTION_DAYS"},
 		{"private webhooks is text", map[string]string{"DATABASE_URL": database, "ALLOW_PRIVATE_WEBHOOKS": "maybe"}, "ALLOW_PRIVATE_WEBHOOKS"},
 		{"no SMTP server", map[string]string{"DATABASE_URL": database, "SMTP_FROM": "a@example.com"}, "SMTP_HOST"},
 		{"SMTP server with a port", map[string]string{"DATABASE_URL": database, "SMTP_HOST": "mail:25", "SMTP_FROM": "a@example.com"}, "SMTP_HOST"},

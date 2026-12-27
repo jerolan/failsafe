@@ -114,8 +114,15 @@ func serve() error {
 	}
 
 	go schedule.Every(ctx, pool, "delete expired sessions", time.Hour, identities.DeleteExpired)
-	go schedule.Every(ctx, pool, "create event partitions", time.Hour, store.CreatePartitions)
-	go schedule.Every(ctx, pool, "delete old uploads", time.Hour, maps.DeleteOldChunks)
+	go schedule.Every(ctx, pool, "create event partitions", time.Hour, store.Partitions)
+	go schedule.Every(ctx, pool, "delete expired data", time.Hour, func(ctx context.Context, db schedule.DB) error {
+		// One failure does not stop the others.
+		return errors.Join(
+			store.DeleteExpired(ctx, db, cfg.RetentionDays),
+			alerting.DeleteExpired(ctx, db, cfg.RetentionDays),
+			maps.DeleteExpired(ctx, db, cfg.RetentionDays),
+		)
+	})
 	go schedule.Every(ctx, pool, "evaluate alert rules", 15*time.Second, alerting.Evaluate)
 	var deliveries sync.WaitGroup
 	defer func() {
