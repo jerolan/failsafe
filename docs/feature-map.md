@@ -1,11 +1,18 @@
 # Feature map
 
-This file is the only record of progress. The reference is GlitchTip 7.0.0 ([backend](https://gitlab.com/glitchtip/glitchtip-backend/-/tree/v7.0.0), [frontend](https://gitlab.com/glitchtip/glitchtip-frontend/-/tree/v7.0.0)).
+This file is the only record of progress. The reference for what to build is GlitchTip 7.0.0 ([backend](https://gitlab.com/glitchtip/glitchtip-backend/-/tree/v7.0.0), [frontend](https://gitlab.com/glitchtip/glitchtip-frontend/-/tree/v7.0.0)).
+
+The current behavior of Sentry decides how each feature behaves. Where it differs from GlitchTip, follow Sentry and record the difference in the [reference test](../e2e/tests/reference.spec.ts).
+
+| Stage | Sections | Spec |
+| --- | --- | --- |
+| Parity with GlitchTip | 1 to 7, in order | [#494](https://github.com/jerolan/failsafe/issues/494) |
+| Beyond GlitchTip, toward Sentry | 8 | A new spec, after parity |
 
 ## Increment loop
 
-1. Take the row that is `in progress`. If there is none, take the first open ticket of the current increment that has no open blockers, and mark its rows `in progress`. If the increment has no tickets, take the first `pending` row.
-2. Read how the reference behaves. Implement the feature.
+1. Take the row that is `in progress`. If there is none, take the first open ticket of the current increment that has no open blockers, and mark its rows `in progress`. If the increment has no tickets, take the first `pending` row, and create the tickets of its section under #494.
+2. Read how GlitchTip and Sentry behave. Implement the feature.
 3. Prove it with an automated test against the running image, with a real SDK or a browser.
 4. Mark the row `verified` and link the test. Push to `main`.
 5. When the verified rows make a usable increment, deploy it, check the live service, and mark them `published`.
@@ -106,4 +113,4 @@ This file is the only record of progress. The reference is GlitchTip 7.0.0 ([bac
 
 ## 8. Sentry features
 
-Not planned in detail. After section 7, the maintainer sets the order for session replay, dashboards, profiling, and other features.
+Parity with GlitchTip is complete before this section, and #494 is closed. Not planned in detail. After section 7, the maintainer sets the order for session replay, dashboards, profiling, and other features.
