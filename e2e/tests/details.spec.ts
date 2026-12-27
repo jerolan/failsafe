@@ -118,3 +118,23 @@ test("raw frames use the event platform and show the newest call first outside P
     expect(text!.indexOf("start")).toBeGreaterThan(text!.indexOf("pay"));
   }
 });
+
+test("old payloads and indexed events contribute to one page and one denominator", async ({ server, database }) => {
+  const { setUp } = await import("../harness.ts");
+  const session = await setUp(server);
+  const dsn = dsnFor(await createProject(server, session), server);
+  const ids = Array.from({ length: 56 }, newId);
+  for (const [index, id] of ids.entries()) {
+    const event = { event_id: id, message: "Problem", tags: { region: index === 0 || index === 55 ? "west" : "east" } };
+    expect((await post(dsn, JSON.stringify(event), { endpoint: "store" })).status).toBe(200);
+  }
+  // Simulate a rolling upgrade: all except the newest event lack the column.
+  await database.sql(`update events set search_tags = null where event_id <> '${ids[55]}'`);
+  const path = `${server.url}/internal/issues/SHOP-1`;
+  const headers = { cookie: session.cookie };
+  expect(await (await fetch(`${path}/tags`, { headers })).json()).toMatchObject({ events: 56,
+    tags: [{ key: "region", totalValues: 56, topValues: [{ value: "east", count: 54 }, { value: "west", count: 2 }] }] });
+  const page = await (await fetch(`${path}/events?query=region:west`, { headers })).json();
+  expect(page.events.map((e: { id: string }) => e.id)).toEqual([ids[55], ids[0]]);
+  expect(page.next).toBe("");
+});

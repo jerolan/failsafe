@@ -29,22 +29,23 @@ interface Timeline {
 export function History({ tags }: { tags: boolean }) {
   const path = `/issues/${encodeURIComponent(useParams().issue!)}`;
   const [params, setParams] = useSearchParams();
-  const query = params.get("query") ?? "";
+  const field = tags ? "key" : "query";
+  const query = params.get(field) ?? "";
   const title = tags ? "All tags" : "All events";
   useTitle(title);
-  const url = tags ? `${path}/tags` : `${path}/events?${params}`;
+  const url = `${path}/${tags ? "tags" : "events"}?${params}`;
   const result = useQuery({ queryKey: ["issue", path, url], queryFn: ({ signal }) => api<TagPage | Timeline>(url, { signal }) });
   const data = result.data;
   return <section className="issue-history">
     <h1>{title}</h1>
     <HistoryLinks path={path} />
-    {!tags && <form className="actions" onSubmit={(e) => {
+    <form className="actions" onSubmit={(e) => {
       e.preventDefault();
-      setParams({ query: String(new FormData(e.currentTarget).get("query")).trim() });
+      setParams({ [field]: String(new FormData(e.currentTarget).get("query")).trim() });
     }}>
-      <input key={query} type="search" name="query" aria-label="Search events by tag" defaultValue={query} placeholder="environment:production" />
+      <input key={query} type="search" name="query" aria-label={tags ? "Filter by tag key" : "Search events by tag"} defaultValue={query} placeholder={tags ? "environment" : "environment:production"} />
       <button>Search</button>
-    </form>}
+    </form>
     {result.error ? <ErrorMessage error={result.error} onRetry={() => result.refetch()} /> : !data ? <Loading /> : "tags" in data ? <>
       <p>Share of {data.events.toLocaleString("en")} retained events, including events without the tag.</p>
       {!data.tags.length && <p>No tags found.</p>}

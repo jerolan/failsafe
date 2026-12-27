@@ -38,7 +38,7 @@ func (s *Service) tags(w http.ResponseWriter, r *http.Request) error {
 	if err != nil {
 		return err
 	}
-	rows, err := s.db.Query(r.Context(), `select data
+	rows, err := s.db.Query(r.Context(), `select search_tags, case when search_tags is null then data end
 		from events where issue_id = $1`, i.ID)
 	if err != nil {
 		return err
@@ -46,21 +46,32 @@ func (s *Service) tags(w http.ResponseWriter, r *http.Request) error {
 	defer rows.Close()
 	key := r.URL.Query().Get("key")
 	counts := map[events.Field]int{}
-	total := 0
+	// Bound the distinct strings and map entries retained for sorting and
+	// JSON encoding. Never return a partial distribution as a complete one.
+	remaining := 20 << 20
 	var reader events.TagReader
+	total := 0
 	for rows.Next() {
+		var fields []events.Field
 		var data pgtype.DriverBytes
-		if err := rows.Scan(&data); err != nil {
+		if err := rows.Scan(&fields, &data); err != nil {
 			return err
 		}
-		fields, err := reader.Read(data)
-		if err != nil {
-			return err
+		if data != nil {
+			fields, err = reader.Read(data)
+			if err != nil {
+				return err
+			}
 		}
 		total++
-		// The event reader already resolves duplicate keys, as on the page.
-		for _, f := range fields {
-			if key == "" || f.Key == key {
+		for j, f := range fields {
+			if (key == "" || f.Key == key) && !slices.Contains(fields[:j], f) {
+				if counts[f] == 0 {
+					remaining -= 160 + len(f.Key) + len(f.Value)
+					if remaining < 0 {
+						return httpapi.Fail(http.StatusUnprocessableEntity, "Too many distinct tag values to display together. Filter by a single tag key.")
+					}
+				}
 				counts[f]++
 			}
 		}
@@ -129,50 +140,60 @@ func (s *Service) timeline(w http.ResponseWriter, r *http.Request) error {
 		}
 		f := events.Field{Key: events.TagText(word.key), Value: events.TagText(word.value)}
 		wanted = append(wanted, f)
+		if f.Key == "has" {
+			f = events.Field{Key: f.Value}
+			filter.and("search_tags is null or search_tags @> %s::jsonb", []map[string]string{{"key": f.Key}})
+		} else {
+			filter.and("search_tags is null or search_tags @> %s::jsonb", []events.Field{f})
+		}
 	}
-	// Read only a page when unfiltered. For sparse matches advance in larger
-	// batches, preserving the same index prefix on every daily partition.
+	// Stream through older rows until a full page matches. New rows are
+	// filtered in PostgreSQL before the compressed event crosses the wire.
 	public := strings.HasPrefix(r.URL.Path, "/api/")
-	columns := "data, null::bytea"
+	columns := "case when search_tags is null then data end, null::bytea"
 	if public {
 		columns = "data, originals"
 	}
-	prefix := `select event_id, received_at, ` + columns + ` from events where issue_id = $1`
+	prefix := `select replace(event_id::text, '-', ''), received_at, search_tags, ` + columns + ` from events where issue_id = $1` + filter.where.String()
+	base := len(filter.args)
 	orderBy := " order by received_at " + direction + ", event_id " + direction
+	query := prefix + orderBy
+	// Bound each database read even when old rows require filtering in Go.
 	all := []occurrence{}
 	out := []map[string]any{}
 	more := false
 	var reader events.TagReader
 	limit := pageSize + 1
 	for {
-		query := prefix + filter.where.String() + orderBy + fmt.Sprintf(" limit %d", limit)
-		rows, err := s.db.Query(r.Context(), query, filter.args...)
+		rows, err := s.db.Query(r.Context(), query+fmt.Sprintf(" limit %d", limit), filter.args...)
 		if err != nil {
 			return err
 		}
 		read := 0
-		var id [16]byte
-		var received time.Time
+		var last occurrence
 		for rows.Next() {
 			read++
+			var e occurrence
 			var data, originals pgtype.DriverBytes
-			if err := rows.Scan(&id, &received, &data, &originals); err != nil {
+			if err := rows.Scan(&e.ID, &e.Received, &e.Tags, &data, &originals); err != nil {
 				rows.Close()
 				return err
 			}
-			tags, err := reader.Read(data)
-			if err != nil {
-				rows.Close()
-				return err
-			}
-			if !matches(tags, wanted) {
-				continue
+			last = e
+			if e.Tags == nil {
+				e.Tags, err = reader.Read(data)
+				if err != nil {
+					rows.Close()
+					return err
+				}
+				if !matches(e.Tags, wanted) {
+					continue
+				}
 			}
 			if len(all) == pageSize {
 				more = true
 				break
 			}
-			e := occurrence{hex.EncodeToString(id[:]), received, tags}
 			all = append(all, e)
 			if public {
 				d, err := events.StoredDetail(data, originals)
@@ -190,10 +211,11 @@ func (s *Service) timeline(w http.ResponseWriter, r *http.Request) error {
 		if more || read < limit {
 			break
 		}
+		limit = min(512, limit*4)
+		id, _ := hex.DecodeString(last.ID)
 		// Continue from the last scanned row, not the last match.
-		filter = search{args: []any{i.ID}}
-		filter.and("(received_at, event_id) "+op+" (%s, %s)", received, id)
-		limit = min(1024, limit*4)
+		filter.args = append(filter.args[:base], last.Received, [16]byte(id))
+		query = prefix + fmt.Sprintf(" and (received_at, event_id) %s ($%d, $%d)", op, base+1, base+2) + orderBy
 	}
 	if back {
 		slices.Reverse(all)
@@ -225,13 +247,7 @@ func (s *Service) timeline(w http.ResponseWriter, r *http.Request) error {
 
 func matches(tags, wanted []events.Field) bool {
 	for _, f := range wanted {
-		if !slices.ContainsFunc(tags, func(t events.Field) bool {
-			if t == f || f.Key == "has" && t.Key == f.Value {
-				return true
-			}
-			key := events.TagText(t.Key)
-			return key == f.Key && events.TagText(t.Value) == f.Value || f.Key == "has" && key == f.Value
-		}) {
+		if !slices.Contains(tags, f) && !(f.Key == "has" && slices.ContainsFunc(tags, func(t events.Field) bool { return t.Key == f.Value })) {
 			return false
 		}
 	}

@@ -82,7 +82,7 @@ func (r *TagReader) Read(data []byte) ([]Field, error) {
 	if err := json.Unmarshal(r.plain, &l); err != nil && !errors.As(err, &wrongType) {
 		return nil, err
 	}
-	return l.tags(l.contexts()), nil
+	return (Payload{labels: l}).SearchTags(), nil
 }
 
 // StoredDetail reads one row of the event list.
