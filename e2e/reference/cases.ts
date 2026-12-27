@@ -189,3 +189,30 @@ export const searches = [
   "query=release:billing@2.0.1+charge",
   "query=nothing-has-this",
 ];
+
+/** Changes the status of an issue between events. Returns the status after each step. */
+export async function lifecycle(dsn: string, set: (status: string) => Promise<unknown>, read: () => Promise<string>): Promise<string[]> {
+  const steps: string[] = [];
+  const send = async (n: number) => {
+    const { hostname, port, username, pathname } = new URL(dsn);
+    const response = await fetch(`http://${hostname}:${port}/api${pathname}/envelope/?sentry_key=${username}`, {
+      method: "POST",
+      body: `{}\n${item(`{"event_id":"${id(n)}","message":"Status","platform":"other"}`)}`,
+    });
+    if (!response.ok) throw new Error(`The event was not accepted: ${response.status}`);
+  };
+  const step = async (name: string, action: Promise<unknown>) => {
+    await action;
+    steps.push(`${name}: ${await read()}`);
+  };
+  await step("first event", send(501));
+  await step("resolve", set("resolved"));
+  await step("same event again", send(501));
+  await step("new event after resolve", send(502));
+  await step("ignore", set("ignored"));
+  await step("new event after ignore", send(503));
+  await step("resolve the ignored issue", set("resolved"));
+  await step("reopen", set("unresolved"));
+  await step("new event after reopen", send(504));
+  return steps;
+}

@@ -194,6 +194,8 @@ const insertIssues = `
 // The primary key stops duplicates in one day, also between replicas. The
 // search in all partitions stops an event that is sent again on another day.
 //
+// Only a new event opens a resolved issue again.
+//
 // PostgreSQL adds the tags last. The rows of their issues are locked by then,
 // so two transactions cannot add tags to one issue at the same time.
 const insertEvents = `
@@ -227,7 +229,9 @@ const insertEvents = `
 		select i.id, added.events from issues i join added on added.issue_id = i.id order by i.id for no key update of i
 	)
 	update issues i set event_count = i.event_count + locked.events,
-		first_seen = least(i.first_seen, now()), last_seen = greatest(i.last_seen, now())
+		first_seen = least(i.first_seen, now()), last_seen = greatest(i.last_seen, now()),
+		regressed_at = case i.status when 'resolved' then now() else i.regressed_at end,
+		status = case i.status when 'resolved' then 'unresolved' else i.status end
 	from locked where i.id = locked.id`
 
 // temporary tells whether the same write can succeed later. An answer from

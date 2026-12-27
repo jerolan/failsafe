@@ -4,6 +4,7 @@ import (
 	"encoding/hex"
 	"fmt"
 	"net/url"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -13,6 +14,10 @@ import (
 )
 
 const pageSize = 50
+
+var statuses = []string{"unresolved", "resolved", "ignored"}
+
+const statusNames = "unresolved, resolved, or ignored"
 
 var periods = map[string]time.Duration{
 	"1h": time.Hour, "24h": 24 * time.Hour, "7d": 7 * 24 * time.Hour, "14d": 14 * 24 * time.Hour, "30d": 30 * 24 * time.Hour, "90d": 90 * 24 * time.Hour,
@@ -63,14 +68,13 @@ func (s *search) filter(q url.Values, now time.Time) error {
 	if environment := q.Get("environment"); environment != "" {
 		s.and(hasTag, "environment", events.TagText(environment))
 	}
-	switch status := q.Get("status"); status {
-	case "":
+	switch status := q.Get("status"); {
+	case status == "":
 		s.and("i.status = 'unresolved'")
-	case "unresolved", "resolved", "ignored":
+	case slices.Contains(statuses, status):
 		s.and("i.status = %s", status)
-	case "all":
-	default:
-		return httpapi.Invalid("status", "The status must be unresolved, resolved, ignored, or all")
+	case status != "all":
+		return httpapi.Invalid("status", "The status must be all, "+statusNames)
 	}
 	if period := q.Get("period"); period != "" {
 		length, ok := periods[period]

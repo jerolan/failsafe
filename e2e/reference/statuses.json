@@ -1,0 +1,11 @@
+[
+ "first event: unresolved",
+ "resolve: resolved",
+ "same event again: resolved",
+ "new event after resolve: unresolved",
+ "ignore: ignored",
+ "new event after ignore: ignored",
+ "resolve the ignored issue: resolved",
+ "reopen: unresolved",
+ "new event after reopen: unresolved"
+]

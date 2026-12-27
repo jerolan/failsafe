@@ -1,0 +1,32 @@
+# Resolve, ignore, and reopen issues
+
+A developer keeps the list for open work, and sees when a resolved problem returns.
+
+## Sub-features
+
+- Resolve, ignore, or reopen one issue on its page, or several issues in the list.
+- The list shows only unresolved issues by default.
+- A new event opens a resolved issue again and marks it with "Regression". The mark goes away when a developer changes the status.
+- A new event does not open an ignored issue. It only counts.
+- An event that arrives again changes nothing.
+
+## How to get to it (user POV)
+
+Log in and open `/issues`. Each issue has a check box. The buttons "Resolve", "Ignore", and "Reopen" are above the list and on the page of an issue.
+
+## Driving it with real SDKs
+
+1. `instance.sh setup`, then `dsn=$(instance.sh dsn)`.
+2. `cd e2e`, then `node sdks.ts <sdk> <kind> "$dsn"` for `python crash`, `python rich`, and `node rich`.
+3. Open "ValueError: Invoice has no lines" and select "Resolve". The page says "Resolved", and the list does not have the issue.
+4. Send `python crash` again. The issue is in the list with "Regression", and its page has the time.
+5. In the list, select the other two issues and "Ignore". A message says "Ignored 2 issues".
+6. Send `python rich` again. The issue stays out of the list. The status "Ignored" shows it with 2 events.
+7. Look at the list at 390 px width too.
+
+Automated proof: `cd e2e && npx playwright test status`.
+
+## Gotchas
+
+- "Select all" selects the issues of this page, 50 or fewer.
+- An event that an SDK kept while it was offline opens a resolved issue too, because the server uses the time of arrival. GlitchTip does the same.

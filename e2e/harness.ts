@@ -173,6 +173,8 @@ export async function createProject(server: Server, session: { cookie: string },
 }
 
 export interface Issue {
+  status: string;
+  regressed_at: string | null;
   id: number;
   title: string;
   level: string;

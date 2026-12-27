@@ -455,6 +455,63 @@ form {
   margin-top: 12px;
 }
 
+.selection,
+.actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+
+.selection {
+  margin-bottom: 8px;
+  padding-left: 15px;
+}
+
+.selection label {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-right: 8px;
+}
+
+input[type="checkbox"] {
+  width: 16px;
+  height: 16px;
+  margin: 0;
+  accent-color: var(--accent);
+}
+
+.issue {
+  display: flex;
+  gap: 10px;
+}
+
+.issue input {
+  flex: none;
+  margin-top: 3px;
+}
+
+.regression {
+  color: var(--danger);
+  font-weight: 600;
+}
+
+small .regression {
+  margin-right: 8px;
+}
+
+.toast {
+  position: fixed;
+  right: 24px;
+  bottom: 24px;
+  margin: 0;
+  padding: 10px 14px;
+  border-radius: 6px;
+  background: var(--text);
+  color: var(--surface);
+}
+
 .issues {
   width: 100%;
   border: 1px solid var(--line);

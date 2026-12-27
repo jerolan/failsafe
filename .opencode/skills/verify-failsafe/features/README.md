@@ -10,5 +10,6 @@ One file for each feature that a person or an SDK can use. A file explains how t
 | Send error events | [ingestion.md](ingestion.md) |
 | Group events into issues | [issues.md](issues.md) |
 | Find issues | [search.md](search.md) |
+| Resolve, ignore, and reopen issues | [status.md](status.md) |
 | Read an issue | [event-details.md](event-details.md) |
 | Publish and deploy | [deployment.md](deployment.md) |

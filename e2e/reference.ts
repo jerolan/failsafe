@@ -5,7 +5,7 @@ import { writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { setTimeout as sleep } from "node:timers/promises";
 import { docker, until } from "./harness.ts";
-import { cases, observe, searches } from "./reference/cases.ts";
+import { cases, lifecycle, observe, searches } from "./reference/cases.ts";
 
 const image = "glitchtip/glitchtip:7.0.0";
 const network = "failsafe-reference";
@@ -17,8 +17,11 @@ const token = "d".repeat(64);
 
 export const manage = (code: string) => docker("exec", app, "python", "manage.py", "shell", "-v", "0", "-c", code);
 
-export const api = async (path: string) => {
-  const response = await fetch(`${url}/api/0/${path}`, { headers: { Authorization: `Bearer ${token}` } });
+export const api = async (path: string, change?: unknown) => {
+  const response = await fetch(`${url}/api/0/${path}`, {
+    headers: { Authorization: `Bearer ${token}`, "Content-Type": "application/json" },
+    ...(change !== undefined && { method: "PUT", body: JSON.stringify(change) }),
+  });
   if (!response.ok) throw new Error(`${path}: ${response.status} ${await response.text()}`);
   return response.json();
 };
@@ -40,7 +43,7 @@ for _ in range(${count}):
   }));
 }
 
-/** Stores the behavior of a new GlitchTip in `reference/ingest.json`, `events.json`, and `searches.json`. */
+/** Stores the behavior of a new GlitchTip in `reference/ingest.json`, `events.json`, `searches.json`, and `statuses.json`. */
 async function record() {
   await down();
   await up();
@@ -86,6 +89,17 @@ for id in [${projects.slice(0, names.length).map(({ id }) => id)}]:
     found[search] = issues.map(({ title, project }) => `${slugs.get(project.slug)} | ${title}`).sort();
   }
   await writeFile(join(import.meta.dirname, "reference/searches.json"), `${JSON.stringify(found, null, 1)}\n`);
+  const [one] = await createProjects(1);
+  const issue = async () => (await api(`organizations/org/issues/?project=${one!.id}&query=`))[0] as { id: string; status: string };
+  const statuses = await lifecycle(
+    one!.dsn,
+    async (status) => api(`issues/${(await issue()).id}/`, { status }),
+    async () => {
+      await sleep(8_000);
+      return (await issue()).status;
+    },
+  );
+  await writeFile(join(import.meta.dirname, "reference/statuses.json"), `${JSON.stringify(statuses, null, 1)}\n`);
   await writeFile(join(import.meta.dirname, "reference/events.json"), `${JSON.stringify(Object.fromEntries(events), null, 1)}\n`);
 }
 

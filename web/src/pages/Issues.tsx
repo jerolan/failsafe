@@ -1,19 +1,26 @@
 import { keepPreviousData, useQuery } from "@tanstack/react-query";
-import { type FormEvent, useState } from "react";
+import { type FormEvent, useEffect, useState } from "react";
 import { Link, useSearchParams } from "react-router";
-import { api, type IssuePage, projectsQuery } from "../api";
+import { api, type IssuePage, projectsQuery, type Status } from "../api";
 import { Empty, ErrorMessage, Loading } from "../components/feedback";
+import { StatusButtons } from "../components/StatusButtons";
 import { Time } from "../components/Time";
 import { useTitle } from "../title";
 
 const statuses = { "": "Unresolved", resolved: "Resolved", ignored: "Ignored", all: "All" };
 const periods = { "": "Any time", "1h": "Last hour", "24h": "Last 24 hours", "7d": "Last 7 days", "14d": "Last 14 days", "30d": "Last 30 days", "90d": "Last 90 days" };
 const sorts = { "": "Last seen", first_seen: "First seen", events: "Events" };
+const changes = { unresolved: "Reopened", resolved: "Resolved", ignored: "Ignored" };
 const filters = ["query", "project", "environment", "status", "period", "start", "end"];
 
 export function Issues() {
   useTitle("Issues");
   const [params, setParams] = useSearchParams();
+  const [changed, setChanged] = useState("");
+  useEffect(() => {
+    const timer = setTimeout(() => setChanged(""), 6_000);
+    return () => clearTimeout(timer);
+  }, [changed]);
   const projects = useQuery(projectsQuery);
   const list = useQuery({
     queryKey: ["issues", params.toString()],
@@ -46,6 +53,7 @@ export function Issues() {
   }
   // A new filter or order starts at the first page.
   const change = (changes: Record<string, string>) => {
+    setChanged("");
     const next = new URLSearchParams(params);
     for (const [name, value] of Object.entries({ ...changes, after: "", before: "" })) {
       if (value) next.set(name, value);
@@ -76,8 +84,11 @@ export function Issues() {
           )}
         </Empty>
       ) : (
-        <Table page={list.data} params={params} />
+        <Table key={params.toString()} page={list.data} params={params} onChanged={(status, count) => setChanged(`${changes[status]} ${count === 1 ? "1 issue" : `${count} issues`}`)} />
       )}
+      <p className="toast" role="status" hidden={!changed}>
+        {changed}
+      </p>
     </>
   );
 }
@@ -142,7 +153,11 @@ function Choice({ label, value, options, onChange }: { label: string; value: str
   );
 }
 
-function Table({ page, params }: { page: IssuePage; params: URLSearchParams }) {
+function Table({ page, params, onChanged }: { page: IssuePage; params: URLSearchParams; onChanged: (status: Status, count: number) => void }) {
+  const [checked, setChecked] = useState<ReadonlySet<number>>(new Set());
+  // New data can remove a selected issue from the page.
+  const selected = page.issues.map(({ id }) => id).filter((id) => checked.has(id));
+  const all = selected.length === page.issues.length;
   const move = (name: "after" | "before", cursor: string) => {
     const next = new URLSearchParams(params);
     next.delete("after");
@@ -152,6 +167,27 @@ function Table({ page, params }: { page: IssuePage; params: URLSearchParams }) {
   };
   return (
     <>
+      <div className="selection">
+        <label>
+          <input
+            type="checkbox"
+            checked={all}
+            ref={(box) => {
+              if (box) box.indeterminate = selected.length > 0 && !all;
+            }}
+            onChange={() => setChecked(new Set(all ? [] : page.issues.map(({ id }) => id)))}
+          />
+          Select all
+        </label>
+        <StatusButtons
+          ids={selected}
+          onChanged={(status, count) => {
+            setChecked(new Set());
+            onChanged(status, count);
+          }}
+        />
+        {selected.length > 0 && <span>{selected.length} selected</span>}
+      </div>
       <table className="issues">
         <thead>
           <tr>
@@ -168,10 +204,27 @@ function Table({ page, params }: { page: IssuePage; params: URLSearchParams }) {
           {page.issues.map((issue) => (
             <tr key={issue.id} data-level={issue.level}>
               <td>
-                <Link className="title" to={`/issues/${issue.id}`}>
-                  {issue.title}
-                </Link>
-                <small>{[issue.level, issue.status !== "unresolved" && issue.status, issue.culprit].filter(Boolean).join(" · ")}</small>
+                <div className="issue">
+                  <input
+                    type="checkbox"
+                    aria-label={issue.title}
+                    checked={checked.has(issue.id)}
+                    onChange={() => {
+                      const next = new Set(checked);
+                      if (!next.delete(issue.id)) next.add(issue.id);
+                      setChecked(next);
+                    }}
+                  />
+                  <div>
+                    <Link className="title" to={`/issues/${issue.id}`}>
+                      {issue.title}
+                    </Link>
+                    <small>
+                      {issue.regressed_at && <span className="regression">Regression</span>}{" "}
+                      {[issue.level, issue.status !== "unresolved" && issue.status, issue.culprit].filter(Boolean).join(" · ")}
+                    </small>
+                  </div>
+                </div>
               </td>
               <td>
                 <Link to={`/projects/${issue.project.slug}`}>{issue.project.name}</Link>

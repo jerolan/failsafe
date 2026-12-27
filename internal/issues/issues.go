@@ -18,7 +18,7 @@ import (
 	"github.com/jerolan/failsafe/internal/identity"
 )
 
-// Service reads issues. The package events creates them.
+// Service reads issues and changes their status. The package events creates them.
 type Service struct{ db *pgxpool.Pool }
 
 // New returns the issue service.
@@ -35,6 +35,8 @@ type Issue struct {
 	EventCount int64     `json:"event_count"`
 	FirstSeen  time.Time `json:"first_seen"`
 	LastSeen   time.Time `json:"last_seen"`
+	// RegressedAt is the time of the event that opened the resolved issue again.
+	RegressedAt *time.Time `json:"regressed_at"`
 }
 
 // Project is the project of an issue.
@@ -47,6 +49,7 @@ type Project struct {
 // Register adds the routes of the private API.
 func (s *Service) Register(mux *http.ServeMux) {
 	mux.Handle("GET /internal/issues", httpapi.Handler(s.list))
+	mux.Handle("PATCH /internal/issues", httpapi.Handler(s.change))
 	mux.Handle("GET /internal/environments", httpapi.Handler(s.environments))
 	mux.Handle("GET /internal/issues/{issue}", httpapi.Handler(s.get))
 	mux.Handle("GET /internal/issues/{issue}/events/{event}", httpapi.Handler(s.event))
@@ -55,12 +58,12 @@ func (s *Service) Register(mux *http.ServeMux) {
 // An issue has no events if two different events with one ID arrived at the
 // same time.
 const selectIssues = `
-	select i.id, i.title, i.culprit, i.level, i.status, p.id, p.name, p.slug, i.event_count, i.first_seen, i.last_seen
+	select i.id, i.title, i.culprit, i.level, i.status, p.id, p.name, p.slug, i.event_count, i.first_seen, i.last_seen, i.regressed_at
 	from issues i join projects p on p.id = i.project_id
 	where p.organization_id = $1 and i.event_count > 0 `
 
 func scan(row pgx.CollectableRow) (i Issue, err error) {
-	err = row.Scan(&i.ID, &i.Title, &i.Culprit, &i.Level, &i.Status, &i.Project.ID, &i.Project.Name, &i.Project.Slug, &i.EventCount, &i.FirstSeen, &i.LastSeen)
+	err = row.Scan(&i.ID, &i.Title, &i.Culprit, &i.Level, &i.Status, &i.Project.ID, &i.Project.Name, &i.Project.Slug, &i.EventCount, &i.FirstSeen, &i.LastSeen, &i.RegressedAt)
 	return i, err
 }
 
@@ -88,6 +91,43 @@ func (s *Service) get(w http.ResponseWriter, r *http.Request) error {
 		return err
 	}
 	return httpapi.Write(w, http.StatusOK, issue)
+}
+
+// maxChanges is how many issues one request can change.
+const maxChanges = 1000
+
+// change gives one status to all issues in the request.
+func (s *Service) change(w http.ResponseWriter, r *http.Request) error {
+	var input struct {
+		IDs    []int64 `json:"ids"`
+		Status string  `json:"status"`
+	}
+	if err := httpapi.Read(w, r, &input); err != nil {
+		return err
+	}
+	if len(input.IDs) == 0 || len(input.IDs) > maxChanges {
+		return httpapi.Invalid("ids", fmt.Sprintf("Select from 1 to %d issues", maxChanges))
+	}
+	if !slices.Contains(statuses, input.Status) {
+		return httpapi.Invalid("status", "The status must be "+statusNames)
+	}
+	// Events lock issues in the same order, so they do not block each other.
+	tag, err := s.db.Exec(r.Context(), `
+		with selected as (
+			select i.id from issues i join projects p on p.id = i.project_id
+			where p.organization_id = $1 and i.id = any($2)
+			order by i.id for no key update of i
+		)
+		update issues i set status = $3, regressed_at = case i.status when $3 then i.regressed_at end
+		from selected where i.id = selected.id`, identity.From(r.Context()).Organization.ID, input.IDs, input.Status)
+	if err != nil {
+		return err
+	}
+	if tag.RowsAffected() == 0 {
+		return httpapi.ErrNotFound
+	}
+	w.WriteHeader(http.StatusNoContent)
+	return nil
 }
 
 // event returns one event of an issue. The ID "latest" is the last event.

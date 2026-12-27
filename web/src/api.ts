@@ -53,16 +53,20 @@ export interface Project {
 
 export const projectsQuery = queryOptions({ queryKey: ["projects"], queryFn: ({ signal }) => api<Project[]>("/projects", { signal }) });
 
+export type Status = "unresolved" | "resolved" | "ignored";
+
 export interface Issue {
   id: number;
   title: string;
   culprit: string;
   level: string;
-  status: "unresolved" | "resolved" | "ignored";
+  status: Status;
   project: { name: string; slug: string };
   event_count: number;
   first_seen: string;
   last_seen: string;
+  /** The time of the event that opened the resolved issue again. */
+  regressed_at: string | null;
 }
 
 export interface IssuePage {
