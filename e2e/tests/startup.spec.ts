@@ -184,6 +184,8 @@ test("the grouping migration preserves resolved events and accepts old and new w
   await database.sql(await readFile(join(folder, files[upgrade]!), "utf8"));
   expect(await database.sql(legacy)).toBe(before);
   expect(await database.sql("select grouping_hash is null from events")).toBe("t");
+  expect(await database.sql(`select h.issue_id from issues i join issue_hashes h
+    on h.project_id = i.project_id and h.hash = i.fingerprint`)).toBe("1");
   await database.sql(`
     insert into issues (project_id, fingerprint, title, culprit, level, first_seen, last_seen)
       values (1, gen_random_uuid(), 'Old writer', '', 'error', now(), now());

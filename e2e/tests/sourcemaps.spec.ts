@@ -186,7 +186,8 @@ test("events are stored if the browser closes the page before the answer", async
   page.abort();
   for (const answer of await Promise.allSettled(answers)) expect(answer.status).toBe("rejected");
   await slow;
-  await until("all events arrive", async () => (await listIssues(server, session)).length === 12);
+  await until("all events arrive", async () => (await listIssues(server, session))[0]?.event_count === 12);
+  expect(await listIssues(server, session)).toHaveLength(1);
 });
 
 test("the largest source maps do not stop a server with 512 MB", { tag: "@alone" }, async ({ database }) => {
@@ -234,6 +235,9 @@ test("an event without a usable source map stays readable and shows the reason",
   await writeFile(map, JSON.stringify(content));
   await run("2", server, token, "sourcemaps", "upload", folder);
   const fixed = await fail(page, folder, server, session, project);
+  expect(fixed.issue.id).not.toBe(invalid.issue.id);
+  const original = await fetch(`${server.url}/internal/issues/${invalid.issue.id}/events/latest`, { headers: { cookie: session.cookie } });
+  expect((await original.json()).exceptions[0].frames[0].problem).toContain("is not valid");
   expect(fixed.frames[0]).toMatchObject({ function: "countItems", problem: "" });
 });
 

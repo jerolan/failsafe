@@ -188,7 +188,7 @@ if (import.meta.main) {
     await page.waitForTimeout(2500);
     await browser.close();
   } else {
-    // TEXT changes the text of the Python message.
-    console.log(await runSdk(sdk as ServerSdk, name, dsn, process.env.TEXT ? { TEXT: process.env.TEXT } : {}));
+    // Pass only the named fixture inputs through to the SDK.
+    console.log(await runSdk(sdk as ServerSdk, name, dsn, Object.fromEntries(["TEXT", "ROUTE", "REFUND"].flatMap(key => process.env[key] ? [[key, process.env[key]]] : []))));
   }
 }

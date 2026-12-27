@@ -125,3 +125,18 @@ test("replicas join overlapping stacks once and keep the newest summary on repla
     await docker("rm", "-f", second.container);
   }
 });
+
+test("a race between different payloads for one ID leaves no empty issue", async ({ server, database }) => {
+  const session = await setUp(server);
+  const project = await createProject(server, session);
+  const second = await Server.start(database);
+  try {
+    const id = newId();
+    const results = await Promise.all(Array.from({ length: 32 }, (_, i) =>
+      post(dsnFor(project, i % 2 ? server : second), envelope(id, problem(i)))));
+    expect(new Set(results.map(({ status }) => status))).toEqual(new Set([200]));
+    expect(await database.sql("select count(*), sum(event_count), (select count(*) from issue_hashes) from issues")).toBe("1|1|1");
+  } finally {
+    await docker("rm", "-f", second.container);
+  }
+});
