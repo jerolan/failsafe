@@ -126,9 +126,12 @@ export class Server {
     return stdout + stderr;
   }
 
-  /** The operator reads the setup code in the server log. */
-  async setupCode() {
-    return (await this.logs()).match(/\/setup#(\w+)/)![1]!;
+  /**
+   * The operator reads the setup code in the server log. The server writes it
+   * before it is ready, but Docker can show it a moment later.
+   */
+  setupCode() {
+    return until("the log shows the setup code", async () => (await this.logs()).match(/\/setup#(\w+)/)?.[1]);
   }
 
   /** Waits for a server that must refuse to start, and returns its message. */
