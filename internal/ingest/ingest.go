@@ -5,7 +5,6 @@ import (
 	"context"
 	"crypto/rand"
 	"encoding/hex"
-	"encoding/json"
 	"errors"
 	"log/slog"
 	"net/http"
@@ -200,21 +199,18 @@ func (s *Service) legacy(ctx context.Context, project int64, body []byte) (any, 
 }
 
 func (s *Service) add(ctx context.Context, project int64, payload []byte, envelopeID string) (string, error) {
-	var fields struct {
-		EventID any `json:"event_id"`
-	}
-	if !object(payload) || json.Unmarshal(payload, &fields) != nil {
+	event, err := events.Read(payload)
+	if err != nil {
 		return "", errEvent
 	}
-	own, _ := fields.EventID.(string)
-	id, ok := parseID(own)
+	id, ok := parseID(event.EventID)
 	if !ok {
 		id, ok = parseID(envelopeID)
 	}
 	if !ok {
 		_, _ = rand.Read(id[:])
 	}
-	return hex.EncodeToString(id[:]), s.store.Add(ctx, events.Event{ProjectID: project, ID: id, JSON: payload})
+	return hex.EncodeToString(id[:]), s.store.Add(ctx, events.Event{ProjectID: project, ID: id, JSON: payload, Summary: event.Summary()})
 }
 
 // parseID reads a UUID with or without dashes.

@@ -52,3 +52,14 @@ export interface Project {
 }
 
 export const projectsQuery = queryOptions({ queryKey: ["projects"], queryFn: ({ signal }) => api<Project[]>("/projects", { signal }) });
+
+export interface Issue {
+  id: number;
+  title: string;
+  culprit: string;
+  level: string;
+  project: { name: string; slug: string };
+  event_count: number;
+  first_seen: string;
+  last_seen: string;
+}

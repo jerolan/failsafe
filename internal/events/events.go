@@ -34,6 +34,7 @@ type Event struct {
 	ProjectID int64
 	ID        [16]byte
 	JSON      []byte
+	Summary   Summary
 }
 
 // Store writes events in batches. Events that arrive together share one
@@ -135,11 +136,12 @@ func (s *Store) save(batch []pending) {
 func (s *Store) insert(batch []pending) error {
 	// All replicas take row locks in the same order.
 	slices.SortFunc(batch, func(a, b pending) int { return bytes.Compare(a.ID[:], b.ID[:]) })
-	projects := make([]int64, len(batch))
-	ids := make([][16]byte, len(batch))
-	data := make([][]byte, len(batch))
+	n := len(batch)
+	projects, ids, data := make([]int64, n), make([][16]byte, n), make([][]byte, n)
+	fingerprints, titles, culprits, levels := make([][16]byte, n), make([]string, n), make([]string, n), make([]string, n)
 	for i, e := range batch {
 		projects[i], ids[i], data[i] = e.ProjectID, e.ID, e.data
+		fingerprints[i], titles[i], culprits[i], levels[i] = e.Summary.Fingerprint, e.Summary.Title, e.Summary.Culprit, e.Summary.Level
 	}
 	var err error
 	for attempt := range attempts {
@@ -148,7 +150,11 @@ func (s *Store) insert(batch []pending) error {
 		}
 		// The client may leave, but its event still gets stored.
 		ctx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
-		_, err = s.db.Exec(ctx, insertEvents, projects, ids, data)
+		// PostgreSQL runs one batch as one transaction.
+		var both pgx.Batch
+		both.Queue(insertIssues, projects, ids, fingerprints, titles, culprits, levels)
+		both.Queue(insertEvents, projects, ids, fingerprints, data)
+		err = s.db.SendBatch(ctx, &both).Close()
 		cancel()
 		if err == nil || !temporary(err) {
 			return err
@@ -158,20 +164,43 @@ func (s *Store) insert(batch []pending) error {
 	return err
 }
 
+// insertIssues creates the issues that are missing, without events yet. If
+// another replica creates the same issue, it waits for that transaction.
+const insertIssues = `
+	insert into issues (project_id, fingerprint, title, culprit, level, first_seen, last_seen)
+	select distinct on (n.project_id, n.fingerprint) n.project_id, n.fingerprint, n.title, n.culprit, n.level, now(), now()
+	from unnest($1::bigint[], $2::uuid[], $3::uuid[], $4::text[], $5::text[], $6::text[])
+		as n (project_id, event_id, fingerprint, title, culprit, level)
+	where not exists (select from issues i where i.project_id = n.project_id and i.fingerprint = n.fingerprint)
+		and not exists (select from events e where e.project_id = n.project_id and e.event_id = n.event_id)
+	order by n.project_id, n.fingerprint
+	on conflict do nothing`
+
+// insertEvents stores the events and counts only the new ones.
+//
 // The primary key stops duplicates in one day, also between replicas. The
 // search in all partitions stops an event that is sent again on another day.
 const insertEvents = `
 	with fresh as (
-		insert into events (day, project_id, event_id, received_at, data)
-		select (now() at time zone 'utc')::date, n.project_id, n.event_id, now(), n.data
-		from unnest($1::bigint[], $2::uuid[], $3::bytea[]) as n (project_id, event_id, data)
+		insert into events (day, project_id, event_id, issue_id, received_at, data)
+		select (now() at time zone 'utc')::date, n.project_id, n.event_id, i.id, now(), n.data
+		from unnest($1::bigint[], $2::uuid[], $3::uuid[], $4::bytea[]) as n (project_id, event_id, fingerprint, data)
+		join issues i on i.project_id = n.project_id and i.fingerprint = n.fingerprint
 		where not exists (select from events e where e.project_id = n.project_id and e.event_id = n.event_id)
 		order by n.event_id
 		on conflict do nothing
-		returning project_id
+		returning project_id, issue_id
+	), first_events as (
+		update projects set first_event_at = now()
+		where first_event_at is null and id in (select project_id from fresh)
+	), added as (
+		select issue_id, count(*) as events from fresh group by issue_id
+	), locked as (
+		select i.id, added.events from issues i join added on added.issue_id = i.id order by i.id for no key update of i
 	)
-	update projects set first_event_at = now()
-	where first_event_at is null and id in (select project_id from fresh)`
+	update issues i set event_count = i.event_count + locked.events,
+		first_seen = least(i.first_seen, now()), last_seen = greatest(i.last_seen, now())
+	from locked where i.id = locked.id`
 
 // temporary tells whether the same write can succeed later. An answer from
 // PostgreSQL about the data itself is final.

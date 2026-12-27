@@ -18,7 +18,7 @@ Copy the DSN from the project page into the application. The project page says "
 
 1. `instance.sh setup`, then `dsn=$(instance.sh dsn)`. Open `/projects/demo` in the browser and keep it open.
 2. `cd e2e && node sdks.ts python crash "$dsn"`. The page shows "The first event arrived on" within 2 seconds.
-3. Use other senders in the same way: `node`, `python`, `python-1` (store endpoint), `go`, `browser`, or `cli`. The cases are `crash`, `rich`, `message`, and `telemetry`. `cli` ignores the case.
+3. Use other senders in the same way: `node`, `python`, `python-1` (store endpoint), `go`, `browser`, or `cli`. The cases are `crash`, `rich`, `message`, `telemetry`, and `fingerprint` (only `node`). `cli` ignores the case.
 4. Change one character of the key in the DSN. The SDK sends, but nothing arrives.
 
 Automated proof: `cd e2e && npx playwright test ingest reference`.

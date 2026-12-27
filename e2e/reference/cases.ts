@@ -41,6 +41,58 @@ const raw = (name: string, options: Raw | ((dsn: URL, other: URL) => Raw)): Case
   },
 });
 
+const frames = '"stacktrace":{"frames":[{"module":"app.cart","filename":"cart.py","function":"load","in_app":true},{"module":"lib.http","filename":"http.py","function":"send","in_app":false}]}';
+const error = (type: string, value: string, extra = "") => `{"type":"${type}","value":"${value}"${extra}}`;
+const failed = (exceptions: string, extra = "") => `{"platform":"python","exception":{"values":[${exceptions}]}${extra}}`;
+const bad = failed(error("ValueError", "Bad cart", `,${frames}`));
+
+/** Sends events to one project, to see which ones share an issue. */
+let next = 1000;
+const group = (name: string, ...events: string[]): Case => {
+  const items = events.map((text) => item(text.replace("{", `{"event_id":"${id(next++)}"${text === "{}" ? "" : ","}`)));
+  return {
+    name: `group: ${name}`,
+    // GlitchTip processes one envelope at a time, so the first event always names the issue.
+    send: raw(name, { body: `{}\n${items.join("")}` }).send,
+  };
+};
+
+const grouping = [
+  group("equal errors", bad, bad),
+  group("different text", bad, bad.replace("Bad cart", "Bad order")),
+  group("different type", bad, bad.replace("ValueError", "TypeError")),
+  group("different function of the application", bad, bad.replace("load", "save")),
+  group("different function of a library", bad, bad.replace("send", "receive")),
+  group("different transaction", bad.replace("{", '{"transaction":"/a",'), bad.replace("{", '{"transaction":"/b",')),
+  group("other data", bad, bad.replace("{", '{"release":"2.0","level":"fatal","user":{"id":"7"},')),
+  group("fingerprint joins", ...["Bad cart", "Bad order"].map((text) => bad.replace("Bad cart", text).replace("{", '{"fingerprint":["cart"],'))),
+  group("fingerprint splits", ...["a", "b"].map((part) => bad.replace("{", `{"fingerprint":["${part}"],`))),
+  group("default fingerprint", bad, bad.replace("{", '{"fingerprint":["{{ default }}"],')),
+  group("default fingerprint without spaces", bad, bad.replace("{", '{"fingerprint":["{{default}}"],')),
+  group("default fingerprint and more", bad, ...["a", "b"].map((part) => bad.replace("{", `{"fingerprint":["{{ default }}","${part}"],`))),
+  group("default fingerprint and more, different errors", ...["Bad cart", "Bad order"].map((text) => bad.replace("Bad cart", text).replace("{", '{"fingerprint":["{{ default }}","a"],'))),
+  group("fingerprint parts that join to equal text", bad.replace("{", '{"fingerprint":["ab","c"],'), bad.replace("{", '{"fingerprint":["a","bc"],')),
+  group("fingerprint with a number", bad.replace("{", '{"fingerprint":[404],'), bad.replace("{", '{"fingerprint":["404"],')),
+  group("empty fingerprint", bad, bad.replace("{", '{"fingerprint":[],')),
+  group("chained errors", failed(`${error("KeyError", "a")},${error("ValueError", "Bad cart", `,${frames}`)}`)),
+  group("error with more than one line", failed(error("ValueError", "Line 1\\nLine 2"))),
+  group("long error", failed(error("ValueError", "ñ".repeat(300)))),
+  group("error without a value", failed('{"type":"ValueError"}')),
+  group("error without a type", failed('{"value":"Bad cart"}')),
+  group("javascript error", '{"platform":"javascript","exception":{"values":[{"type":"TypeError","value":"x is not a function","stacktrace":{"frames":[{"filename":"/app.js","function":"run","in_app":true}]}}]}}'),
+  group("synthetic error", failed(error("Error", "Stock is low", `,"mechanism":{"type":"generic","synthetic":true},${frames}`))),
+  group("synthetic error without a value", failed(`{"type":"Error","mechanism":{"type":"generic","synthetic":true},${frames}}`)),
+  group("stack trace only in the thread", '{"platform":"go","exception":[{"type":"Error","value":"x"}],"threads":{"values":[{"id":"1","current":true,"crashed":true,' + frames + "}]}}"),
+  group("messages with different levels", '{"message":"Stock is low","level":"warning"}', '{"message":"Stock is low","level":"info"}'),
+  group("message with parameters", '{"logentry":{"message":"%s has %d","params":["Shop",3]}}', '{"logentry":{"message":"%s has %d","params":["Shop",4]}}'),
+  group("formatted message", '{"logentry":{"formatted":"Shop has 3","message":"%s has %d","params":["Shop",3]}}'),
+  group("message with more than one line", '{"message":"Line 1\\nLine 2"}'),
+  group("message with a URL", '{"message":"Stock is low","request":{"url":"https://shop.example/cart"}}'),
+  group("message and error with equal text", '{"message":"ValueError: Bad cart"}', failed(error("ValueError", "Bad cart"))),
+  group("empty exception", '{"exception":{"values":[]},"message":"Stock is low"}'),
+  group("unknown level", '{"message":"Stock is low","level":"loud"}'),
+];
+
 export async function cases(): Promise<Case[]> {
   const recorded = Map.groupBy(await corpus(), ({ name }) => name.replace(/-\d+$/, ""));
   return [
@@ -96,19 +148,21 @@ export async function cases(): Promise<Case[]> {
     raw("body does not match its encoding", { headers: { "Content-Encoding": "gzip" }, body: `{}\n${item(event(33))}` }),
     raw("event of 4 MB", { body: `{}\n${item(event(34, `,"extra":{"a":"${"x".repeat(4 << 20)}"}`))}` }),
     raw("compressed event of 30 MB", { headers: { "Content-Encoding": "gzip" }, body: compress("gzip", `{}\n${item(event(35, `,"extra":{"a":"${"x".repeat(30 << 20)}"}`))}`) }),
+    ...grouping,
   ];
 }
 
 export interface Observation {
   status: number;
-  events: number;
+  /** "title | level | events" of each issue. GlitchTip groups by culprit, but does not show it. */
+  issues: string[];
 }
 
-/** Runs all cases, each one in its own project. */
-export async function observe(dsns: string[], count: () => Promise<number[]>): Promise<Record<string, Observation>> {
+/** Runs all cases, each one in its own project. `list` returns the issues of all projects. */
+export async function observe(dsns: string[], list: () => Promise<string[][]>): Promise<Record<string, Observation>> {
   const all = await cases();
   const statuses: number[] = [];
   for (const [i, { send }] of all.entries()) statuses.push(await send(dsns[i]!, dsns.at(-1)!));
-  const events = await count();
-  return Object.fromEntries(all.map(({ name }, i) => [name, { status: statuses[i]!, events: events[i]! }]));
+  const issues = await list();
+  return Object.fromEntries(all.map(({ name }, i) => [name, { status: statuses[i]!, issues: issues[i]!.sort() }]));
 }

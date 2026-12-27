@@ -51,10 +51,13 @@ async function record() {
       // GlitchTip processes events after it answers.
       await sleep(15_000);
       const out = await manage(`
-from apps.issue_events.models import IssueEvent
+import json
+from django.db.models import Count
+from apps.issue_events.models import Issue
 for id in [${projects.map(({ id }) => id)}]:
-    print("COUNT", IssueEvent.objects.filter(issue__project_id=id).count())`);
-      return [...out.matchAll(/COUNT (\d+)/g)].map(([, count]) => Number(count));
+    issues = Issue.objects.filter(project_id=id).annotate(events=Count("issueevent"))
+    print("ISSUES", json.dumps([f"{i.title} | {i.get_level_display()} | {i.events}" for i in issues]))`);
+      return [...out.matchAll(/^ISSUES (.*)$/gm)].map(([, issues]) => JSON.parse(issues!) as string[]);
     },
   );
   await writeFile(join(import.meta.dirname, "reference/ingest.json"), `${JSON.stringify(observations, null, 1)}\n`);

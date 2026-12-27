@@ -1,4 +1,5 @@
 // The corpus holds requests of real SDKs. `npm run corpus` records it again.
+import { randomUUID } from "node:crypto";
 import { mkdir, readdir, readFile, rm, writeFile } from "node:fs/promises";
 import { createServer, type IncomingHttpHeaders } from "node:http";
 import type { AddressInfo } from "node:net";
@@ -166,3 +167,16 @@ async function record() {
 }
 
 if (import.meta.main) await record();
+
+/** Sends a request that no SDK made. */
+export function post(dsn: string, body: string | Buffer, options: { endpoint?: string; headers?: Record<string, string> } = {}) {
+  const { origin, username, pathname } = new URL(dsn);
+  return fetch(`${origin}/api${pathname}/${options.endpoint ?? "envelope"}/?sentry_key=${username}`, {
+    method: "POST",
+    headers: options.headers,
+    body: typeof body === "string" ? body : new Uint8Array(body),
+  });
+}
+
+export const newId = () => randomUUID().replaceAll("-", "");
+export const envelope = (id: string, message = "Payment failed") => `{"event_id":"${id}"}\n{"type":"event"}\n{"event_id":"${id}","message":"${message}"}\n`;

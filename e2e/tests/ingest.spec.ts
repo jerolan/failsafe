@@ -1,7 +1,6 @@
-import { randomUUID } from "node:crypto";
 import { gzipSync, zstdDecompressSync } from "node:zlib";
-import { compress, corpus, replay } from "../corpus.ts";
-import { createProject, Database, docker, dsnFor, expect, logIn, Server, setUp, startPostgres, test, until } from "../harness.ts";
+import { compress, corpus, envelope, newId, post, replay } from "../corpus.ts";
+import { createProject, Database, docker, dsnFor, expect, listIssues, logIn, Server, setUp, startPostgres, test, until } from "../harness.ts";
 import { runDocumentedSteps, runSdk, sendWithCli, serveBrowserApp, serverSdks } from "../sdks.ts";
 
 /** The JSON of the stored events. No public interface shows it yet. */
@@ -9,17 +8,6 @@ async function stored(database: Database) {
   const rows = await database.sql("select encode(data, 'hex') from events order by received_at");
   return rows ? rows.split("\n").map((hex) => JSON.parse(zstdDecompressSync(Buffer.from(hex, "hex")).toString())) : [];
 }
-
-const post = (dsn: string, body: string | Buffer, options: { endpoint?: string; headers?: Record<string, string> } = {}) => {
-  const { origin, username, pathname } = new URL(dsn);
-  return fetch(`${origin}/api${pathname}/${options.endpoint ?? "envelope"}/?sentry_key=${username}`, {
-    method: "POST",
-    headers: options.headers,
-    body: typeof body === "string" ? body : new Uint8Array(body),
-  });
-};
-const envelope = (id: string, message = "Payment failed") => `{"event_id":"${id}"}\n{"type":"event"}\n{"event_id":"${id}","message":"${message}"}\n`;
-const newId = () => randomUUID().replaceAll("-", "");
 
 for (const sdk of serverSdks) {
   test(`${sdk}: an unhandled error of the real SDK is stored`, async ({ server, database }) => {
@@ -138,7 +126,8 @@ test("many oversized requests do not exhaust the memory", async () => {
 
 test("a killed server loses no accepted event and repeats none, with two replicas", async ({ server, database }) => {
   const second = await Server.start(database);
-  const project = await createProject(server, await setUp(server));
+  const session = await setUp(server);
+  const project = await createProject(server, session);
   const replicas = [server, second];
   const accepted: string[] = [];
   let sending = true;
@@ -152,7 +141,8 @@ test("a killed server loses no accepted event and repeats none, with two replica
       for (;;) {
         const answers = await Promise.allSettled(
           replicas.map(async (replica) => {
-            const response = await post(dsnFor(project, replica), envelope(id));
+            // The first digit of the ID selects one of 16 issues.
+            const response = await post(dsnFor(project, replica), envelope(id, `Problem ${id[0]}`));
             await response.arrayBuffer();
             return response.status;
           }),
@@ -184,6 +174,10 @@ test("a killed server loses no accepted event and repeats none, with two replica
   expect(failures).toBeGreaterThan(0);
   expect(accepted.length).toBeGreaterThan(200);
   expect((await stored(database)).map((event) => event.event_id).sort()).toEqual(accepted.sort());
+  // Each issue exists once, and counts each event once.
+  const issues = await listIssues(server, session);
+  const expected = Object.entries(Object.groupBy(accepted, (id) => id[0]!)).map(([digit, ids]) => [`Problem ${digit}`, ids!.length]);
+  expect(issues.map(({ title, event_count }) => [title, event_count]).sort()).toEqual(expected.sort());
   await docker("rm", "-f", second.container);
 });
 

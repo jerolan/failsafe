@@ -172,6 +172,19 @@ export async function createProject(server: Server, session: { cookie: string },
   return response.json();
 }
 
+export interface Issue {
+  title: string;
+  level: string;
+  project: { slug: string };
+  event_count: number;
+}
+
+export async function listIssues(server: Server, session: { cookie: string }): Promise<Issue[]> {
+  const response = await fetch(`${server.url}/internal/issues`, { headers: { cookie: session.cookie } });
+  if (!response.ok) throw new Error(`Cannot list the issues: ${response.status} ${await response.text()}`);
+  return response.json();
+}
+
 /** The DSN with the port that Docker chose. An operator sets FAILSAFE_URL instead. */
 export function dsnFor(project: Project, server: Server) {
   const dsn = new URL(project.dsn);

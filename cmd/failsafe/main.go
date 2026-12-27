@@ -18,6 +18,7 @@ import (
 	"github.com/jerolan/failsafe/internal/events"
 	"github.com/jerolan/failsafe/internal/identity"
 	"github.com/jerolan/failsafe/internal/ingest"
+	"github.com/jerolan/failsafe/internal/issues"
 	"github.com/jerolan/failsafe/internal/projects"
 	"github.com/jerolan/failsafe/internal/schedule"
 	"github.com/jerolan/failsafe/internal/server"
@@ -76,6 +77,7 @@ func serve() error {
 		Addr: fmt.Sprintf(":%d", cfg.Port),
 		Handler: server.New(server.Options{
 			DB: pool, Version: version, Identity: identities, Projects: projects.New(pool, cfg.URL),
+			Issues: issues.New(pool),
 			Ingest: ingest.New(pool, store),
 		}),
 		ReadHeaderTimeout: 10 * time.Second,

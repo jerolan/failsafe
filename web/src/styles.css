@@ -415,7 +415,102 @@ form {
   overflow-x: auto;
 }
 
+.issues {
+  width: 100%;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  border-spacing: 0;
+  background: var(--surface);
+}
+
+.issues th {
+  padding: 8px 12px;
+  color: var(--muted);
+  font-size: 12px;
+  font-weight: 600;
+  text-align: left;
+  white-space: nowrap;
+}
+
+.issues td {
+  padding: 10px 12px;
+  border-top: 1px solid var(--line);
+  vertical-align: top;
+  white-space: nowrap;
+}
+
+.issues td:first-child {
+  width: 100%;
+  border-left: 3px solid var(--danger);
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+
+.issues [data-level="warning"] td:first-child {
+  border-left-color: var(--warning);
+}
+
+.issues :is([data-level="info"], [data-level="debug"]) td:first-child {
+  border-left-color: var(--accent);
+}
+
+.issues tr:last-child td:first-child {
+  border-bottom-left-radius: 8px;
+}
+
+.issues .number {
+  text-align: right;
+  font-variant-numeric: tabular-nums;
+}
+
+.issues strong,
+.issues small {
+  display: block;
+}
+
 @media (max-width: 720px) {
+  .issues,
+  .issues tbody {
+    display: block;
+  }
+
+  .issues thead {
+    position: absolute;
+    left: -9999px;
+  }
+
+  .issues tr {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 4px 16px;
+    padding: 10px 12px;
+    border-top: 1px solid var(--line);
+  }
+
+  .issues tbody tr:first-child {
+    border-top: 0;
+  }
+
+  .issues td,
+  .issues tr:last-child td:first-child {
+    padding: 0;
+    border: 0;
+    border-radius: 0;
+    color: var(--muted);
+    font-size: 12px;
+  }
+
+  .issues td:first-child {
+    padding-left: 8px;
+    border-left: 3px solid var(--danger);
+    color: var(--text);
+    font-size: 14px;
+  }
+
+  .issues td[data-label]::before {
+    content: attr(data-label) " ";
+  }
+
   .shell {
     grid-template-columns: minmax(0, 1fr);
     grid-template-rows: auto 1fr;

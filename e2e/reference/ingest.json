@@ -1,254 +1,557 @@
 {
  "sdk browser-crash": {
   "status": 200,
-  "events": 1
+  "issues": [
+   "TypeError: Cannot read properties of undefined (reading 'length') | error | 1"
+  ]
  },
  "sdk browser-message": {
   "status": 200,
-  "events": 1
+  "issues": [
+   "Object.message | warning | 1"
+  ]
  },
  "sdk browser-rich": {
   "status": 200,
-  "events": 1
+  "issues": [
+   "Error: Cannot show the cart | error | 1"
+  ]
  },
  "sdk browser-telemetry": {
   "status": 200,
-  "events": 1
+  "issues": [
+   "Error: Checkout failed | error | 1"
+  ]
  },
  "sdk cli-event": {
   "status": 200,
-  "events": 1
+  "issues": [
+   "Backup failed | error | 1"
+  ]
  },
  "sdk go-crash": {
   "status": 200,
-  "events": 1
+  "issues": [
+   "runtime.plainError: assignment to entry in nil map | fatal | 1"
+  ]
  },
  "sdk go-message": {
   "status": 200,
-  "events": 1
+  "issues": [
+   "Stock is low | info | 1"
+  ]
  },
  "sdk go-rich": {
   "status": 200,
-  "events": 1
+  "issues": [
+   "*fmt.wrapError: cannot load order 1234: connection refused | error | 1"
+  ]
  },
  "sdk go-telemetry": {
   "status": 200,
-  "events": 1
+  "issues": [
+   "*errors.errorString: checkout failed | error | 1"
+  ]
  },
  "sdk node-crash": {
   "status": 200,
-  "events": 1
+  "issues": [
+   "TypeError: Cannot read the cart | fatal | 1"
+  ]
  },
  "sdk node-fingerprint": {
   "status": 200,
-  "events": 3
+  "issues": [
+   "Error: Default and more | error | 1",
+   "Error: Timeout A | error | 2"
+  ]
  },
  "sdk node-message": {
   "status": 200,
-  "events": 1
+  "issues": [
+   "Object.message | warning | 1"
+  ]
  },
  "sdk node-rich": {
   "status": 200,
-  "events": 1
+  "issues": [
+   "Error: Cannot load order 1234 | error | 1"
+  ]
  },
  "sdk node-telemetry": {
   "status": 200,
-  "events": 1
+  "issues": [
+   "Error: Checkout failed | error | 1"
+  ]
  },
  "sdk python-1-crash": {
   "status": 200,
-  "events": 1
+  "issues": [
+   "ValueError: Invoice has no lines | error | 1"
+  ]
  },
  "sdk python-1-message": {
   "status": 200,
-  "events": 1
+  "issues": [
+   "Stock is low | warning | 1"
+  ]
  },
  "sdk python-1-rich": {
   "status": 200,
-  "events": 1
+  "issues": [
+   "RuntimeError: Cannot charge 20 | error | 1"
+  ]
  },
  "sdk python-1-telemetry": {
   "status": 200,
-  "events": 1
+  "issues": [
+   "RuntimeError: Checkout failed | error | 1"
+  ]
  },
  "sdk python-crash": {
   "status": 200,
-  "events": 1
+  "issues": [
+   "ValueError: Invoice has no lines | error | 1"
+  ]
  },
  "sdk python-message": {
   "status": 200,
-  "events": 1
+  "issues": [
+   "Stock is low | warning | 1"
+  ]
  },
  "sdk python-rich": {
   "status": 200,
-  "events": 1
+  "issues": [
+   "RuntimeError: Cannot charge 20 | error | 1"
+  ]
  },
  "sdk python-telemetry": {
   "status": 200,
-  "events": 1
+  "issues": [
+   "RuntimeError: Checkout failed | error | 1"
+  ]
  },
  "envelope": {
   "status": 200,
-  "events": 1
+  "issues": [
+   "Case 1 | error | 1"
+  ]
  },
  "envelope without a final slash": {
   "status": 500,
-  "events": 0
+  "issues": []
  },
  "store": {
   "status": 200,
-  "events": 1
+  "issues": [
+   "Case 3 | error | 1"
+  ]
  },
  "the same event twice": {
   "status": 200,
-  "events": 1
+  "issues": [
+   "Case 4 | error | 1"
+  ]
  },
  "two events in one envelope": {
   "status": 200,
-  "events": 2
+  "issues": [
+   "Case 5 | error | 1",
+   "Case 6 | error | 1"
+  ]
  },
  "event id only in the envelope": {
   "status": 200,
-  "events": 1
+  "issues": [
+   "Case 7 | error | 1"
+  ]
  },
  "no event id": {
   "status": 200,
-  "events": 1
+  "issues": [
+   "Case 8 | error | 1"
+  ]
  },
  "event id with dashes": {
   "status": 200,
-  "events": 1
+  "issues": [
+   "Case 9 | error | 1"
+  ]
  },
  "event id is not valid": {
   "status": 200,
-  "events": 0
+  "issues": []
  },
  "empty event": {
   "status": 200,
-  "events": 1
+  "issues": [
+   "<untitled> | error | 1"
+  ]
  },
  "empty store event": {
   "status": 422,
-  "events": 0
+  "issues": []
  },
  "unknown item before an event": {
   "status": 200,
-  "events": 0
+  "issues": []
  },
  "attachment before an event": {
   "status": 200,
-  "events": 1
+  "issues": [
+   "Case 12 | error | 1"
+  ]
  },
  "event that is not JSON before an event": {
   "status": 200,
-  "events": 1
+  "issues": [
+   "Case 13 | error | 1"
+  ]
  },
  "only an event that is not JSON": {
   "status": 200,
-  "events": 0
+  "issues": []
  },
  "store that is not JSON": {
   "status": 400,
-  "events": 0
+  "issues": []
  },
  "item header that is not JSON after an event": {
   "status": 200,
-  "events": 1
+  "issues": [
+   "Case 14 | error | 1"
+  ]
  },
  "length over the end": {
   "status": 200,
-  "events": 0
+  "issues": []
  },
  "envelope header that is not JSON": {
   "status": 400,
-  "events": 0
+  "issues": []
  },
  "empty body": {
   "status": 400,
-  "events": 0
+  "issues": []
  },
  "envelope without items": {
   "status": 200,
-  "events": 0
+  "issues": []
  },
  "wrong types in the event": {
   "status": 200,
-  "events": 0
+  "issues": []
  },
  "text with a NUL character": {
   "status": 200,
-  "events": 1
+  "issues": [
+   "Case 18 | error | 1"
+  ]
  },
  "time of the event is old": {
   "status": 200,
-  "events": 1
+  "issues": [
+   "Case 19 | error | 1"
+  ]
  },
  "time of the event is in the future": {
   "status": 200,
-  "events": 1
+  "issues": [
+   "Case 20 | error | 1"
+  ]
  },
  "GET": {
   "status": 405,
-  "events": 0
+  "issues": []
  },
  "no key": {
   "status": 403,
-  "events": 0
+  "issues": []
  },
  "unknown key": {
   "status": 403,
-  "events": 0
+  "issues": []
  },
  "key of another project": {
   "status": 403,
-  "events": 0
+  "issues": []
  },
  "key in X-Sentry-Auth": {
   "status": 200,
-  "events": 1
+  "issues": [
+   "Case 24 | error | 1"
+  ]
  },
  "key in Authorization": {
   "status": 200,
-  "events": 1
+  "issues": [
+   "Case 25 | error | 1"
+  ]
  },
  "key as a bearer token": {
   "status": 200,
-  "events": 1
+  "issues": [
+   "Case 26 | error | 1"
+  ]
  },
  "key only in the envelope header": {
   "status": 200,
-  "events": 1
+  "issues": [
+   "Case 27 | error | 1"
+  ]
  },
  "gzip": {
   "status": 200,
-  "events": 1
+  "issues": [
+   "Case 28 | error | 1"
+  ]
  },
  "deflate": {
   "status": 200,
-  "events": 1
+  "issues": [
+   "Case 29 | error | 1"
+  ]
  },
  "br": {
   "status": 200,
-  "events": 1
+  "issues": [
+   "Case 30 | error | 1"
+  ]
  },
  "zstd": {
   "status": 200,
-  "events": 1
+  "issues": [
+   "Case 31 | error | 1"
+  ]
  },
  "unknown encoding": {
   "status": 200,
-  "events": 1
+  "issues": [
+   "Case 32 | error | 1"
+  ]
  },
  "body does not match its encoding": {
   "status": 400,
-  "events": 0
+  "issues": []
  },
  "event of 4 MB": {
   "status": 200,
-  "events": 1
+  "issues": [
+   "Case 34 | error | 1"
+  ]
  },
  "compressed event of 30 MB": {
   "status": 413,
-  "events": 0
+  "issues": []
+ },
+ "group: equal errors": {
+  "status": 200,
+  "issues": [
+   "ValueError: Bad cart | error | 2"
+  ]
+ },
+ "group: different text": {
+  "status": 200,
+  "issues": [
+   "ValueError: Bad cart | error | 1",
+   "ValueError: Bad order | error | 1"
+  ]
+ },
+ "group: different type": {
+  "status": 200,
+  "issues": [
+   "TypeError: Bad cart | error | 1",
+   "ValueError: Bad cart | error | 1"
+  ]
+ },
+ "group: different function of the application": {
+  "status": 200,
+  "issues": [
+   "ValueError: Bad cart | error | 1",
+   "ValueError: Bad cart | error | 1"
+  ]
+ },
+ "group: different function of a library": {
+  "status": 200,
+  "issues": [
+   "ValueError: Bad cart | error | 2"
+  ]
+ },
+ "group: different transaction": {
+  "status": 200,
+  "issues": [
+   "ValueError: Bad cart | error | 1",
+   "ValueError: Bad cart | error | 1"
+  ]
+ },
+ "group: other data": {
+  "status": 200,
+  "issues": [
+   "ValueError: Bad cart | error | 2"
+  ]
+ },
+ "group: fingerprint joins": {
+  "status": 200,
+  "issues": [
+   "ValueError: Bad cart | error | 2"
+  ]
+ },
+ "group: fingerprint splits": {
+  "status": 200,
+  "issues": [
+   "ValueError: Bad cart | error | 1",
+   "ValueError: Bad cart | error | 1"
+  ]
+ },
+ "group: default fingerprint": {
+  "status": 200,
+  "issues": [
+   "ValueError: Bad cart | error | 2"
+  ]
+ },
+ "group: default fingerprint without spaces": {
+  "status": 200,
+  "issues": [
+   "ValueError: Bad cart | error | 1",
+   "ValueError: Bad cart | error | 1"
+  ]
+ },
+ "group: default fingerprint and more": {
+  "status": 200,
+  "issues": [
+   "ValueError: Bad cart | error | 1",
+   "ValueError: Bad cart | error | 1",
+   "ValueError: Bad cart | error | 1"
+  ]
+ },
+ "group: default fingerprint and more, different errors": {
+  "status": 200,
+  "issues": [
+   "ValueError: Bad cart | error | 1",
+   "ValueError: Bad order | error | 1"
+  ]
+ },
+ "group: fingerprint parts that join to equal text": {
+  "status": 200,
+  "issues": [
+   "ValueError: Bad cart | error | 2"
+  ]
+ },
+ "group: fingerprint with a number": {
+  "status": 200,
+  "issues": [
+   "ValueError: Bad cart | error | 2"
+  ]
+ },
+ "group: empty fingerprint": {
+  "status": 200,
+  "issues": [
+   "ValueError: Bad cart | error | 2"
+  ]
+ },
+ "group: chained errors": {
+  "status": 200,
+  "issues": [
+   "ValueError: Bad cart | error | 1"
+  ]
+ },
+ "group: error with more than one line": {
+  "status": 200,
+  "issues": [
+   "ValueError: Line 1 | error | 1"
+  ]
+ },
+ "group: long error": {
+  "status": 200,
+  "issues": [
+   "ValueError: ñññññññññññññññññññññññññññññññññññññññññññññññññññññññññññññññññññññññññññññññññññññññ… | error | 1"
+  ]
+ },
+ "group: error without a value": {
+  "status": 200,
+  "issues": [
+   "ValueError | error | 1"
+  ]
+ },
+ "group: error without a type": {
+  "status": 200,
+  "issues": [
+   "Error: Bad cart | error | 1"
+  ]
+ },
+ "group: javascript error": {
+  "status": 200,
+  "issues": [
+   "TypeError: x is not a function | error | 1"
+  ]
+ },
+ "group: synthetic error": {
+  "status": 200,
+  "issues": [
+   "load | error | 1"
+  ]
+ },
+ "group: synthetic error without a value": {
+  "status": 200,
+  "issues": [
+   "load | error | 1"
+  ]
+ },
+ "group: stack trace only in the thread": {
+  "status": 200,
+  "issues": [
+   "Error: x | error | 1"
+  ]
+ },
+ "group: messages with different levels": {
+  "status": 200,
+  "issues": [
+   "Stock is low | warning | 2"
+  ]
+ },
+ "group: message with parameters": {
+  "status": 200,
+  "issues": [
+   "Shop has 3 | error | 1",
+   "Shop has 4 | error | 1"
+  ]
+ },
+ "group: formatted message": {
+  "status": 200,
+  "issues": [
+   "Shop has 3 | error | 1"
+  ]
+ },
+ "group: message with more than one line": {
+  "status": 200,
+  "issues": [
+   "Line 1\nLine 2 | error | 1"
+  ]
+ },
+ "group: message with a URL": {
+  "status": 200,
+  "issues": [
+   "Stock is low | error | 1"
+  ]
+ },
+ "group: message and error with equal text": {
+  "status": 200,
+  "issues": [
+   "ValueError: Bad cart | error | 1",
+   "ValueError: Bad cart | error | 1"
+  ]
+ },
+ "group: empty exception": {
+  "status": 200,
+  "issues": [
+   "Stock is low | error | 1"
+  ]
+ },
+ "group: unknown level": {
+  "status": 200,
+  "issues": [
+   "Stock is low | error | 1"
+  ]
  }
 }
