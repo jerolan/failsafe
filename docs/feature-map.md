@@ -1,0 +1,106 @@
+# Feature map
+
+This file is the only record of progress. The reference is GlitchTip 7.0.0 ([backend](https://gitlab.com/glitchtip/glitchtip-backend/-/tree/v7.0.0), [frontend](https://gitlab.com/glitchtip/glitchtip-frontend/-/tree/v7.0.0)).
+
+## Increment loop
+
+1. Take the row that is `in progress`. If there is none, take the first `pending` row and mark it `in progress`.
+2. Read how the reference behaves. Implement the feature.
+3. Prove it with an automated test against the running image, with a real SDK or a browser.
+4. Mark the row `verified` and link the test. Push to `main`.
+5. When the verified rows make a usable increment, deploy it, check the live service, and mark them `published`.
+
+`main` must always be deployable. To pause, finish or revert the current step and push. To resume, read this file and `git log`.
+
+**Stop and ask before you** delete data, increase cost, change DNS, change another application, or make a product decision that this map does not cover.
+
+**Keep this file short.** One row per feature. Proof is a test link, not a document. Edge cases belong in tests.
+
+## 1. Errors: first increment
+
+| Feature | Status | Test |
+| --- | --- | --- |
+| Start on an empty PostgreSQL database and migrate automatically | pending | |
+| First-run setup, password login, and logout | pending | |
+| Create projects and get a DSN | pending | |
+| Receive error events from Sentry SDKs | pending | |
+| Accept and discard telemetry that is not supported yet | pending | |
+| Group events into issues | pending | |
+| Find issues by status, project, environment, time, and text | pending | |
+| Read an issue: stack trace, breadcrumbs, tags, context, and request | pending | |
+| Resolve, ignore, and reopen issues, and detect regressions | pending | |
+| API tokens for `sentry-cli` | pending | |
+| Create releases with `sentry-cli` | pending | |
+| Upload source maps and show original source | pending | |
+| Alert rules by email and webhook | pending | |
+| Delete expired data automatically | pending | |
+
+## 2. Errors: complete
+
+| Feature | Status | Test |
+| --- | --- | --- |
+| Issue comments | pending | |
+| Merge and delete issues | pending | |
+| User feedback and the crash-report dialog | pending | |
+| Content Security Policy reports | pending | |
+| Scrub personal data and hide IP addresses | pending | |
+| Project environments: show and hide | pending | |
+| Rate limits and event quotas | pending | |
+| Usage statistics | pending | |
+| Chat webhook formats for alerts | pending | |
+| Link stack frames to source code | pending | |
+| Archive old events to external storage | pending | |
+
+## 3. People and access
+
+| Feature | Status | Test |
+| --- | --- | --- |
+| Registration, email confirmation, and password reset | pending | |
+| Profile, several email addresses, and preferences | pending | |
+| Several organizations | pending | |
+| Invite members and assign roles | pending | |
+| Teams and project access | pending | |
+| MFA: authenticator app, security key, and backup codes | pending | |
+| SSO: social login and OpenID Connect | pending | |
+| Notification preferences | pending | |
+
+## 4. Performance
+
+| Feature | Status | Test |
+| --- | --- | --- |
+| Receive transactions and spans | pending | |
+| Transaction groups with duration statistics | pending | |
+| Transaction and trace detail | pending | |
+
+## 5. Logs
+
+| Feature | Status | Test |
+| --- | --- | --- |
+| Receive logs from Sentry SDKs | pending | |
+| Receive OpenTelemetry data | pending | |
+| Search and filter logs | pending | |
+
+## 6. Uptime
+
+| Feature | Status | Test |
+| --- | --- | --- |
+| HTTP and port monitors | pending | |
+| Heartbeat and cron monitors | pending | |
+| Monitor history, charts, and alerts | pending | |
+| Public status pages | pending | |
+
+## 7. Integrations
+
+| Feature | Status | Test |
+| --- | --- | --- |
+| Setup wizard for SDKs | pending | |
+| OAuth provider | pending | |
+| MCP server | pending | |
+| Android symbols with ProGuard | pending | |
+| Native symbols and minidumps | pending | |
+| Metrics endpoint for operators | pending | |
+| Import from GlitchTip | pending | |
+
+## 8. Sentry features
+
+Not planned in detail. After section 7, the maintainer sets the order for session replay, dashboards, profiling, and other features.
