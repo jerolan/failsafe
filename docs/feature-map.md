@@ -48,8 +48,12 @@ The current behavior of Sentry decides how each feature behaves. Where it differ
 
 | Feature | Status | Test |
 | --- | --- | --- |
+| Group errors by their stack trace, as in Sentry | pending | |
+| Merge, unmerge, and delete issues | pending | |
+| Issue details: all tags, all events, event JSON, raw stack trace, and short ID | pending | |
+| Event trend in the issue list | pending | |
+| Rename and delete projects, and manage several DSNs | pending | |
 | Issue comments | pending | |
-| Merge and delete issues | pending | |
 | User feedback and the crash-report dialog | pending | |
 | Content Security Policy reports | pending | |
 | Scrub personal data and hide IP addresses | pending | |
@@ -59,7 +63,8 @@ The current behavior of Sentry decides how each feature behaves. Where it differ
 | Chat webhook formats for alerts | pending | |
 | Link stack frames to source code | pending | |
 | Archive old events to external storage | pending | |
-| Deploys, commits, and archived releases | pending | |
+| Deploys, commits, repositories, release files, and archived releases | pending | |
+| Commits that belong to an issue | pending | |
 
 ## 3. People and access
 
@@ -67,12 +72,13 @@ The current behavior of Sentry decides how each feature behaves. Where it differ
 | --- | --- | --- |
 | Registration, email confirmation, and password reset | pending | |
 | Profile, several email addresses, and preferences | pending | |
-| Several organizations | pending | |
+| Create, edit, and delete several organizations | pending | |
 | Invite members and assign roles | pending | |
 | Teams and project access | pending | |
 | MFA: authenticator app, security key, and backup codes | pending | |
-| SSO: social login and OpenID Connect | pending | |
+| SSO: social login and OpenID Connect, for the instance and for one organization | pending | |
 | Notification preferences | pending | |
+| Operator administration: users, organizations, and system information | pending | |
 
 ## 4. Performance
 
@@ -81,6 +87,7 @@ The current behavior of Sentry decides how each feature behaves. Where it differ
 | Receive transactions and spans | pending | |
 | Transaction groups with duration statistics | pending | |
 | Transaction and trace detail | pending | |
+| Duration trend, slow queries, and N+1 queries | pending | |
 
 ## 5. Logs
 
@@ -88,7 +95,8 @@ The current behavior of Sentry decides how each feature behaves. Where it differ
 | --- | --- | --- |
 | Receive logs from Sentry SDKs | pending | |
 | Receive OpenTelemetry data | pending | |
-| Search and filter logs | pending | |
+| Search and filter logs, also by resource | pending | |
+| Log volume chart | pending | |
 
 ## 6. Uptime
 
@@ -106,8 +114,9 @@ The current behavior of Sentry decides how each feature behaves. Where it differ
 | Setup wizard for SDKs | pending | |
 | OAuth provider | pending | |
 | MCP server | pending | |
+| Public API that is compatible with Sentry, with an OpenAPI document | pending | |
 | Android symbols with ProGuard | pending | |
-| Native symbols and minidumps | pending | |
+| Native symbols, minidumps, and reprocessing | pending | |
 | Metrics endpoint for operators | pending | |
 | Import from GlitchTip | pending | |
 
