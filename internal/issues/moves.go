@@ -25,6 +25,7 @@ func (s *Service) RegisterMoves(mux *http.ServeMux, auth *identity.Service) {
 	auth.Public(mux, "PUT /api/0/projects/{org}/{project}/issues/", identity.WriteEvents, s.bulk)
 	auth.Public(mux, "DELETE "+list, identity.AdminEvents, s.bulk)
 	for _, path := range []string{list + "{issue}/", "/api/0/issues/{issue}/"} {
+		auth.Public(mux, "PUT "+path, identity.WriteEvents, s.bulk)
 		auth.Public(mux, "DELETE "+path, identity.AdminEvents, s.bulk)
 		auth.Public(mux, "GET "+path+"hashes/", identity.ReadEvents, s.hashes)
 		auth.Public(mux, "PUT "+path+"hashes/", identity.WriteEvents, s.split)
@@ -112,12 +113,17 @@ func (s *Service) bulk(w http.ResponseWriter, r *http.Request) error {
 	slices.Sort(ids)
 	ids = slices.Compact(ids)
 	var input struct {
-		Merge  json.RawMessage `json:"merge"`
-		Status string          `json:"status"`
+		Merge   json.RawMessage `json:"merge"`
+		Status  string          `json:"status"`
+		Details Resolution      `json:"statusDetails"`
 	}
 	if r.Method == "PUT" {
 		if err := httpapi.Read(w, r, &input); err != nil {
 			return err
+		}
+		if input.Status == "resolvedInNextRelease" {
+			input.Status = "resolved"
+			input.Details.InNextRelease = true
 		}
 		if len(input.Merge) > 0 {
 			if len(ids) < 2 || (string(input.Merge) != "true" && string(input.Merge) != "1") || input.Status != "" {
@@ -128,8 +134,11 @@ func (s *Service) bulk(w http.ResponseWriter, r *http.Request) error {
 		}
 	}
 	if r.Method == "PUT" && len(input.Merge) == 0 {
-		if err := s.setStatus(r, ids, input.Status); err != nil {
+		if err := s.setStatus(r, ids, input.Status, &input.Details); err != nil {
 			return err
+		}
+		if input.Details != (Resolution{}) {
+			return httpapi.Write(w, 200, map[string]any{"status": input.Status, "statusDetails": input.Details})
 		}
 		return httpapi.Write(w, 200, map[string]string{"status": input.Status})
 	}
@@ -287,6 +296,10 @@ func (s *Service) split(w http.ResponseWriter, r *http.Request) error {
 		err := tx.QueryRow(ctx, `insert into issues(project_id,title,culprit,level,search,status,first_seen,last_seen)
 			select project_id,title,culprit,level,search,status,first_seen,last_seen from issues where id=$1 returning id`, i.ID).Scan(&dest)
 		if err != nil {
+			return err
+		}
+		if _, err := tx.Exec(ctx, `insert into issue_resolutions(issue_id,project_id,version,created_at,pending_since)
+			select $2,project_id,version,created_at,pending_since from issue_resolutions where issue_id=$1`, i.ID, dest); err != nil {
 			return err
 		}
 		tag, err := tx.Exec(ctx, `update issue_hashes set issue_id=$2 where issue_id=$1 and hash=any($3)

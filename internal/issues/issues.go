@@ -40,6 +40,7 @@ type Issue struct {
 	// RegressedAt is the time of the event that opened the resolved issue again.
 	RegressedAt *time.Time `json:"regressed_at"`
 	Moving      bool       `json:"moving,omitempty"`
+	Details     Resolution `json:"statusDetails"`
 }
 
 // Project is the project of an issue.
@@ -69,13 +70,15 @@ func (s *Service) Register(mux *http.ServeMux) {
 // same time.
 const selectIssues = `
 	select i.id, n.number, i.title, i.culprit, i.level, i.status, p.id, p.name, p.slug, i.event_count, i.first_seen, i.last_seen, i.regressed_at,
-		exists(select from issue_moves where source=i.id or destination=i.id)
+		exists(select from issue_moves where source=i.id or destination=i.id),
+		coalesce((select case when f.pending_since is not null then '{"inNextRelease":true}'::jsonb else jsonb_build_object('inRelease',f.version) end
+			from issue_resolutions original cross join lateral resolution_target(original) f where original.issue_id=i.id),'{}'::jsonb)
 	from issues i join issue_numbers n on n.issue_id = i.id join active_projects p on p.id = i.project_id
 	where p.organization_id = $1 and i.event_count > 0 `
 
 func scan(row pgx.CollectableRow) (i Issue, err error) {
 	var number int64
-	err = row.Scan(&i.ID, &number, &i.Title, &i.Culprit, &i.Level, &i.Status, &i.Project.ID, &i.Project.Name, &i.Project.Slug, &i.EventCount, &i.FirstSeen, &i.LastSeen, &i.RegressedAt, &i.Moving)
+	err = row.Scan(&i.ID, &number, &i.Title, &i.Culprit, &i.Level, &i.Status, &i.Project.ID, &i.Project.Name, &i.Project.Slug, &i.EventCount, &i.FirstSeen, &i.LastSeen, &i.RegressedAt, &i.Moving, &i.Details)
 	i.ShortID = ShortID(i.Project.Slug, number)
 	return i, err
 }
@@ -123,8 +126,9 @@ const maxChanges = 1000
 // change gives one status to all issues in the request.
 func (s *Service) change(w http.ResponseWriter, r *http.Request) error {
 	var input struct {
-		IDs    []int64 `json:"ids"`
-		Status string  `json:"status"`
+		IDs     []int64    `json:"ids"`
+		Status  string     `json:"status"`
+		Details Resolution `json:"statusDetails"`
 	}
 	if err := httpapi.Read(w, r, &input); err != nil {
 		return err
@@ -135,14 +139,17 @@ func (s *Service) change(w http.ResponseWriter, r *http.Request) error {
 	if !slices.Contains(statuses, input.Status) {
 		return httpapi.Invalid("status", "The status must be "+statusNames)
 	}
-	if err := s.setStatus(r, input.IDs, input.Status); err != nil {
+	if err := s.setStatus(r, input.IDs, input.Status, &input.Details); err != nil {
 		return err
 	}
 	w.WriteHeader(http.StatusNoContent)
 	return nil
 }
 
-func (s *Service) setStatus(r *http.Request, ids []int64, status string) error {
+func (s *Service) setStatus(r *http.Request, ids []int64, status string, details *Resolution) error {
+	if *details != (Resolution{}) {
+		return s.resolve(r, ids, status, details)
+	}
 	project, err := s.projectFilter(r)
 	if err != nil {
 		return err
@@ -151,10 +158,12 @@ func (s *Service) setStatus(r *http.Request, ids []int64, status string) error {
 	// order as ingestion, even if the client sent the IDs in reverse.
 	tag, err := s.db.Exec(r.Context(), `
 		with selected as materialized (
-			select i.id from issues i join active_projects p on p.id = i.project_id
+			select i.id, i.status from issues i join active_projects p on p.id = i.project_id
 			where p.organization_id = $1 and i.id = any($2) and i.event_count > 0
 				and ($4::bigint = 0 or p.id = $4)
 			order by i.id for no key update of i
+		), cleared as (
+			delete from issue_resolutions where $3='resolved' and issue_id in (select id from selected where status='resolved')
 		)
 		update issues i set status = $3, regressed_at = case i.status when $3 then i.regressed_at end
 		from selected where i.id = selected.id`,
