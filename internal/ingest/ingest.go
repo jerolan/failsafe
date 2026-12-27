@@ -250,7 +250,7 @@ func (s *Service) add(ctx context.Context, project int64, payload []byte, envelo
 		release = ""
 	}
 	return hex.EncodeToString(id[:]), s.store.Add(ctx, events.Event{
-		ProjectID: project, ID: id, JSON: payload, Summary: event.Summary(), Tags: event.SearchTags(), Originals: originals, Release: release,
+		ProjectID: project, ID: id, JSON: payload, Summary: event.Summary(), Tags: event.SearchTags(), Originals: originals, Release: release, Since: event.Since(time.Now()),
 	})
 }
 

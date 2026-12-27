@@ -9,6 +9,7 @@ import (
 	"regexp"
 	"slices"
 	"strings"
+	"time"
 	"unicode/utf8"
 )
 
@@ -19,6 +20,7 @@ var ErrNotObject = errors.New("the event is not a JSON object")
 // unusual data, so a field that has a wrong type is empty.
 type Payload struct {
 	EventID     string          `json:"event_id"`
+	Timestamp   moment          `json:"timestamp"`
 	Platform    string          `json:"platform"`
 	Level       string          `json:"level"`
 	Transaction string          `json:"transaction"`
@@ -129,6 +131,17 @@ func Read(data []byte) (Payload, error) {
 		return Payload{}, ErrNotObject
 	}
 	return payload, nil
+}
+
+// Since returns the first day that can have a copy of the event. An SDK that
+// sends an event again keeps its time, so a copy cannot be older than that. One
+// day more allows for a wrong clock. Without a usable time, the result is zero,
+// and each day can have a copy.
+func (p Payload) Since(now time.Time) time.Time {
+	if p.Timestamp.IsZero() || p.Timestamp.After(now.AddDate(0, 0, 1)) {
+		return time.Time{}
+	}
+	return p.Timestamp.AddDate(0, 0, -1)
 }
 
 // Summary is what an issue shows about its events, and the fingerprint that

@@ -87,14 +87,18 @@ test("the status of an issue follows events as in GlitchTip", async ({ server })
   expect(observed).toEqual(expected);
 });
 
-test("an old event that arrives again is not a regression", async ({ server, database }) => {
+const day = 24 * 60 * 60 * 1000;
+for (const [name, time] of [["without a time", undefined], ["with its time", -2 * day], ["from a clock that is ahead", 3 * day]] as const) test(`an old event ${name} that arrives again is not a regression`, async ({ server, database }) => {
   const session = await setUp(server);
   const dsn = dsnFor(await createProject(server, session), server);
-  const old = envelope("Payment failed");
+  const id = newId();
+  const timestamp = time && new Date(Date.now() + time).toISOString();
+  const old = `{"event_id":"${id}"}\n{"type":"event"}\n${JSON.stringify({ event_id: id, timestamp, message: "Payment failed" })}\n`;
   await post(dsn, old);
   const [issue] = await listIssues(server, session);
   // The first copy came on another day.
-  await database.sql("create table events_old partition of events for values from ('2020-01-01') to ('2020-01-02'); update events set day = '2020-01-01'");
+  const stored = new Date(Date.now() - 2 * day).toISOString().slice(0, 10);
+  await database.sql(`create table events_old partition of events for values from ('${stored}') to (date '${stored}' + 1); update events set day = '${stored}'`);
   expect((await change(server, session.cookie, { ids: [issue!.id], status: "resolved" })).status).toBe(204);
   for (let i = 0; i < 3; i++) expect((await post(dsn, old)).status).toBe(200);
   expect(await listIssues(server, session)).toEqual([]);
