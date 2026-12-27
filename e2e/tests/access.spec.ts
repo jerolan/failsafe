@@ -88,21 +88,25 @@ test("the private API needs a session and rejects other sites", async ({ server 
   expect((await session(server, cookie)).member).not.toBeNull();
 });
 
-test("failed logins are limited across replicas", async ({ database }) => {
+test("logins are limited across replicas", async ({ database }) => {
   const [first, second] = await Promise.all([Server.start(database), Server.start(database)]);
   await setUp(first!);
   const attempts = await Promise.all(
     Array.from({ length: 12 }, (_, i) => post(i % 2 ? first! : second!, "/internal/login", { email: "owner@example.com", password: `guess ${i}` })),
   );
   const codes = attempts.map((r) => r.status);
-  expect(codes.filter((code) => code === 400)).toHaveLength(5);
-  expect(codes.filter((code) => code === 429)).toHaveLength(7);
+  expect(codes.filter((code) => code === 400)).toHaveLength(10);
+  expect(codes.filter((code) => code === 429)).toHaveLength(2);
   // The correct password does not pass the limit either, but other users do.
   expect((await post(first!, "/internal/login", { email: "Owner@example.com", password: "correct horse" })).status).toBe(429);
   expect((await post(second!, "/internal/login", { email: "other@example.com", password: "x" })).status).toBe(400);
 
-  await database.sql("update rate_limits set resets_at = now()"); // Five minutes later.
-  expect((await post(second!, "/internal/login", { email: "owner@example.com", password: "correct horse" })).status).toBe(204);
+  expect(await database.sql("select max(resets_at) <= now() + interval '1 minute' from rate_limits")).toBe("t");
+  await database.sql("update rate_limits set resets_at = now()"); // One minute later.
+  // Correct logins count too, as in Sentry.
+  const logins = [];
+  for (let i = 0; i < 11; i++) logins.push((await post(second!, "/internal/login", { email: "owner@example.com", password: "correct horse" })).status);
+  expect(logins).toEqual([...Array(10).fill(204), 429]);
 });
 
 test("cookies need HTTPS when the public address uses it", async () => {

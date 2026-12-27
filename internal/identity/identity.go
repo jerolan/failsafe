@@ -21,12 +21,13 @@ import (
 )
 
 const (
-	sessionCookie    = "failsafe_session"
-	sessionLifetime  = 30 * 24 * time.Hour
-	maxLoginFailures = 5
-	loginWindow      = 5 * time.Minute
-	minPassword      = 8
-	maxPassword      = 256
+	sessionCookie   = "failsafe_session"
+	sessionLifetime = 30 * 24 * time.Hour
+	// Sentry has the same limit. It is short because other people can block a user.
+	maxLogins   = 10
+	loginWindow = time.Minute
+	minPassword = 8
+	maxPassword = 256
 )
 
 // Service manages users and their sessions.
@@ -209,13 +210,12 @@ func (s *Service) postLogin(w http.ResponseWriter, r *http.Request) error {
 
 	// Count the attempt before the check, so that parallel requests to several
 	// replicas cannot pass the limit.
-	limit := "login:" + email
-	allowed, err := s.allow(r.Context(), limit, maxLoginFailures, loginWindow)
+	allowed, err := s.allow(r.Context(), "login:"+email, maxLogins, loginWindow)
 	if err != nil {
 		return err
 	}
 	if !allowed {
-		return httpapi.Fail(http.StatusTooManyRequests, "Too many failed logins. Wait 5 minutes and try again")
+		return httpapi.Fail(http.StatusTooManyRequests, "Too many logins. Wait 1 minute and try again")
 	}
 
 	var userID int64
@@ -234,9 +234,6 @@ func (s *Service) postLogin(w http.ResponseWriter, r *http.Request) error {
 		return httpapi.Fail(http.StatusBadRequest, "The email or password is not correct")
 	}
 
-	if _, err := s.db.Exec(r.Context(), "delete from rate_limits where key = $1", limit); err != nil {
-		return err
-	}
 	token, err := createSession(r.Context(), s.db, userID)
 	if err != nil {
 		return err

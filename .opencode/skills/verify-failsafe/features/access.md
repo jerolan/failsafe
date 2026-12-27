@@ -5,7 +5,7 @@ The operator creates the first user and organization in the browser. A stranger 
 ## Sub-features
 
 - First-run setup with a code, once.
-- Log in with email and password. Five failed logins for one email in 5 minutes stop more attempts.
+- Log in with email and password. Ten logins for one email in 1 minute stop more attempts, as in Sentry.
 - Log out, which ends the session on the server.
 
 ## How to get to it (user POV)
@@ -28,5 +28,5 @@ Automated proof: `cd e2e && npx playwright test access`.
 - After the setup, the log of an earlier start still contains the old code. It does not work anymore.
 - After five failures, the correct password does not work either until the 5 minutes end.
 - A session ends after 30 days.
-- A successful login clears the failure count of its email.
+- Correct logins count toward the limit too.
 - Cookies need HTTPS when `FAILSAFE_URL` starts with `https://`.
