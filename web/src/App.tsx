@@ -11,6 +11,7 @@ import { Login } from "./pages/Login";
 import { NewProject } from "./pages/NewProject";
 import { NotFound } from "./pages/NotFound";
 import { ProjectPage } from "./pages/ProjectPage";
+import { ProjectSettings } from "./pages/ProjectSettings";
 import { Projects } from "./pages/Projects";
 import { Releases } from "./pages/Releases";
 import { Setup } from "./pages/Setup";
@@ -45,6 +46,7 @@ export function App() {
       </Routes>
     );
   }
+  const canEditProjects = ["admin", "owner"].includes(session.data.member.role);
   return (
     <Routes>
       <Route path="/login" element={<Navigate to={(location.state as { from?: string } | null)?.from ?? "/"} replace />} />
@@ -57,6 +59,8 @@ export function App() {
         <Route path="/projects" element={<Projects />} />
         <Route path="/projects/new" element={<NewProject />} />
         <Route path="/projects/:slug" element={<ProjectPage />} />
+        <Route path="/projects/:slug/settings" element={<ProjectSettings canEdit={canEditProjects} />} />
+        <Route path="/projects/:slug/settings/keys" element={<ProjectSettings canEdit={canEditProjects} keys />} />
         <Route path="/alerts" element={<Alerts />} />
         <Route path="/alerts/:rule" element={<AlertRulePage />} />
         <Route path="/releases" element={<Releases />} />

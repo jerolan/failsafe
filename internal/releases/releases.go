@@ -67,9 +67,9 @@ func (s *Service) Register(mux *http.ServeMux) {
 // of a project, and later versions use the paths of the organization.
 func (s *Service) RegisterPublic(mux *http.ServeMux, identities *identity.Service) {
 	for _, path := range []string{"/api/0/organizations/{org}/releases/", "/api/0/projects/{org}/{project}/releases/"} {
-		identities.Public(mux, "GET "+path, identity.ManageReleases, s.listPublic)
+		identities.Public(mux, "GET "+path, identity.ManageReleases, projects.RedirectMoved(s.db, s.listPublic))
 		identities.Public(mux, "POST "+path, identity.ManageReleases, s.create)
-		identities.Public(mux, "GET "+path+"{version}/", identity.ManageReleases, s.get)
+		identities.Public(mux, "GET "+path+"{version}/", identity.ManageReleases, projects.RedirectMoved(s.db, s.get))
 		identities.Public(mux, "PUT "+path+"{version}/", identity.ManageReleases, s.update)
 		identities.Public(mux, "DELETE "+path+"{version}/", identity.ManageReleases, s.delete)
 	}
@@ -91,9 +91,11 @@ func public(release Release) any {
 const selectReleases = `
 	select r.id, r.version, r.ref, r.created_at, r.released_at, (
 		select coalesce(json_agg(json_build_object('name', p.name, 'slug', p.slug) order by lower(p.name), p.id), '[]')
-		from release_projects rp join projects p on p.id = rp.project_id where rp.release_id = r.id
+		from release_projects rp join active_projects p on p.id = rp.project_id where rp.release_id = r.id
 	)
-	from releases r where r.organization_id = $1 `
+	from releases r where r.organization_id = $1 and exists (
+		select from release_projects rp join active_projects p on p.id = rp.project_id where rp.release_id = r.id
+	) `
 
 const inProjects = "exists (select from release_projects rp where rp.release_id = r.id and rp.project_id = any($2)) "
 

@@ -219,3 +219,18 @@ test("project bulk merge returns the oldest issue ID and preserves its status", 
   expect(await listIssues(server, session, "status=all")).toMatchObject([{ id: first!.id, status: "ignored", event_count: 2 }]);
   expect(await database.sql("select first_seen,last_seen from issues where event_count>0")).toBe(times);
 });
+
+// GlitchTip 7.0.0's update_project_key returns the existing row without applying
+// the payload. Follow Sentry: both fields persist, and Relay rejects the key.
+test("client key updates persist the label and active state", async ({ server }) => {
+  const session = await setUp(server);
+  const project = await createProject(server, session);
+  const token = await createToken(server, session, ["project:write"]);
+  const id = new URL(project.dsn).username;
+  const url = `${server.url}/api/0/projects/acme/shop/keys/${id}/`;
+  const headers = { Authorization: `Bearer ${token}` };
+  const changes = { name: "Old build", isActive: false };
+  expect((await fetch(url, { headers, method: "PUT", body: JSON.stringify(changes) })).status).toBe(200);
+  expect(await (await fetch(url, { headers })).json()).toMatchObject({ ...changes, id, public: id, dsn: { public: project.dsn } });
+  expect(await (await fetch(`${server.url}/internal/projects/shop`, { headers: { cookie: session.cookie } })).json()).toMatchObject({ dsn: "" });
+});

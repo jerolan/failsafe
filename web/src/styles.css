@@ -936,3 +936,16 @@ small .regression {
     padding: 0;
   }
 }
+
+.project-tabs,
+.key-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 1rem;
+  margin-top: 1rem;
+}
+.project-tabs [aria-current="page"] {
+  font-weight: 700;
+  text-decoration: underline;
+  text-underline-offset: 0.3em;
+}

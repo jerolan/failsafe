@@ -1,6 +1,6 @@
 import { useQuery } from "@tanstack/react-query";
 import { useState } from "react";
-import { Link, useNavigate, useParams } from "react-router";
+import { Link, Navigate, useLocation, useNavigate, useParams } from "react-router";
 import { api, type Project, projectsQuery } from "../api";
 import { Copy } from "../components/Copy";
 import { ErrorMessage, Loading } from "../components/feedback";
@@ -8,6 +8,7 @@ import { platforms } from "../platforms";
 import { useTitle } from "../title";
 
 export function ProjectPage() {
+  const location = useLocation();
   const slug = useParams().slug!;
   const navigate = useNavigate();
   const project = useQuery({
@@ -21,10 +22,15 @@ export function ProjectPage() {
 
   if (project.isPending) return <Loading />;
   if (project.isError) return <ErrorMessage error={project.error} onRetry={() => project.refetch()} />;
+  if (project.data.slug !== slug) {
+    const pathname = location.pathname.replace(/^\/projects\/[^/]+/, `/projects/${project.data.slug}`);
+    return <Navigate replace to={{ pathname, search: location.search, hash: location.hash }} />;
+  }
   return (
     <>
       <div className="page-header">
         <h1>{project.data.name}</h1>
+        <Link to={`/projects/${slug}/settings`}>Project settings</Link>
         <select aria-label="Project" value={slug} onChange={(event) => navigate(`/projects/${event.target.value}`)}>
           {(all.data ?? [project.data]).map(({ slug, name }, _, list) => (
             <option key={slug} value={slug}>
@@ -34,7 +40,9 @@ export function ProjectPage() {
         </select>
       </div>
       <FirstEvent at={project.data.first_event_at} />
-      <Instructions key={slug} project={project.data} />
+      {project.data.dsn ? <Instructions key={slug} project={project.data} /> : (
+        <p>No active DSN. <Link to={`/projects/${slug}/settings/keys`}>Manage client keys</Link></p>
+      )}
     </>
   );
 }

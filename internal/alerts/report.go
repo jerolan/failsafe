@@ -46,7 +46,7 @@ var standardTags = []struct{ key, title string }{{"environment", "Environment"},
 // report reads the issues. The selection continues "from issues i".
 func (s *Service) report(ctx context.Context, project int64, tags []string, selection string, argument any) (report, error) {
 	var about report
-	if err := s.db.QueryRow(ctx, "select name, slug from projects where id = $1", project).Scan(&about.Project, &about.Slug); err != nil {
+	if err := s.db.QueryRow(ctx, "select name, slug from active_projects where id = $1", project).Scan(&about.Project, &about.Slug); err != nil {
 		return about, err
 	}
 	shown := standardTags[:len(standardTags):len(standardTags)]

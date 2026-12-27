@@ -115,6 +115,7 @@ func serve() error {
 	}
 
 	go schedule.Every(ctx, pool, "delete expired sessions", time.Hour, identities.DeleteExpired)
+	go schedule.Every(ctx, pool, "delete projects", time.Second, projects.DeletePending)
 	go schedule.Every(ctx, pool, "create event partitions", time.Hour, store.Partitions)
 	go schedule.Every(ctx, pool, "delete expired data", time.Hour, func(ctx context.Context, db schedule.DB) error {
 		// One failure does not stop the others.
