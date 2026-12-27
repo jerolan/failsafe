@@ -1,7 +1,7 @@
 # Runs Failsafe with its own PostgreSQL database.
 services:
   failsafe:
-    image: ${FAILSAFE_IMAGE:-ghcr.io/jerolan/failsafe:latest}
+    image: ${FAILSAFE_IMAGE:-ghcr.io/jerolan/failsafe:main}
     restart: unless-stopped
     ports: ["${FAILSAFE_PORT:-8000}:8000"]
     environment:

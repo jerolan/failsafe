@@ -162,11 +162,11 @@ export interface Project {
   dsn: string;
 }
 
-export async function createProject(server: Server, session: { cookie: string }, platform = ""): Promise<Project> {
+export async function createProject(server: Server, session: { cookie: string }, platform = "", name = "Shop"): Promise<Project> {
   const response = await fetch(`${server.url}/internal/projects`, {
     method: "POST",
     headers: { cookie: session.cookie },
-    body: JSON.stringify({ name: "Shop", platform }),
+    body: JSON.stringify({ name, platform }),
   });
   if (!response.ok) throw new Error(`Cannot create a project: ${response.status} ${await response.text()}`);
   return response.json();

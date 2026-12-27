@@ -1,0 +1,45 @@
+// Smoke test of a server that is in use: real SDKs send two equal errors, and
+// the issue list must count them. It changes only the project "smoke-test".
+//
+//   node live.ts <file>
+//
+// The file has FAILSAFE_URL, FAILSAFE_EMAIL, and FAILSAFE_PASSWORD. Keep it out
+// of the repository, readable only by you.
+import { readFile } from "node:fs/promises";
+import { parseEnv } from "node:util";
+import { createProject, dsnFor, listIssues, type Project, type Server, until } from "./harness.ts";
+import { runSdk } from "./sdks.ts";
+
+const settings = parseEnv(await readFile(process.argv[2]!, "utf8"));
+const url = settings.FAILSAFE_URL!;
+const health = await fetch(`${url}/healthz`);
+if (!health.ok) throw new Error(`The health check answers ${health.status}`);
+console.log("health:", await health.text());
+
+const login = await fetch(`${url}/internal/login`, {
+  method: "POST",
+  body: JSON.stringify({ email: settings.FAILSAFE_EMAIL, password: settings.FAILSAFE_PASSWORD }),
+});
+if (!login.ok) throw new Error(`Cannot log in: ${login.status}`);
+const cookie = login.headers.get("set-cookie")!;
+if (!/Secure/.test(cookie) || !/HttpOnly/.test(cookie)) throw new Error("The session cookie is not protected");
+const session = { cookie: cookie.split(";")[0]! };
+const server = { url } as Server;
+
+const get = async <T>(path: string): Promise<T> => (await fetch(`${url}/internal${path}`, { headers: session })).json() as Promise<T>;
+const before = await listIssues(server, session);
+console.log(`stored before: ${before.length} issues, ${before.reduce((sum, issue) => sum + issue.event_count, 0)} events`);
+
+const slug = "smoke-test";
+const exists = (await get<Project[]>("/projects")).some((project) => project.slug === slug);
+const project = exists ? await get<Project>(`/projects/${slug}`) : await createProject(server, session, "", "Smoke test");
+if (new URL(project.dsn).host !== new URL(url).host) throw new Error("The DSN does not have the public address");
+
+const text = `Smoke test ${new Date().toISOString()}`;
+for (const count of [1, 2]) {
+  await runSdk("python", "message", dsnFor(project, server), { TEXT: text });
+  await until(`the issue has ${count} events`, async () => (await listIssues(server, session)).find((issue) => issue.title === text)?.event_count === count);
+  console.log(`"${text}": ${count}`);
+}
+await fetch(`${url}/internal/logout`, { method: "POST", headers: session });
+console.log("ok");
