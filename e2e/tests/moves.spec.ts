@@ -25,8 +25,10 @@ test("merge, split by fingerprint, and delete from the issue list", async ({ ser
   expect((await listIssues(server, session)).map(i => i.event_count)).toEqual([4]);
   await page.getByRole("table").getByRole("link").first().click();
   await page.getByText("Fingerprints", { exact: true }).click();
+  await page.setViewportSize({ width: 360, height: 640 });
   const hashes = page.locator("details").filter({ hasText: "Fingerprints" }).getByRole("checkbox");
   await expect(hashes).toHaveCount(2);
+  expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(360);
   await hashes.first().check();
   await page.getByRole("button", { name: "Unmerge" }).click();
   await expect.poll(async () => (await listIssues(server, session)).map(i => i.event_count)).toEqual([2, 2]);
@@ -58,11 +60,18 @@ test("two replicas keep accepting events across routing changes and a worker cra
   expect((await fetch(server.url + path, { method: "DELETE", headers })).status).toBe(403);
   const second = await Server.start(database);
   try {
+    // Establish the HTTP connections before timing ingestion.
+    await Promise.all(Array.from({ length: 64 }, async (_, i) => {
+      const response = await fetch(`${i % 2 ? server.url : second.url}/healthz`);
+      expect(response.status).toBe(200);
+      await response.arrayBuffer();
+    }));
     let worst = 0;
     async function traffic() {
       for (let round = 0; round < 16; round++) {
         const start = Date.now();
         const results = await Promise.all(Array.from({ length: 64 }, (_, i) => post(dsnFor(project, i % 2 ? server : second), sample(i % 4 < 2 ? "Tea" : "Coffee"))));
+        await Promise.all(results.map(r => r.arrayBuffer()));
         worst = Math.max(worst, Date.now() - start);
         expect(new Set(results.map(r => r.status))).toEqual(new Set([200]));
       }
@@ -150,7 +159,7 @@ test("a bulk request cannot merge projects or delete another organization's issu
 });
 
 test("the published writer follows a merged literal fingerprint during a rolling upgrade", async ({ database }) => {
-  const old = await Server.start(database, { image: "ghcr.io/jerolan/failsafe:f96f465aec0d38f70e20de252029faa39fa8c6f0" });
+  const old = await Server.start(database, { image: process.env.FAILSAFE_PUBLISHED_IMAGE ?? "ghcr.io/jerolan/failsafe:main" });
   const session = await setUp(old);
   const project = await createProject(old, session);
   for (const name of ["Coffee", "Tea"]) expect((await post(dsnFor(project, old), sample(name))).status).toBe(200);
@@ -165,4 +174,35 @@ test("the published writer follows a merged literal fingerprint during a rolling
   await expect.poll(() => database.sql("select count(*) from issue_moves")).toBe("0");
   expect(await listIssues(server, session)).toMatchObject([{ id: parent!.id, event_count: 4 }]);
   expect(await database.sql(`select count(*) from events where issue_id=${parent!.id}`)).toBe("4");
+});
+
+test("project deletion takes over an unfinished issue move", async ({ server, database }) => {
+  const session = await setUp(server);
+  const project = await createProject(server, session);
+  const other = await createProject(server, session, "go", "Worker");
+  for (const name of ["Coffee", "Tea"]) await post(dsnFor(project, server), sample(name));
+  const [child, parent] = await listIssues(server, session);
+  const blocker = database.sql(`begin; set application_name = 'pause_move';
+    select event_id from events where issue_id=${child!.id} for update;
+    select pg_sleep(60); rollback`).catch(() => undefined);
+  const holding = "from pg_stat_activity where datname=current_database() and application_name='pause_move' and wait_event='PgSleep'";
+  try {
+    await expect.poll(() => database.sql(`select count(*) ${holding}`)).toBe("1");
+    const result = await fetch(`${server.url}/internal/issues?id=${child!.id}&id=${parent!.id}`, {
+      method: "PUT", headers: session, body: '{"merge":true}',
+    });
+    expect(result.status).toBe(200);
+    const remove = await fetch(`${server.url}/internal/projects/shop`, { method: "DELETE", headers: session, body: '{"name":"Shop"}' });
+    expect(remove.status).toBe(204);
+    expect(await database.sql("select count(*) from issue_moves")).toBe("1");
+    expect((await fetch(`${server.url}/internal/issues/${parent!.id}/hashes`, { headers: session })).status).toBe(404);
+    expect((await post(dsnFor(other, server), sample("Coffee"))).status).toBe(200);
+  } finally {
+    await database.sql(`select pg_terminate_backend(pid) ${holding}`);
+    await blocker;
+  }
+  await expect.poll(() => database.sql("select count(*) from projects")).toBe("1");
+  expect(await database.sql("select count(*) from issue_moves")).toBe("0");
+  for (const table of ["issues", "issue_hashes", "events"]) expect(await database.sql(`select count(*) from ${table}`)).toBe("1");
+  expect(await listIssues(server, session)).toMatchObject([{ project: { slug: other.slug }, event_count: 1 }]);
 });
