@@ -2,8 +2,10 @@ package projects
 
 import (
 	"context"
+	"errors"
 	"net/http"
 	"strconv"
+	"strings"
 
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
@@ -14,8 +16,9 @@ import (
 
 // RegisterPublic adds the routes of the Sentry API.
 func (s *Service) RegisterPublic(mux *http.ServeMux, identities *identity.Service) {
+	s.settings(mux, identities)
 	identities.Public(mux, "GET /api/0/organizations/{org}/projects/", identity.ReadProjects, s.listPublic)
-	identities.Public(mux, "GET /api/0/projects/{org}/{project}/", identity.ReadProjects, s.getPublic)
+	identities.Public(mux, "GET /api/0/projects/{org}/{project}/", identity.ReadProjects, RedirectMoved(s.db, s.getPublic))
 }
 
 // Resolve returns the IDs of projects from their slugs or IDs. The result has
@@ -29,13 +32,45 @@ func Resolve(ctx context.Context, db *pgxpool.Pool, organizationID int64, names 
 	}
 	rows, err := db.Query(ctx, `
 		select p.id from unnest($2::text[]) as wanted (name), lateral (
-			select id from projects where organization_id = $1 and (slug = wanted.name or id::text = wanted.name)
-			order by slug = wanted.name desc limit 1
+			select id from active_projects where organization_id = $1 and (slug = wanted.name or id::text = wanted.name or id = (
+				select project_id from project_aliases where organization_id = $1 and slug = wanted.name
+			)) order by slug = wanted.name desc, id::text = wanted.name desc limit 1
 		) p`, organizationID, known)
 	if err != nil {
 		return nil, err
 	}
 	return pgx.CollectRows(rows, pgx.RowTo[int64])
+}
+
+// RedirectMoved runs after authentication. Serve writes directly because a
+// client following a 302 may change POST to GET or discard its request body.
+func RedirectMoved(db *pgxpool.Pool, next httpapi.Handler) httpapi.Handler {
+	return func(w http.ResponseWriter, r *http.Request) error {
+		name := r.PathValue("project")
+		if name == "" || !httpapi.IsText(name) {
+			return next(w, r)
+		}
+		var slug string
+		err := db.QueryRow(r.Context(), `select p.slug from project_aliases a join active_projects p on p.id = a.project_id
+			where a.organization_id = $1 and a.slug = $2 and not exists (
+				select from active_projects where organization_id = $1 and (slug = $2 or id::text = $2)
+			)`, identity.From(r.Context()).Organization.ID, name).Scan(&slug)
+		if errors.Is(err, pgx.ErrNoRows) {
+			return next(w, r)
+		}
+		if err != nil {
+			return err
+		}
+		parts := strings.Split(r.URL.EscapedPath(), "/")
+		parts[5] = slug // /api/0/projects/{org}/{project}
+		location := strings.Join(parts, "/")
+		if r.URL.RawQuery != "" {
+			location += "?" + r.URL.RawQuery
+		}
+		w.Header().Set("Location", location)
+		extra := map[string]string{"url": location, "slug": slug}
+		return httpapi.Write(w, http.StatusFound, map[string]any{"slug": slug, "detail": map[string]any{"extra": extra}})
+	}
 }
 
 // InPath returns the ID of the {project} in the path.

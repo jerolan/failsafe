@@ -80,6 +80,7 @@ func (s *Service) deliverNext(ctx context.Context, kind string, limit int) (int,
 		from alerts a, alert_rules r, alert_recipients t
 		where a.id = d.alert_id and r.id = a.rule_id and t.id = d.recipient_id and d.id in (
 			select w.id from alert_deliveries w join alert_recipients k on k.id = w.recipient_id
+			join alert_rules rule on rule.id = k.rule_id join active_projects p on p.id = rule.project_id
 			where w.next_attempt_at <= now() and k.kind = $1 order by w.next_attempt_at limit $2 for update of w skip locked
 		)
 		returning d.id::text, t.kind, t.address, t.tags, d.alert_id, r.project_id, r.id, r.name, d.attempts`, kind, limit)

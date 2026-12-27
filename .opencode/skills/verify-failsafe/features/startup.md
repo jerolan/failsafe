@@ -32,3 +32,8 @@ The operator runs `docker run` or `docker compose up`, then opens `FAILSAFE_URL`
 - The server waits up to 60 seconds for a database that does not answer. A wrong password stops it immediately.
 - Without `FAILSAFE_URL`, the server logs a warning and uses `http://localhost:<PORT>`.
 - Docker picks a new host port after a restart when the port is not fixed. `instance.sh` fixes it.
+
+For a rolling upgrade, pull `ghcr.io/jerolan/failsafe:main`, then run
+`npx playwright test sourcemaps.spec.ts -g 'upgrade the published image'` in `e2e`
+with `FAILSAFE_IMAGE` set to the candidate. Set `FAILSAFE_PUBLISHED_IMAGE` to a
+published SHA tag to repeat a particular upgrade.

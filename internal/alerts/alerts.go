@@ -121,7 +121,7 @@ const selectRules = `
 		last.created_at,
 		exists (select from alert_deliveries d where d.alert_id = last.id and d.next_attempt_at is null and d.delivered_at is null)
 	from alert_rules r
-	join projects p on p.id = r.project_id
+	join active_projects p on p.id = r.project_id
 	left join lateral (select a.id, a.created_at from alerts a where a.rule_id = r.id order by a.id desc limit 1) last on true
 	where p.organization_id = $1`
 
@@ -262,7 +262,7 @@ func (s *Service) create(w http.ResponseWriter, r *http.Request) error {
 	err = pgx.BeginFunc(r.Context(), s.db, func(tx pgx.Tx) error {
 		err := tx.QueryRow(r.Context(), `
 			insert into alert_rules (project_id, name, quantity, minutes, environments)
-			select id, $3, $4, $5, $6 from projects where organization_id = $1 and slug = $2 returning id`,
+			select id, $3, $4, $5, $6 from active_projects where organization_id = $1 and slug = $2 returning id`,
 			identity.From(r.Context()).Organization.ID, in.Project, in.Name, in.Quantity, in.Minutes, in.Environments).Scan(&id)
 		if errors.Is(err, pgx.ErrNoRows) {
 			return httpapi.Invalid("project", "Choose a project from the list")
@@ -372,7 +372,7 @@ func (s *Service) test(w http.ResponseWriter, r *http.Request) error {
 	}
 	var project int64
 	var id string
-	err := s.db.QueryRow(r.Context(), "select id, gen_random_uuid()::text from projects where organization_id = $1 and slug = $2",
+	err := s.db.QueryRow(r.Context(), "select id, gen_random_uuid()::text from active_projects where organization_id = $1 and slug = $2",
 		identity.From(r.Context()).Organization.ID, in.Project).Scan(&project, &id)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return httpapi.Invalid("project", "Choose a project from the list")

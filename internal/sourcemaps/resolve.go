@@ -180,13 +180,15 @@ func (s *Service) locate(ctx context.Context, project int64, release, dist strin
 	}
 	rows, err := s.db.Query(ctx, `
 		with released as (
-			select r.id from releases r join projects p on p.organization_id = r.organization_id
-			where p.id = $1 and r.version = $3
+			select r.id from releases r join active_projects p on p.organization_id = r.organization_id
+			where p.id = $1 and r.version = $3 and exists (
+				select from release_projects rp join active_projects owner on owner.id = rp.project_id where rp.release_id = r.id
+			)
 		), found as (
 			select n.* from source_names n where n.release_id = (select id from released) and n.base = any($4)
 		)
 		select file_id, debug_id, dist, name, map_name, is_map from source_names
-		where organization_id = (select organization_id from projects where id = $1) and debug_id = any($2)
+		where organization_id = (select organization_id from active_projects where id = $1) and debug_id = any($2)
 		union all
 		select file_id, debug_id, dist, name, map_name, is_map from found
 		union

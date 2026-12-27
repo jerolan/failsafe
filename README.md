@@ -54,6 +54,15 @@ Keep the password. You need the same value the next time you run `docker compose
 
 On an empty database, Failsafe logs an address that ends in `/setup#<code>`. Open it to create the first user. The code works one time.
 
+### Rotate a DSN
+
+1. Open **Projects**, choose the project, then open **Project settings → Client Keys (DSN)**.
+2. Give the new key a name, select **Add key**, and copy its DSN into `SENTRY_DSN` in each application. Deploy and check that a test event arrives.
+3. Disable the old key. New requests with that key receive HTTP 403 on every replica immediately. If you missed an application, enable the key again while you update it.
+4. Delete the old key when the rollout is complete. You can delete the last key; the project then accepts no events until you add one.
+
+Owners and admins can change the project name, slug and platform in **General**. Old links and CLI configuration keep working until the old slug is reused. Renaming preserves the project ID and DSNs. To delete a project, type its name in **General**. It disappears immediately while Failsafe removes its data in batches. Shared releases and organization-wide debug IDs stay available.
+
 ## Upgrade
 
 1. [Back up](#backup) the database.
