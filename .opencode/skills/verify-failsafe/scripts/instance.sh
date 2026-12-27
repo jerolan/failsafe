@@ -1,0 +1,33 @@
+#!/usr/bin/env bash
+# Usage: instance.sh up | doctor | logs | restart | down
+# VERIFY_NAME and VERIFY_PORT select the instance. Defaults: default, 18200.
+set -euo pipefail
+cd "$(dirname "$0")/../../../.."
+
+name="failsafe-verify-${VERIFY_NAME:-default}"
+export FAILSAFE_IMAGE="${FAILSAFE_IMAGE:-failsafe:dev}"
+export FAILSAFE_PORT="${VERIFY_PORT:-18200}"
+export FAILSAFE_URL="${FAILSAFE_URL:-http://localhost:$FAILSAFE_PORT}"
+export FAILSAFE_PORT="127.0.0.1:$FAILSAFE_PORT"
+export POSTGRES_PASSWORD=verify # A local throwaway database.
+# This host can run out of default Docker subnets, so the subnet is explicit.
+export VERIFY_SUBNET="10.232.$((${VERIFY_PORT:-18200} % 256)).0/24"
+compose=(docker compose -p "$name" -f compose.yaml -f .opencode/skills/verify-failsafe/scripts/compose.verify.yaml)
+
+case "${1:-}" in
+up)
+	"${compose[@]}" up -d --wait --wait-timeout 90
+	echo "ready: $FAILSAFE_URL"
+	;;
+doctor)
+	"${compose[@]}" ps --format 'table {{.Service}}\t{{.State}}\t{{.Health}}\t{{.Ports}}'
+	echo "health: $(curl -sS -m 5 -w ' HTTP %{http_code}' "$FAILSAFE_URL/healthz" | tr -d '\n')"
+	running=$(docker inspect -f '{{.Image}}' "$("${compose[@]}" ps -q failsafe)")
+	latest=$(docker image inspect -f '{{.Id}}' "$FAILSAFE_IMAGE")
+	if [ "$running" = "$latest" ]; then echo "image: current $FAILSAFE_IMAGE"; else echo "image: OLD. Run 'up' to use the current $FAILSAFE_IMAGE"; exit 1; fi
+	;;
+logs) "${compose[@]}" logs --no-log-prefix failsafe ;;
+restart) "${compose[@]}" restart failsafe && "${compose[@]}" up -d --wait ;;
+down) "${compose[@]}" down -v ;;
+*) sed -n 2,3p "$0"; exit 2 ;;
+esac

@@ -1,0 +1,28 @@
+# Start, migrate, and stop
+
+An operator starts the image with a PostgreSQL address. Failsafe prepares the database, serves the UI, and reports its health.
+
+## Sub-features
+
+- Start on an empty database.
+- Migrate an existing database once, also with several replicas.
+- Refuse a database with tables of another application, and name each wrong setting.
+- Report health at `/healthz`.
+
+## How to get to it (user POV)
+
+The operator runs `docker run` or `docker compose up`, then opens `FAILSAFE_URL`.
+
+## Driving it with instance.sh and Docker
+
+1. `instance.sh up` on a new instance. The log shows one `applied migration` line for each migration, and then `ready`.
+2. `instance.sh restart`. The log shows `ready` again, and no new `applied migration` line.
+3. Open the URL in the browser. The page loads.
+4. Refusal: `docker run --rm failsafe:dev` stops with exit code 1 and names `DATABASE_URL`.
+5. Automated proof for replicas, upgrades, and foreign tables: `cd e2e && npx playwright test startup`.
+
+## Gotchas
+
+- `/healthz` also returns the version. It is the Git commit in published images and `dev` in local ones.
+- The server waits 60 seconds for a database that does not answer. A wrong password stops it immediately.
+- Docker picks a new host port after a restart when the port is not fixed. `instance.sh` fixes it.

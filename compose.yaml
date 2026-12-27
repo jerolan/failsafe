@@ -1,0 +1,19 @@
+# Runs Failsafe with its own PostgreSQL database.
+services:
+  failsafe:
+    image: ${FAILSAFE_IMAGE:-ghcr.io/jerolan/failsafe:latest}
+    restart: unless-stopped
+    ports: ["${FAILSAFE_PORT:-8000}:8000"]
+    environment:
+      DATABASE_URL: postgres://failsafe:${POSTGRES_PASSWORD:?Set POSTGRES_PASSWORD to a random value of letters and digits}@postgres:5432/failsafe
+      FAILSAFE_URL: ${FAILSAFE_URL:-http://localhost:8000}
+    depends_on: [postgres]
+  postgres:
+    image: postgres:18-alpine
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: failsafe
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD}
+    volumes: ["postgres:/var/lib/postgresql"]
+volumes:
+  postgres:

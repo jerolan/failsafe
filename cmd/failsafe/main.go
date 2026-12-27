@@ -1,0 +1,109 @@
+// Command failsafe runs the Failsafe server.
+package main
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"log/slog"
+	"net"
+	"net/http"
+	"os"
+	"os/signal"
+	"syscall"
+	"time"
+
+	"github.com/jerolan/failsafe/internal/config"
+	"github.com/jerolan/failsafe/internal/database"
+	"github.com/jerolan/failsafe/internal/server"
+)
+
+var version = "dev"
+
+func main() {
+	command := "serve"
+	if len(os.Args) > 1 {
+		command = os.Args[1]
+	}
+	var err error
+	switch command {
+	case "serve":
+		err = serve()
+	case "healthcheck":
+		err = healthcheck()
+	case "version":
+		fmt.Println(version)
+	default:
+		err = fmt.Errorf("unknown command %q. Use serve, healthcheck, or version", command)
+	}
+	if err != nil {
+		fmt.Fprintln(os.Stderr, "failsafe:", err)
+		os.Exit(1)
+	}
+}
+
+func serve() error {
+	ctx, stop := signal.NotifyContext(context.Background(), syscall.SIGINT, syscall.SIGTERM)
+	defer stop()
+
+	cfg, err := config.Load(os.Getenv)
+	if err != nil {
+		return err
+	}
+	pool, err := database.Open(ctx, cfg.DatabaseURL)
+	if err != nil {
+		return err
+	}
+	defer pool.Close()
+
+	httpServer := &http.Server{
+		Addr:              fmt.Sprintf(":%d", cfg.Port),
+		Handler:           server.New(server.Options{DB: pool, Version: version}),
+		ReadHeaderTimeout: 10 * time.Second,
+		ReadTimeout:       60 * time.Second,
+		WriteTimeout:      90 * time.Second,
+		IdleTimeout:       120 * time.Second,
+	}
+	listener, err := net.Listen("tcp", httpServer.Addr)
+	if err != nil {
+		return fmt.Errorf("cannot listen on PORT %d: %w", cfg.Port, err)
+	}
+	if cfg.URLIsDefault {
+		slog.Warn("FAILSAFE_URL is not set. DSNs and links work only on this computer. Set it to the public address of this server.", "using", cfg.URL)
+	}
+	slog.Info("ready", "version", version, "port", cfg.Port, "url", cfg.URL)
+
+	failed := make(chan error, 1)
+	go func() { failed <- httpServer.Serve(listener) }()
+	select {
+	case err := <-failed:
+		return err
+	case <-ctx.Done():
+	}
+	slog.Info("stopping")
+	shutdown, cancel := context.WithTimeout(context.Background(), 20*time.Second)
+	defer cancel()
+	if err := httpServer.Shutdown(shutdown); err != nil && !errors.Is(err, context.DeadlineExceeded) {
+		return err
+	}
+	return nil
+}
+
+// healthcheck lets the container platform test the server, because the image
+// has no shell or curl.
+func healthcheck() error {
+	port := os.Getenv("PORT")
+	if port == "" {
+		port = "8000"
+	}
+	client := http.Client{Timeout: 4 * time.Second}
+	response, err := client.Get("http://127.0.0.1:" + port + "/healthz")
+	if err != nil {
+		return err
+	}
+	defer response.Body.Close()
+	if response.StatusCode != http.StatusOK {
+		return fmt.Errorf("health check returned %s", response.Status)
+	}
+	return nil
+}

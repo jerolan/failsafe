@@ -1,0 +1,122 @@
+import { execFile } from "node:child_process";
+import { randomBytes } from "node:crypto";
+import { cp, mkdtemp, rm, writeFile } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { promisify } from "node:util";
+import { Database, docker, expect, Server, startPostgres, test, until } from "../harness.ts";
+
+const repository = join(import.meta.dirname, "../..");
+
+test("the image starts on an empty database and serves the UI", async ({ server, page }) => {
+  await page.goto(server.url);
+  await expect(page.getByRole("heading", { name: "Failsafe" })).toBeVisible();
+  expect(await docker("image", "inspect", "-f", "{{.Config.User}}", process.env.FAILSAFE_IMAGE!)).not.toMatch(/^(|0|root)$/);
+});
+
+test("the oldest supported PostgreSQL works", async () => {
+  const database = await Database.create(await startPostgres("postgres16", "postgres:16-alpine"));
+  const server = await Server.start(database);
+  expect((await fetch(`${server.url}/healthz`)).status).toBe(200);
+});
+
+test("a newer image migrates once when several replicas start together", async ({ server, database }) => {
+  test.setTimeout(180_000);
+  await server.kill();
+  const before = await database.sql("select max(version) from failsafe_migrations");
+  const next = await buildNextImage();
+  try {
+    const replicas = await Promise.all([1, 2, 3, 4].map(() => Server.start(database, { image: next })));
+    expect(await database.sql("select count(*) from next_release")).toBe("1");
+    expect(Number(await database.sql("select max(version) from failsafe_migrations"))).toBeGreaterThan(Number(before));
+
+    // An older image must not run on the newer schema.
+    const old = await Server.launch(database);
+    expect((await old.failure()).message).toContain("migrated by a newer version of Failsafe");
+    await Promise.all(replicas.map((replica) => replica.kill()));
+  } finally {
+    await docker("rmi", "-f", next);
+  }
+});
+
+test("several replicas prepare an empty database together", async ({ database }) => {
+  const replicas = await Promise.all([1, 2, 3, 4].map(() => Server.start(database)));
+  const counts = await database.sql("select count(*) = count(distinct version) from failsafe_migrations");
+  expect(counts).toBe("t");
+  await Promise.all(replicas.map((replica) => replica.kill()));
+});
+
+test("startup refuses a database with tables of another application", async ({ database }) => {
+  await database.sql("create table customers (id int); insert into customers values (7)");
+  const { code, message } = await (await Server.launch(database)).failure();
+  expect(code).toBe(1);
+  expect(message).toContain("public.customers");
+  expect(message).toContain("Use an empty database");
+  expect(await database.sql("select string_agg(tablename, ',') from pg_tables where schemaname = 'public'")).toBe("customers");
+  expect(await database.sql("select id from customers")).toBe("7");
+});
+
+test("startup refuses a foreign table that was added later", async ({ server, database }) => {
+  await server.kill();
+  await database.sql("create schema shop; create table shop.orders (id int)");
+  expect((await (await Server.launch(database)).failure()).message).toContain("shop.orders");
+});
+
+test("startup names each wrong setting and the fix", async ({ database }) => {
+  const settings: [Record<string, string>, string[]][] = [
+    [{ DATABASE_URL: "", PORT: "web", FAILSAFE_URL: "example.com" }, ["DATABASE_URL is not set. Set it to", "PORT is \"web\". Use", "FAILSAFE_URL is \"example.com\". Use"]],
+    [{ DATABASE_URL: database.url.replace(":postgres@", ":secret-wrong@") }, ["DATABASE_URL", "Check its user, password"]],
+    [{ DATABASE_URL: `${database.url}_missing` }, ["DATABASE_URL", "database name"]],
+  ];
+  for (const [env, expected] of settings) {
+    const { code, message } = await (await Server.launch(database, { env })).failure();
+    expect(code).toBe(1);
+    for (const text of expected) expect(message).toContain(text);
+    expect(message).not.toContain("secret-wrong");
+  }
+});
+
+test("the health check fails while the database is away, and recovers", async () => {
+  const postgres = await startPostgres("health");
+  const database = await Database.create(postgres);
+  const server = await Server.start(database);
+  await docker("exec", server.container, "/failsafe", "healthcheck");
+
+  await docker("pause", postgres);
+  expect((await fetch(`${server.url}/healthz`)).status).toBe(503);
+  await expect(docker("exec", server.container, "/failsafe", "healthcheck")).rejects.toThrow("503");
+
+  await docker("unpause", postgres);
+  await until("health recovers", async () => (await fetch(`${server.url}/healthz`)).ok);
+});
+
+test("the server waits for a database that starts late", async ({ database }) => {
+  await docker("network", "inspect", process.env.E2E_RUN!);
+  const late = new Database("postgres", `${process.env.E2E_RUN}-late`);
+  const server = await Server.launch(database, { env: { DATABASE_URL: late.url } });
+  await until("the server waits", async () => (await server.logs()).includes("waiting for PostgreSQL"));
+  await startPostgres("late");
+  await server.ready();
+});
+
+/** Builds this repository again with one more migration: the next release. */
+async function buildNextImage() {
+  const context = await mkdtemp(join(tmpdir(), "failsafe-next-"));
+  const tag = `failsafe-next:${randomBytes(4).toString("hex")}`;
+  try {
+    for (const path of ["Dockerfile", ".dockerignore", "go.mod", "go.sum", "cmd", "internal", "web"]) {
+      await cp(join(repository, path), join(context, path), {
+        recursive: true,
+        filter: (source) => !source.includes("node_modules"),
+      });
+    }
+    await writeFile(
+      join(context, "internal/database/migrations/9999_next_release.sql"),
+      "create table next_release (id int); insert into next_release values (1);",
+    );
+    await promisify(execFile)("docker", ["build", "--load", "-q", "-t", tag, context], { maxBuffer: 64 << 20 });
+    return tag;
+  } finally {
+    await rm(context, { recursive: true });
+  }
+}

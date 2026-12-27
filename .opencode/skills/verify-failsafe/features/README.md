@@ -1,0 +1,7 @@
+# Features
+
+One file for each feature that a person or an SDK can use. A file explains how to drive the feature. It does not track progress: only `docs/feature-map.md` does.
+
+| Feature | File |
+| --- | --- |
+| Start, migrate, and stop | [startup.md](startup.md) |

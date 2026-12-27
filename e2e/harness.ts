@@ -1,0 +1,141 @@
+// Starts the real image with a real PostgreSQL database. Tests use only the
+// public interfaces of the server.
+import { execFile } from "node:child_process";
+import { randomBytes } from "node:crypto";
+import { setTimeout as sleep } from "node:timers/promises";
+import { promisify } from "node:util";
+import { test as base } from "@playwright/test";
+
+const exec = promisify(execFile);
+
+export async function docker(...args: string[]): Promise<string> {
+  const { stdout } = await exec("docker", args, { maxBuffer: 64 << 20 });
+  return stdout.trim();
+}
+
+const run = () => process.env.E2E_RUN!;
+export const image = () => process.env.FAILSAFE_IMAGE!;
+
+export async function startPostgres(name: string, postgresImage = "postgres:18-alpine") {
+  const container = `${run()}-${name}`;
+  await docker(
+    "run", "-d", "--name", container, "--network", run(), "--label", `failsafe-e2e=${run()}`,
+    "-e", "POSTGRES_PASSWORD=postgres", "--tmpfs", "/var/lib/postgresql", postgresImage,
+    "-c", "max_connections=400", "-c", "fsync=off",
+  );
+  // The image starts a temporary server first, which has no TCP listener.
+  await until(`${name} accepts connections`, async () => {
+    await docker("exec", container, "pg_isready", "-h", "127.0.0.1", "-U", "postgres");
+    return true;
+  });
+  return container;
+}
+
+class StoppedError extends Error {}
+
+/** Polls until the check returns a value. An error counts as "not yet". */
+export async function until<T>(what: string, check: () => Promise<T | undefined | false>, timeout = 30_000): Promise<T> {
+  const deadline = Date.now() + timeout;
+  let last: unknown;
+  while (Date.now() < deadline) {
+    try {
+      const value = await check();
+      if (value) return value;
+      last = undefined;
+    } catch (error) {
+      if (error instanceof StoppedError) throw error;
+      last = error;
+    }
+    await sleep(100);
+  }
+  throw new Error(`Timed out: ${what}${last ? `. Last error: ${last}` : ""}`);
+}
+
+export class Database {
+  constructor(readonly name: string, readonly server = `${run()}-postgres`) {}
+
+  static async create(server?: string) {
+    const database = new Database(`t_${randomBytes(6).toString("hex")}`, server);
+    await docker("exec", database.server, "createdb", "-U", "postgres", database.name);
+    return database;
+  }
+
+  get url() {
+    return `postgres://postgres:postgres@${this.server}:5432/${this.name}`;
+  }
+
+  /** For test preconditions and for effects that no public interface shows. */
+  async sql(query: string): Promise<string> {
+    return docker("exec", this.server, "psql", "-U", "postgres", "-d", this.name, "-v", "ON_ERROR_STOP=1", "-qAtc", query);
+  }
+}
+
+export class Server {
+  url = "";
+  private constructor(readonly container: string, readonly database: Database) {}
+
+  static async launch(database: Database, options: { env?: Record<string, string>; image?: string } = {}) {
+    const container = `${run()}-server-${randomBytes(4).toString("hex")}`;
+    const env = { DATABASE_URL: database.url, ...options.env };
+    await docker(
+      "run", "-d", "--name", container, "--network", run(), "--label", `failsafe-e2e=${run()}`,
+      "--add-host", "host.docker.internal:host-gateway", "-p", "127.0.0.1::8000",
+      ...Object.entries(env).flatMap(([key, value]) => ["-e", `${key}=${value}`]),
+      options.image ?? image(),
+    );
+    return new Server(container, database);
+  }
+
+  static async start(database: Database, options: Parameters<typeof Server.launch>[1] = {}) {
+    const server = await Server.launch(database, options);
+    await server.ready();
+    return server;
+  }
+
+  async ready() {
+    await until("the server is ready", async () => {
+      if ((await this.state()) === "exited") throw new StoppedError(await this.logs());
+      await this.findURL();
+      return (await fetch(`${this.url}/healthz`)).ok;
+    }).catch(async (error) => {
+      throw new Error(`${error}\n${await this.logs()}`);
+    });
+  }
+
+  // Docker can choose a new host port after each start.
+  private async findURL() {
+    this.url = `http://${(await docker("port", this.container, "8000/tcp")).split("\n")[0]}`;
+  }
+
+  state = () => docker("inspect", "-f", "{{.State.Status}}", this.container);
+
+  async logs() {
+    const { stdout, stderr } = await exec("docker", ["logs", this.container]);
+    return stdout + stderr;
+  }
+
+  /** Waits for a server that must refuse to start, and returns its message. */
+  async failure() {
+    const code = await docker("wait", this.container);
+    return { code: Number(code), message: await this.logs() };
+  }
+
+  kill = () => docker("kill", this.container);
+  async restart() {
+    await docker("start", this.container);
+    await this.ready();
+  }
+}
+
+export const test = base.extend<{ database: Database; server: Server }>({
+  database: async ({}, use) => use(await Database.create()),
+  server: async ({ database }, use, info) => {
+    const server = await Server.start(database);
+    await use(server);
+    if (info.status !== info.expectedStatus) {
+      await info.attach("server log", { body: await server.logs(), contentType: "text/plain" });
+    }
+    await docker("rm", "-f", server.container);
+  },
+});
+export { expect } from "@playwright/test";
