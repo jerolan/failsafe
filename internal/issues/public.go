@@ -20,10 +20,10 @@ func (s *Service) RegisterPublic(mux *http.ServeMux, auth *identity.Service) {
 		get(base, s.publicIssue)
 		for _, suffix := range []string{"notes/", "comments/"} {
 			path := "/api/0/" + base + suffix
-			auth.Public(mux, "GET "+path+"{$}", identity.ReadEvents, s.comments)
-			auth.Public(mux, "POST "+path+"{$}", identity.WriteEvents, s.changeComment)
-			auth.Public(mux, "PUT "+path+"{comment}/{$}", identity.WriteEvents, s.changeComment)
-			auth.Public(mux, "DELETE "+path+"{comment}/{$}", identity.WriteEvents, s.changeComment)
+			auth.Public(mux, "GET "+path, identity.ReadEvents, s.comments)
+			auth.Public(mux, "POST "+path, identity.WriteEvents, s.changeComment)
+			auth.Public(mux, "PUT "+path+"{comment}/", identity.WriteEvents, s.changeComment)
+			auth.Public(mux, "DELETE "+path+"{comment}/", identity.WriteEvents, s.changeComment)
 		}
 		get(base+"tags/", s.tags)
 		get(base+"events/", s.timeline)
