@@ -6,11 +6,12 @@ A developer creates one project for each application, and copies its DSN into a 
 
 - Create a project with a name and a platform.
 - Copy the DSN, and read setup steps for browser JavaScript, Node.js, Python, and Go.
-- Move between projects.
+- Read general instructions for the platform "Other".
+- Move between projects. Projects with equal names show their address too, for example "API (api-2)".
 
 ## How to get to it (user POV)
 
-Select "Projects" in the sidebar. "Create project" is at the top. The project page shows the DSN and the setup steps.
+Select "Projects" in the sidebar. "Create project" is at the top. The project page shows the DSN and the setup steps. The list shows if each project received an event.
 
 ## Driving it with Playwright
 
@@ -26,4 +27,5 @@ Automated proof: `cd e2e && npx playwright test projects`.
 ## Gotchas
 
 - The DSN uses `FAILSAFE_URL`, not the address in the browser. Set it correctly before you copy a DSN.
-- The copy button needs HTTPS or localhost.
+- The copy button needs HTTPS or localhost. Elsewhere it asks to copy by hand.
+- "Platform" on the project page changes the steps that you read, not the project.

@@ -26,9 +26,9 @@ export function ProjectPage() {
       <div className="page-header">
         <h1>{project.data.name}</h1>
         <select aria-label="Project" value={slug} onChange={(event) => navigate(`/projects/${event.target.value}`)}>
-          {(all.data ?? [project.data]).map(({ slug, name }) => (
+          {(all.data ?? [project.data]).map(({ slug, name }, _, list) => (
             <option key={slug} value={slug}>
-              {name}
+              {list.filter((other) => other.name === name).length > 1 ? `${name} (${slug})` : name}
             </option>
           ))}
         </select>

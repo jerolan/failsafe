@@ -8,8 +8,9 @@
 import { readFile } from "node:fs/promises";
 import { parseEnv } from "node:util";
 import { createProject, dsnFor, listIssues, type Project, type Server, until } from "./harness.ts";
-import { runSdk } from "./sdks.ts";
+import { prepareSdks, runSdk } from "./sdks.ts";
 
+await prepareSdks();
 const settings = parseEnv(await readFile(process.argv[2]!, "utf8"));
 const url = settings.FAILSAFE_URL!;
 const health = await fetch(`${url}/healthz`);

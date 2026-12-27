@@ -10,21 +10,23 @@ The operator creates the first user and organization in the browser. A stranger 
 
 ## How to get to it (user POV)
 
-Open the server address. A new server shows "Set up Failsafe". A configured one shows "Log in to Failsafe". The "Log out" button is at the bottom of the sidebar.
+Open the server address. A new server shows "Set up Failsafe". A configured one shows "Log in to Failsafe". The "Log out" button is at the bottom of the sidebar, or in the header on a narrow screen. After the login, the visitor returns to the page that they asked for.
 
 ## Driving it with Playwright
 
-1. `instance.sh setup-url` prints the address with the setup code. Open it.
+1. `instance.sh setup-url` prints the address with the setup code. Open it. The code is already in the form.
 2. Fill the labels `Organization name`, `Email`, and `Password`, and select the button `Create and log in`. The sidebar shows the organization name.
 3. Select `Log out`. The heading `Log in to Failsafe` appears.
 4. Log in with the same email and password.
 
-For work that only needs a session, `instance.sh setup` creates `owner@example.com` with the password `correct horse`, and organization `Acme`.
+For work that only needs a session, `instance.sh setup` creates `owner@example.com` with the password `correct horse`, and organization `Acme`. It does not log in a browser.
 
 Automated proof: `cd e2e && npx playwright test access`.
 
 ## Gotchas
 
 - After the setup, the log of an earlier start still contains the old code. It does not work anymore.
+- After five failures, the correct password does not work either until the 5 minutes end.
+- A session ends after 30 days.
 - A successful login clears the failure count of its email.
 - Cookies need HTTPS when `FAILSAFE_URL` starts with `https://`.

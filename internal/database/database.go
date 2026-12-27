@@ -51,9 +51,11 @@ func Open(ctx context.Context, databaseURL string) (*pgxpool.Pool, error) {
 }
 
 func waitUntilReady(ctx context.Context, pool *pgxpool.Pool) error {
-	deadline := time.Now().Add(connectTimeout)
+	limit, cancel := context.WithTimeout(ctx, connectTimeout)
+	defer cancel()
 	for attempt := 0; ; attempt++ {
-		err := pool.Ping(ctx)
+		// A host that never answers must not take longer than the limit.
+		err := pool.Ping(limit)
 		if err == nil {
 			return nil
 		}
@@ -66,14 +68,14 @@ func waitUntilReady(ctx context.Context, pool *pgxpool.Pool) error {
 		if ctx.Err() != nil {
 			return ctx.Err()
 		}
-		if time.Now().After(deadline) {
+		if limit.Err() != nil {
 			return fmt.Errorf("cannot connect to PostgreSQL. Check the host and port in DATABASE_URL, and that the database is running: %w", err)
 		}
 		if attempt == 0 {
 			slog.Info("waiting for PostgreSQL")
 		}
 		select {
-		case <-ctx.Done():
+		case <-limit.Done():
 		case <-time.After(time.Second):
 		}
 	}

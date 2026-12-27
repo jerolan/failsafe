@@ -7,7 +7,9 @@ An operator starts the image with a PostgreSQL address. Failsafe prepares the da
 - Start on an empty database.
 - Migrate an existing database once, also with several replicas.
 - Refuse a database with tables of another application, and name each wrong setting.
-- Report health at `/healthz`.
+- Refuse a schema that is newer than the image, and PostgreSQL before version 16.
+- Report health at `/healthz`: 200, or 503 while the database does not answer.
+- Finish the requests in progress on SIGTERM, for up to 20 seconds.
 
 ## How to get to it (user POV)
 
@@ -24,5 +26,6 @@ The operator runs `docker run` or `docker compose up`, then opens `FAILSAFE_URL`
 ## Gotchas
 
 - `/healthz` also returns the version. It is the Git commit in published images and `dev` in local ones.
-- The server waits 60 seconds for a database that does not answer. A wrong password stops it immediately.
+- The server waits up to 60 seconds for a database that does not answer. A wrong password stops it immediately.
+- Without `FAILSAFE_URL`, the server logs a warning and uses `http://localhost:<PORT>`.
 - Docker picks a new host port after a restart when the port is not fixed. `instance.sh` fixes it.

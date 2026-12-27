@@ -11,6 +11,7 @@ import (
 	"net/mail"
 	"strings"
 	"time"
+	"unicode/utf8"
 
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
@@ -134,7 +135,7 @@ func (s *Service) postSetup(w http.ResponseWriter, r *http.Request) error {
 	}
 	organization := strings.TrimSpace(input.Organization)
 	slug := httpapi.Slug(organization)
-	if organization == "" || len(organization) > 100 {
+	if organization == "" || utf8.RuneCountInString(organization) > 100 {
 		return httpapi.Invalid("organization", "Enter an organization name of up to 100 characters")
 	}
 	if slug == "" {
@@ -144,7 +145,7 @@ func (s *Service) postSetup(w http.ResponseWriter, r *http.Request) error {
 	if err != nil {
 		return err
 	}
-	if len(input.Password) < minPassword || len(input.Password) > maxPassword {
+	if length := utf8.RuneCountInString(input.Password); length < minPassword || length > maxPassword {
 		return httpapi.Invalid("password", "Use a password of 8 to 256 characters")
 	}
 
@@ -201,7 +202,7 @@ func (s *Service) postLogin(w http.ResponseWriter, r *http.Request) error {
 		return err
 	}
 	email := strings.ToLower(strings.TrimSpace(input.Email))
-	if len(email) > 254 || len(input.Password) > maxPassword {
+	if len(email) > 254 || utf8.RuneCountInString(input.Password) > maxPassword {
 		return httpapi.Fail(http.StatusBadRequest, "The email or password is not correct")
 	}
 

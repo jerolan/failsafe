@@ -65,11 +65,15 @@ test("setup works once, also when requests race", async ({ database }) => {
 
 test("setup explains invalid input", async ({ server }) => {
   const valid = { code: await server.setupCode(), organization: "Acme", email: "ana@example.com", password: "correct horse" };
-  for (const [field, value] of [["organization", " "], ["email", "Ana <ana@example.com>"], ["password", "short"]] as const) {
+  for (const [field, value] of [["organization", " "], ["email", "Ana <ana@example.com>"], ["password", "short"], ["password", "ñandúes"]] as const) {
     const response = await post(server, "/internal/setup", { ...valid, [field]: value });
     expect(response.status).toBe(400);
     expect(await response.json()).toMatchObject({ field });
   }
+  // The limits count characters, not bytes.
+  const accents = await post(server, "/internal/setup", { ...valid, organization: "ñ".repeat(100), password: "ñ".repeat(256) });
+  expect(accents.status).toBe(204);
+  expect((await post(server, "/internal/login", { email: valid.email, password: "ñ".repeat(256) })).status).toBe(204);
 });
 
 test("the private API needs a session and rejects other sites", async ({ server }) => {

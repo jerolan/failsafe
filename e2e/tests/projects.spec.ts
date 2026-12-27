@@ -39,15 +39,20 @@ test("a member creates two projects, moves between them, and gets their DSNs", a
   expect(await page.evaluate(() => navigator.clipboard.readText())).toBe(python);
 });
 
-test("projects with equal names get different addresses", async ({ server }) => {
-  const { cookie } = await setUp(server);
+test("projects with equal names get different addresses", async ({ server, page, context }) => {
+  const cookie = await logIn(server, context);
   const create = (name: string, platform = "go") =>
     fetch(`${server.url}/internal/projects`, { method: "POST", headers: { cookie }, body: JSON.stringify({ name, platform }) });
   const created = await Promise.all((await Promise.all([1, 2, 3, 4].map(() => create("API")))).map((r) => r.json()));
   expect(created.map((project) => project.slug).sort()).toEqual(["api", "api-2", "api-3", "api-4"]);
+  await page.goto(`${server.url}/projects/api-2`);
+  await page.getByLabel("Project", { exact: true }).selectOption("API (api-3)");
+  await expect(page).toHaveURL(/\/projects\/api-3$/);
+
   expect((await (await create("New")).json()).slug).toBe("new-project");
   expect((await (await create("日本")).json()).slug).toBe("project");
 
+  expect((await create("é".repeat(100))).status, "a limit counts characters, not bytes").toBe(201);
   expect((await create("  ")).status).toBe(400);
   expect((await create("x".repeat(101))).status).toBe(400);
   expect((await create("API", "cobol")).status).toBe(400);

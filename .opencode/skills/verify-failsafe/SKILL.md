@@ -16,7 +16,7 @@ scripts/build.sh
 instance.sh up
 ```
 
-`up` starts `compose.yaml` with an empty database, waits for the Docker health check, and prints the URL. The default URL is `http://localhost:18200`.
+`up` starts `compose.yaml`, with an empty database unless the instance already exists, waits for the Docker health check, and prints the URL. The default URL is `http://localhost:18200`.
 
 To run a second instance at the same time, set another name and port in each command: `VERIFY_NAME=other VERIFY_PORT=18201 instance.sh up`.
 
