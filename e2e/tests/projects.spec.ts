@@ -121,15 +121,25 @@ test("project deletion resumes in batches and leaves other projects available", 
   for (let batch = 0; batch < 6; batch++) {
     await Promise.all(Array.from({ length: 50 }, async () => expect((await post(dsn, envelope(newId()))).status).toBe(200)));
   }
+  // Hold the last event until the process dies, even on a fast machine.
+  await database.sql(`insert into events (day, project_id, event_id, issue_id, received_at, data)
+    select x.day, 1, gen_random_uuid(), x.issue_id, now(), x.data from generate_series(1, 4096), (select * from events limit 1) x`);
+  const blocker = database.sql(`begin; set application_name = 'hold_last_event';
+    select event_id from events where project_id = 1 order by day desc, event_id desc limit 1 for update;
+    select pg_sleep(60); rollback`).catch(() => undefined);
+  const holding = "from pg_stat_activity where datname = current_database() and application_name = 'hold_last_event' and wait_event = 'PgSleep'";
+  await until("the last row is locked", async () => (await database.sql(`select count(*) ${holding}`)) === "1");
   expect((await api("", "DELETE")).status).toBe(204);
   expect((await api("")).status).toBe(404);
   expect(await listIssues(server, session)).toEqual([]);
   expect((await post(dsn, envelope(newId()))).status).toBe(403);
   expect((await post(dsnFor(other, server), envelope(newId()))).status).toBe(200);
   const count = async () => Number(await database.sql("select count(*) from events where project_id = 1"));
-  await until("one batch is gone", async () => (await count()) < 300);
+  await until("one batch is gone", async () => (await count()) < 4396);
   await server.kill();
   expect(await count()).toBeGreaterThan(0);
+  await database.sql(`select pg_terminate_backend(pid) ${holding}`);
+  await blocker;
   const [next] = await Promise.all([Server.start(database), Server.start(database)]);
   await until("cleanup resumes", async () => (await database.sql("select count(*) from projects where id = 1")) === "0");
   expect(await count()).toBe(0);
