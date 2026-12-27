@@ -243,3 +243,18 @@ test("client key updates persist the label and active state", async ({ server })
   expect(await (await fetch(url, { headers })).json()).toMatchObject({ ...changes, id, public: id, dsn: { public: project.dsn } });
   expect(await (await fetch(`${server.url}/internal/projects/shop`, { headers: { cookie: session.cookie } })).json()).toMatchObject({ dsn: "" });
 });
+
+test("unlike GlitchTip 7, an earlier release keeps the fix", async ({ server }) => {
+  // GlitchTip's process_event reopens on any different release ID.
+  const session = await setUp(server);
+  const dsn = dsnFor(await createProject(server, session), server);
+  const send = (release: string) => post(dsn, envelope(newId(), "Receipt missing").replace(/}\n$/, `,"release":"${release}"}\n`));
+  await send("app@3");
+  const [issue] = await listIssues(server, session);
+  const response = await fetch(`${server.url}/internal/issues`, {
+    method: "PATCH", headers: session, body: JSON.stringify({ ids: [issue!.id], status: "resolved", statusDetails: { inRelease: "app@3" } }),
+  });
+  expect(response.status).toBe(204);
+  await send("app@2");
+  expect(await listIssues(server, session, "status=resolved")).toMatchObject([{ id: issue!.id, event_count: 2 }]);
+});
