@@ -44,9 +44,6 @@ with missing as (
 insert into issue_counters select project_id, max(number) from added group by project_id
 on conflict (project_id) do update set last_number = excluded.last_number;
 
--- Old writers leave this null. Read their tags from the compressed payload.
-alter table events add column search_tags jsonb;
-
 -- Call before deleting the absorbed issue, in the merge transaction. Flatten
 -- earlier redirects so lookup never needs to traverse a chain.
 create function redirect_issue_number(absorbed bigint, survivor bigint) returns void language sql as $$
