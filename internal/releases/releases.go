@@ -5,6 +5,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"log/slog"
 	"net/http"
 	"net/url"
 	"slices"
@@ -20,6 +21,7 @@ import (
 	"github.com/jerolan/failsafe/internal/httpapi"
 	"github.com/jerolan/failsafe/internal/identity"
 	"github.com/jerolan/failsafe/internal/projects"
+	"github.com/jerolan/failsafe/internal/schedule"
 )
 
 const (
@@ -204,7 +206,8 @@ func ensure(ctx context.Context, tx pgx.Tx, organizationID int64, in input, proj
 	err = tx.QueryRow(ctx, `
 		insert into releases as r (organization_id, version, ref, released_at) values ($1, $2, $3, $4)
 		on conflict (organization_id, version) do update set
-			ref = coalesce(r.ref, excluded.ref), released_at = coalesce(r.released_at, excluded.released_at)
+			ref = coalesce(r.ref, excluded.ref), released_at = coalesce(r.released_at, excluded.released_at),
+			used_on = excluded.used_on
 		returning id`, organizationID, in.Version, in.Ref, in.Released).Scan(&id)
 	if err != nil {
 		return 0, err
@@ -227,7 +230,7 @@ func (s *Service) update(w http.ResponseWriter, r *http.Request) error {
 		return err
 	}
 	err = pgx.BeginFunc(r.Context(), s.db, func(tx pgx.Tx) error {
-		tag, err := tx.Exec(r.Context(), "update releases set ref = coalesce($2, ref), released_at = coalesce($3, released_at) where id = $1", release.ID, in.Ref, in.Released)
+		tag, err := tx.Exec(r.Context(), "update releases set ref = coalesce($2, ref), released_at = coalesce($3, released_at), used_on = (now() at time zone 'utc')::date where id = $1", release.ID, in.Ref, in.Released)
 		if err != nil {
 			return err
 		}
@@ -270,6 +273,22 @@ func (s *Service) answer(w http.ResponseWriter, r *http.Request, status int, ver
 		return err
 	}
 	return httpapi.Write(w, status, public(release))
+}
+
+// minUnusedDays is how long a release stays without use, also if events expire
+// earlier. Sentry has the same time.
+const minUnusedDays = 90
+
+// DeleteUnused removes the releases that had no event and no build for a long
+// time, except the first releases of issues.
+func (s *Service) DeleteUnused(ctx context.Context, db schedule.DB, days int) error {
+	tag, err := db.Exec(ctx, `
+		delete from releases r where used_on < (now() at time zone 'utc')::date - $1::int
+			and not exists (select from issues i where i.first_release_id = r.id)`, max(days, minUnusedDays))
+	if err == nil && tag.RowsAffected() > 0 {
+		slog.Info("deleted unused releases", "releases", tag.RowsAffected())
+	}
+	return err
 }
 
 func (s *Service) delete(w http.ResponseWriter, r *http.Request) error {

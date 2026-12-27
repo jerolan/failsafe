@@ -20,6 +20,7 @@ const age = (database: Database, days: number, where = "true") =>
     update issues set first_seen = first_seen - interval '${days} days', last_seen = last_seen - interval '${days} days' where ${where};
     update issue_tags set day = day - ${days};
     update source_files set used_on = used_on - ${days};
+    update releases set used_on = used_on - ${days}, created_at = created_at - interval '${days} days';
     do $$ declare p text; used boolean; begin
       for p in select relname from pg_class where relname ~ '^events_\\d{8}$' and relname < 'events_' || to_char(now() at time zone 'utc', 'YYYYMMDD') loop
         execute format('select exists (select from %I)', p) into used;
@@ -39,21 +40,18 @@ test("expired events go, and current events stay", { tag: "@check-8" }, async ({
   const send = async (...names: string[]) => {
     for (const name of names) expect((await post(dsnFor(project, server), envelope(name, newId(), { step: name.split(" ")[0] }))).status).toBe(200);
   };
-  // The ages add up: 38, 37, 31, 30, and 0 days.
+  // The ages add up: 31, 30, and 0 days.
   await send("Forgotten");
-  await age(database, 1);
-  await send("Quiet");
-  await age(database, 6);
   await send("Repeated old");
   await age(database, 1);
   await send("Limit");
   await age(database, 30);
   await send("Repeated old", "Current");
-  expect(await partitions(database)).toEqual([-38, -37, -31, -30, ...nextDays]);
+  expect(await partitions(database)).toEqual([-31, -30, ...nextDays]);
 
   await docker("restart", server.container);
   await server.ready();
-  await until("the old issue goes", async () => (await listIssues(server, { cookie }, "status=all")).length === 4);
+  await until("the old issue goes", async () => (await listIssues(server, { cookie }, "status=all")).length === 3);
   expect(await partitions(database)).toEqual([-30, ...nextDays]);
   expect(await messages(database)).toEqual(["Current", "Limit", "Repeated old"]);
 
@@ -61,19 +59,7 @@ test("expired events go, and current events stay", { tag: "@check-8" }, async ({
   const [name, value] = cookie.split("=") as [string, string];
   await context.addCookies([{ name, value, url: server.url }]);
   await page.goto(`${server.url}/issues`);
-  await expect(page.getByRole("table").locator(".title")).toHaveText(["Current", "Repeated old", "Limit", "Quiet"]);
-  await page.getByRole("link", { name: "Quiet" }).click();
-  await expect(page.getByRole("heading", { name: "Quiet" })).toBeVisible();
-  await expect(page.getByRole("heading", { name: "The events of this issue expired" })).toBeVisible();
-  await page.getByRole("button", { name: "Resolve" }).click();
-  await expect(page.getByText("Resolved", { exact: true })).toBeVisible();
-  // The error comes back, and the issue still has its history.
-  await send("Quiet");
-  await page.reload();
-  await expect(page.getByText(/^Regression/)).toBeVisible();
-  await expect(page.getByText("2 events")).toBeVisible();
-  await expect(page.getByRole("navigation", { name: "Events" })).toBeVisible();
-
+  await expect(page.getByRole("table").locator(".title")).toHaveText(["Current", "Repeated old", "Limit"]);
   const repeated = (await listIssues(server, { cookie })).find(({ title }) => title === "Repeated old")!;
   await page.goto(`${server.url}/issues/${repeated.id}/events/${newId()}`);
   await expect(page.getByRole("heading", { name: "Event not found" })).toBeVisible();
@@ -101,7 +87,7 @@ test("the default is 90 days", async ({ server, database }) => {
   expect(await messages(database)).toEqual(["Old"]);
 });
 
-test("an issue without events stays as long as in GlitchTip", async ({ server, database }) => {
+test("an issue goes with its last event", async ({ server, database }) => {
   const session = await setUp(server);
   const projects = new Map<number, Project>();
   const observed = await retention({
@@ -115,7 +101,7 @@ test("an issue without events stays as long as in GlitchTip", async ({ server, d
     clean: async () => {
       await server.kill();
       await server.restart();
-      await until("the cleanup ends", async () => (await listIssues(server, session, "status=all")).length === 4);
+      await until("the cleanup ends", async () => (await listIssues(server, session, "status=all")).length === 2);
     },
     read: async (days) => {
       const id = new URL(projects.get(days)!.dsn).pathname.slice(1);
@@ -123,7 +109,10 @@ test("an issue without events stays as long as in GlitchTip", async ({ server, d
       return { issues: issues!, events: events! };
     },
   });
-  expect(observed).toEqual(JSON.parse(await readFile(new URL("../reference/retention.json", import.meta.url), "utf8")));
+  const expected = JSON.parse(await readFile(new URL("../reference/retention.json", import.meta.url), "utf8"));
+  // GlitchTip keeps an issue for 7 more days. Sentry does not.
+  for (const days of ["92 days", "96 days"]) expected[days].issues = 0;
+  expect(observed).toEqual(expected);
 });
 
 /** Stores issues that expired, and more days without events, so that a cleanup needs time. */
@@ -248,4 +237,35 @@ test("source maps stay while events use them", async ({ server, database }) => {
   await age(database, 91);
   await cleaned();
   expect(await names()).toBe("0|0");
+});
+
+test("releases go when no event, build, or issue uses them", async ({ server, database }) => {
+  const session = await setUp(server);
+  const project = await createProject(server, session);
+  const token = await createToken(server, session, ["project:releases"]);
+  const build = (version: string) =>
+    fetch(`${server.url}/api/0/organizations/acme/releases/`, {
+      method: "POST",
+      headers: { Authorization: `Bearer ${token}` },
+      body: JSON.stringify({ version, projects: [project.slug] }),
+    });
+  const send = async (message: string, release: string) => {
+    const id = newId();
+    const event = JSON.stringify({ event_id: id, message, release });
+    expect((await post(dsnFor(project, server), `{}\n{"type":"event"}\n${event}\n`)).status).toBe(200);
+  };
+  for (const version of ["unused", "used", "built again"]) expect((await build(version)).status).toBe(201);
+  await send("Payment failed", "first");
+  await send("Payment failed", "second");
+  await age(database, 60);
+  await send("Payment failed", "used");
+  await age(database, 31);
+  expect((await build("built again")).status).toBe(201);
+  await build("new");
+  await server.kill();
+  await server.restart();
+  const versions = async () => (await database.sql("select version from releases order by 1")).split("\n");
+  // The issue still has events, and "first" was its first release.
+  await until("the cleanup ends", async () => (await versions()).length === 4);
+  expect(await versions()).toEqual(["built again", "first", "new", "used"]);
 });

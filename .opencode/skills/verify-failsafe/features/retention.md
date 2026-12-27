@@ -1,6 +1,6 @@
 # Expired data
 
-Failsafe deletes events that are older than `RETENTION_DAYS` (default 90), at the start and then each hour. An issue stays 7 more days after its last events expire.
+Failsafe deletes events that are older than `RETENTION_DAYS` (default 90), at the start and then each hour. An issue goes with its last event, as in Sentry.
 
 ## Drive
 
@@ -23,10 +23,9 @@ Time cannot pass in a test, so this feature is the one exception to the rule abo
 ## Expect
 
 - `instance.sh logs` shows one `deleted expired events` line with the partition of that day.
-- The page of the first issue opens, keeps its number of events, and says "The events of this issue expired".
+- The first issue is not in the list anymore.
 - The page of the second issue shows its event as before.
-- After you send the first error again, its page shows the new event.
-- With 38 days in place of 33, the issue is not in the list anymore.
+- After you send the first error again, it is a new issue with 1 event.
 
 ## Watch for
 

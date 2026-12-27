@@ -25,7 +25,7 @@ export function Releases() {
     return (
       <Empty title="No releases yet">
         <p>
-          Create a release from your build with <code>sentry-cli</code>. It needs an API token.
+          The first event of a version creates its release. Your build can also create it with <code>sentry-cli</code> and an API token.
         </p>
         <Copy label="Command" text="sentry-cli releases new --finalize shop@1.0" />
         <Link className="button primary" to="/tokens">

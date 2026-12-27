@@ -83,13 +83,14 @@ func serve() error {
 		return err
 	}
 
+	versions := releases.New(pool, cfg.URL)
 	alerting := alerts.New(pool, cfg.URL, cfg.AllowPrivateWebhooks, cfg.Email)
 
 	httpServer := &http.Server{
 		Addr: fmt.Sprintf(":%d", cfg.Port),
 		Handler: server.New(server.Options{
 			DB: pool, Version: version, Identity: identities, Projects: projects.New(pool, cfg.URL),
-			Issues: issues.New(pool), Releases: releases.New(pool, cfg.URL),
+			Issues: issues.New(pool), Releases: versions,
 			Ingest: ingest.New(pool, store, maps), SourceMaps: maps, Alerts: alerting,
 		}),
 		ReadHeaderTimeout: 10 * time.Second,
@@ -121,6 +122,7 @@ func serve() error {
 			store.DeleteExpired(ctx, db, cfg.RetentionDays),
 			alerting.DeleteExpired(ctx, db, cfg.RetentionDays),
 			maps.DeleteExpired(ctx, db, cfg.RetentionDays),
+			versions.DeleteUnused(ctx, db, cfg.RetentionDays),
 		)
 	})
 	go schedule.Every(ctx, pool, "evaluate alert rules", 15*time.Second, alerting.Evaluate)

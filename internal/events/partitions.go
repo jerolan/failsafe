@@ -15,9 +15,6 @@ import (
 const (
 	// daysAhead is how long events are safe if the schedule stops working.
 	daysAhead = 7
-	// issueDays is how long an issue stays after its last events expire. If the
-	// error comes back in this time, the issue keeps its status and history.
-	issueDays = 7
 	// PostgreSQL looks for deadlocks after 1 second. A shorter wait means that
 	// maintenance always gives way, and never makes another transaction fail.
 	lockWait     = "400ms"
@@ -92,7 +89,7 @@ func (s *Store) DeleteExpired(ctx context.Context, db schedule.DB, days int) err
 			break
 		}
 	}
-	return s.deleteIssues(ctx, db, days+issueDays)
+	return s.deleteIssues(ctx, db, days)
 }
 
 func (s *Store) deleteIssues(ctx context.Context, db schedule.DB, days int) error {

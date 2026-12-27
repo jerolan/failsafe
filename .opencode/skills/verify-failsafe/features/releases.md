@@ -39,5 +39,6 @@ Automated proof: `cd e2e && npx playwright test releases reference`.
 
 - Use a scope less in step 2 to see the error: `sentry-cli` prints the scope that is missing.
 - `set-commits` succeeds, but Failsafe does not store commits. Deploys and archived releases do not exist.
-- An event with a release does not create the release. The search `release:"<version>"` finds its issues.
+- The first event of a version creates its release, not finalized. A deleted release comes back with its next event.
+- The cleanup deletes a release that no event and no build used for 90 days, or for `RETENTION_DAYS` if it is longer. The first release of an issue stays.
 - Version 4 stores data in `HOME` and sends its environment with its own events. Give it a new `HOME`, and only the variables that it needs.

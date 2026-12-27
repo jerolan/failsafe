@@ -17,6 +17,7 @@ import (
 
 	"github.com/jerolan/failsafe/internal/events"
 	"github.com/jerolan/failsafe/internal/httpapi"
+	"github.com/jerolan/failsafe/internal/releases"
 	"github.com/jerolan/failsafe/internal/sourcemaps"
 )
 
@@ -244,8 +245,12 @@ func (s *Service) add(ctx context.Context, project int64, payload []byte, envelo
 	// The title and the issue of an event come from the source code.
 	originals := s.maps.Resolve(ctx, project, &event)
 	event.Apply(originals)
+	release := string(event.Release)
+	if !releases.ValidVersion(release) {
+		release = ""
+	}
 	return hex.EncodeToString(id[:]), s.store.Add(ctx, events.Event{
-		ProjectID: project, ID: id, JSON: payload, Summary: event.Summary(), Tags: event.SearchTags(), Originals: originals,
+		ProjectID: project, ID: id, JSON: payload, Summary: event.Summary(), Tags: event.SearchTags(), Originals: originals, Release: release,
 	})
 }
 

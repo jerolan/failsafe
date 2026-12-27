@@ -1,5 +1,6 @@
 import { type CliVersion, cliVersions, runCli } from "../sdks.ts";
-import { createProject, createToken, Database, expect, logIn, Server, setUp, test } from "../harness.ts";
+import { newId, post } from "../corpus.ts";
+import { createProject, createToken, Database, docker, dsnFor, expect, logIn, Server, setUp, test } from "../harness.ts";
 
 const all = ["org:read", "project:read", "project:releases"];
 const call = (server: Server, token: string, path: string, method = "GET", body?: unknown) =>
@@ -228,4 +229,53 @@ test("a release links to its issues", async ({ server, page, context }) => {
   await page.goto(`${server.url}/releases`);
   await page.getByRole("link", { name: "shop@1.0" }).click();
   await expect(page.getByRole("searchbox")).toHaveValue('release:"shop@1.0"');
+});
+
+test("the first event of a version creates its release once", async ({ server, database, page, context }) => {
+  const cookie = await logIn(server, context);
+  const [shop, blog] = [await createProject(server, { cookie }, "", "Shop"), await createProject(server, { cookie }, "", "Blog")];
+  const second = await Server.start(database);
+  const send = async (project: typeof shop, target: Server, release: unknown) => {
+    const event = JSON.stringify({ event_id: newId(), message: "Payment failed", release });
+    return (await post(dsnFor(project, target), `{}\n{"type":"event"}\n${event}\n`)).status;
+  };
+  const statuses = await Promise.all(Array.from({ length: 60 }, (_, i) => send(i % 3 ? shop : blog, i % 2 ? server : second, `web@1.${i % 4}`)));
+  expect(new Set(statuses)).toEqual(new Set([200]));
+  // A release cannot have most of these versions, but the events are good.
+  for (const release of ["", " ", "..", "a\nb", "a\u0000b", "a".repeat(256), 5, null]) expect(await send(shop, server, release), String(release)).toBe(200);
+
+  const token = await createToken(server, { cookie }, all);
+  const list = (await (await call(server, token, "organizations/acme/releases/")).json()) as { version: string; dateReleased: unknown; projects: { slug: string }[] }[];
+  expect(list.map(({ version }) => version).filter((version) => version !== "5").sort()).toEqual(["web@1.0", "web@1.1", "web@1.2", "web@1.3"]);
+  for (const release of list.filter(({ version }) => version !== "5")) {
+    expect(release).toMatchObject({ dateReleased: null, projects: [{ slug: "blog" }, { slug: "shop" }] });
+  }
+  // A build can still finalize it, and a deleted one comes back with an event.
+  const cli = { url: server.url, token, org: "acme", project: "shop" };
+  expect(await runCli("3", cli, "releases", "finalize", "web@1.0")).toMatchObject({ code: 0 });
+  expect((await call(server, token, "organizations/acme/releases/web@1.1/", "DELETE")).status).toBe(204);
+  await page.goto(`${server.url}/releases`);
+  await expect(page.getByRole("row", { name: /web@1\.2/ })).toContainText("Not finalized");
+  await expect(page.getByRole("row", { name: /web@1\.0/ })).not.toContainText("Not finalized");
+  await expect(page.getByRole("row", { name: /web@1\.1/ })).toHaveCount(0);
+  expect(await send(shop, second, "web@1.1")).toBe(200);
+  await page.reload();
+  await expect(page.getByRole("row", { name: /web@1\.1/ })).toBeVisible();
+  await docker("rm", "-f", second.container);
+});
+
+test("events and the removal of their release do not reject each other", async ({ server, database }) => {
+  const session = await setUp(server);
+  const project = await createProject(server, session);
+  const token = await createToken(server, session, all);
+  let removing = true;
+  const senders = Array.from({ length: 8 }, async () => {
+    const statuses = new Set<number>();
+    while (removing) statuses.add((await post(dsnFor(project, server), `{}\n{"type":"event"}\n{"event_id":"${newId()}","message":"Payment failed","release":"web@1"}\n`)).status);
+    return [...statuses];
+  });
+  for (let i = 0; i < 150; i++) await call(server, token, "organizations/acme/releases/web@1/", "DELETE");
+  removing = false;
+  expect(new Set((await Promise.all(senders)).flat())).toEqual(new Set([200]));
+  expect(await server.logs()).not.toContain("ERROR");
 });

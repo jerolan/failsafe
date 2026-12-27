@@ -35,6 +35,8 @@ type Event struct {
 	Summary   Summary
 	Tags      []Field
 	Originals Originals
+	// Release is empty if the event has none that Failsafe can store.
+	Release string
 }
 
 // Store writes events in batches. Events that arrive together share one
@@ -146,11 +148,13 @@ func (s *Store) insert(batch []pending) error {
 	n := len(batch)
 	projects, ids, data, originals := make([]int64, n), make([][16]byte, n), make([][]byte, n), make([][]byte, n)
 	fingerprints, titles, culprits, levels := make([][16]byte, n), make([]string, n), make([]string, n), make([]string, n)
-	search, environments := make([]string, n), make([]string, n)
+	search, environments, versions := make([]string, n), make([]string, n), make([]string, n)
+	released := false
 	for i, e := range batch {
 		projects[i], ids[i], data[i], originals[i] = e.ProjectID, e.ID, e.data, e.originals
 		fingerprints[i], titles[i], culprits[i], levels[i] = e.Summary.Fingerprint, e.Summary.Title, e.Summary.Culprit, e.Summary.Level
-		search[i] = e.Summary.Search
+		search[i], versions[i] = e.Summary.Search, e.Release
+		released = released || e.Release != ""
 	}
 	// One row for each tag.
 	var tagProjects []int64
@@ -174,7 +178,11 @@ func (s *Store) insert(batch []pending) error {
 		ctx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
 		// PostgreSQL runs one batch as one transaction.
 		var both pgx.Batch
-		both.Queue(insertIssues, projects, ids, fingerprints, titles, culprits, levels, search)
+		if released {
+			both.Queue(insertReleases, projects, versions)
+			both.Queue(useReleases, projects, versions)
+		}
+		both.Queue(insertIssues, projects, ids, fingerprints, titles, culprits, levels, search, versions)
 		both.Queue(insertEvents, projects, ids, fingerprints, data, tagProjects, tagEvents, keys, values, originals, environments)
 		err = s.db.SendBatch(ctx, &both).Close()
 		cancel()
@@ -186,13 +194,45 @@ func (s *Store) insert(batch []pending) error {
 	return err
 }
 
+// insertReleases creates the releases that no build created before.
+const insertReleases = `
+	insert into releases (organization_id, version)
+	select distinct p.organization_id, n.version
+	from unnest($1::bigint[], $2::text[]) as n (project_id, version) join projects p on p.id = n.project_id
+	where n.version <> '' and not exists (select from releases r where r.organization_id = p.organization_id and r.version = n.version)
+	order by 1, 2
+	on conflict do nothing`
+
+// useReleases adds the projects to their releases, and keeps the releases from
+// the cleanup. Most events change nothing here, and then take no locks. The
+// lock on a release skips one that somebody deletes at this moment.
+const useReleases = `
+	with sent as (
+		select distinct r.id, n.project_id
+		from unnest($1::bigint[], $2::text[]) as n (project_id, version) join projects p on p.id = n.project_id
+		join releases r on r.organization_id = p.organization_id and r.version = n.version
+	), used as (
+		update releases set used_on = (now() at time zone 'utc')::date where id in (
+			select r.id from releases r
+			where r.id in (select id from sent) and r.used_on < (now() at time zone 'utc')::date
+			order by r.id for no key update
+		)
+	)
+	insert into release_projects (release_id, project_id)
+	select r.id, sent.project_id from sent join releases r on r.id = sent.id
+	where not exists (select from release_projects rp where rp.release_id = sent.id and rp.project_id = sent.project_id)
+	order by 1, 2 for key share of r
+	on conflict do nothing`
+
 // insertIssues creates the issues that are missing, without events yet. If
 // another replica creates the same issue, it waits for that transaction.
 const insertIssues = `
-	insert into issues (project_id, fingerprint, title, culprit, level, search, first_seen, last_seen)
-	select distinct on (n.project_id, n.fingerprint) n.project_id, n.fingerprint, n.title, n.culprit, n.level, n.search, now(), now()
-	from unnest($1::bigint[], $2::uuid[], $3::uuid[], $4::text[], $5::text[], $6::text[], $7::text[])
-		as n (project_id, event_id, fingerprint, title, culprit, level, search)
+	insert into issues (project_id, fingerprint, title, culprit, level, search, first_seen, last_seen, first_release_id)
+	select distinct on (n.project_id, n.fingerprint) n.project_id, n.fingerprint, n.title, n.culprit, n.level, n.search, now(), now(), (
+		select r.id from releases r join projects p on p.organization_id = r.organization_id where p.id = n.project_id and r.version = n.version
+	)
+	from unnest($1::bigint[], $2::uuid[], $3::uuid[], $4::text[], $5::text[], $6::text[], $7::text[], $8::text[])
+		as n (project_id, event_id, fingerprint, title, culprit, level, search, version)
 	where not exists (select from issues i where i.project_id = n.project_id and i.fingerprint = n.fingerprint)
 		and not exists (select from events e where e.project_id = n.project_id and e.event_id = n.event_id)
 	order by n.project_id, n.fingerprint
