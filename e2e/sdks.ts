@@ -1,0 +1,134 @@
+// Runs small applications with the real Sentry SDKs.
+import { execFile } from "node:child_process";
+import { existsSync } from "node:fs";
+import { copyFile, mkdir, mkdtemp, readFile, writeFile } from "node:fs/promises";
+import { createServer } from "node:http";
+import type { AddressInfo } from "node:net";
+import { join } from "node:path";
+import { promisify } from "node:util";
+import type { Page } from "@playwright/test";
+import { build } from "esbuild";
+import { platforms } from "../web/src/platforms.ts";
+
+const exec = promisify(execFile);
+const sources = join(import.meta.dirname, "sdks");
+const built = join(import.meta.dirname, ".sdks");
+
+/** Installs the SDKs. The result stays on disk for the next run. */
+export async function prepareSdks() {
+  await mkdir(built, { recursive: true });
+  await Promise.all([
+    build({
+      entryPoints: [join(sources, "browser/app.js")],
+      bundle: true,
+      outfile: join(built, "browser/app.js"),
+      logLevel: "error",
+    }),
+    exec("go", ["build", "-o", join(built, "go-app"), "."], { cwd: join(sources, "go") }),
+    installPython("python", "sentry-sdk==3.1.0"),
+    installPython("python-1", "sentry-sdk==1.39.2"),
+  ]);
+}
+
+async function installPython(name: string, requirement: string) {
+  const python = join(built, name, "bin/python");
+  if (!existsSync(python)) await exec("python3", ["-m", "venv", join(built, name)]);
+  await exec(python, ["-m", "pip", "install", "-q", "--disable-pip-version-check", requirement]);
+}
+
+export type Case = "crash" | "rich" | "message" | "telemetry" | "fingerprint";
+
+const commands = {
+  node: ["node", "--import", join(sources, "node/instrument.mjs"), join(sources, "node/app.mjs")],
+  python: [join(built, "python/bin/python"), join(sources, "python/app.py")],
+  // This version still sends errors to the legacy store endpoint.
+  "python-1": [join(built, "python-1/bin/python"), join(sources, "python/app.py")],
+  go: [join(built, "go-app")],
+};
+export type ServerSdk = keyof typeof commands;
+export const serverSdks = Object.keys(commands) as ServerSdk[];
+
+// sentry-cli sends its complete environment with each event, so a test must
+// not give it the environment of the developer or of CI.
+const bareEnvironment = { PATH: process.env.PATH!, HOME: built, TZ: "UTC", LANG: "C.UTF-8" };
+
+export async function sendWithCli(dsn: string, ...args: string[]) {
+  const cli = join(import.meta.dirname, "node_modules/.bin/sentry-cli");
+  const { stdout } = await exec(process.execPath, [cli, ...args], { env: { ...bareEnvironment, PATH: "/usr/bin:/bin", SENTRY_DSN: dsn } });
+  return stdout;
+}
+
+/** Runs one case until the application ends. A crash gives an exit code. */
+export async function runSdk(sdk: ServerSdk, name: Case, dsn: string, env: Record<string, string> = {}) {
+  const [command, ...args] = commands[sdk] as [string, ...string[]];
+  return new Promise<{ code: number; output: string }>((resolve) => {
+    execFile(command, args, { env: { ...bareEnvironment, SENTRY_DSN: dsn, CASE: name, ...env }, timeout: 30_000 }, (error, stdout, stderr) =>
+      resolve({ code: error ? Number(error.code ?? -1) : 0, output: stdout + stderr }),
+    );
+  });
+}
+
+/** Follows the steps that the project page shows for a platform. */
+export async function runDocumentedSteps(platform: string, dsn: string, page: Page) {
+  const code = platforms.find(({ id }) => id === platform)!.steps!(dsn).map((step) => step.code);
+  const folder = await mkdtemp(join(built, `${platform}-`));
+  const run = (command: string, ...args: string[]) =>
+    new Promise<void>((resolve) => execFile(command, args, { cwd: folder, env: { ...bareEnvironment, GOPATH: process.env.GOPATH ?? `${process.env.HOME}/go`, GOCACHE: join(built, "go-cache") } }, () => resolve()));
+  // The first step of each platform installs the SDK, which is already here.
+  if (platform === "javascript") {
+    const { outputFiles } = await build({ stdin: { contents: code.slice(1).join("\n"), resolveDir: folder }, bundle: true, write: false });
+    await using app = await serveBrowserApp();
+    await page.goto(`${app.origin}/empty`);
+    await page.addScriptTag({ content: outputFiles[0]!.text });
+  } else if (platform === "node") {
+    await writeFile(join(folder, "instrument.mjs"), code[1]!);
+    await writeFile(join(folder, "app.mjs"), code[3]!);
+    const [command, ...args] = code[2]!.split(" ") as [string, ...string[]];
+    await run(command, ...args);
+  } else if (platform === "python") {
+    await writeFile(join(folder, "app.py"), code.slice(1).join("\n"));
+    await run(join(built, "python/bin/python"), "app.py");
+  } else {
+    await writeFile(join(folder, "main.go"), code[1]!);
+    for (const file of ["go.mod", "go.sum"]) await copyFile(join(sources, "go", file), join(folder, file));
+    await run("go", "run", ".");
+  }
+}
+
+/** Serves the browser application from its own origin. */
+export async function serveBrowserApp() {
+  const files: Record<string, string> = { "/": join(sources, "browser/index.html"), "/app.js": join(built, "browser/app.js") };
+  const server = createServer(async (request, response) => {
+    const file = files[new URL(request.url!, "http://app").pathname];
+    if (!file) return void response.writeHead(404).end();
+    response.setHeader("Content-Type", file.endsWith(".js") ? "text/javascript" : "text/html");
+    response.end(await readFile(file));
+  });
+  await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve));
+  const origin = `http://127.0.0.1:${(server.address() as AddressInfo).port}`;
+  return {
+    origin,
+    open: (page: Page, name: Case, dsn: string) => page.goto(`${origin}/?case=${name}&dsn=${encodeURIComponent(dsn)}`),
+    [Symbol.asyncDispose]: async () => void server.close(),
+  };
+}
+
+// `node sdks.ts <sdk> <case> <dsn>` sends one case by hand.
+if (import.meta.main) {
+  const [sdk, name, dsn] = process.argv.slice(2) as [string, Case, string];
+  await prepareSdks();
+  if (sdk === "cli") {
+    console.log(await sendWithCli(dsn, "send-event", "-m", "Backup failed"));
+  } else if (sdk === "browser") {
+    const { chromium } = await import("@playwright/test");
+    const browser = await chromium.launch();
+    await using app = await serveBrowserApp();
+    const page = await browser.newPage();
+    page.on("response", (response) => response.request().method() === "POST" && console.log(response.status(), response.url().split("?")[0]));
+    await app.open(page, name, dsn);
+    await page.waitForTimeout(2500);
+    await browser.close();
+  } else {
+    console.log(await runSdk(sdk as ServerSdk, name, dsn));
+  }
+}

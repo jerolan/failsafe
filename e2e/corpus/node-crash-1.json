@@ -1,0 +1,7 @@
+{
+ "path": "/api/987654321/envelope/?sentry_version=7&sentry_key=00000000000000000000000000000001&sentry_client=sentry.javascript.node%2F11.29.0",
+ "headers": {
+  "user-agent": "sentry.javascript.node/11.29.0"
+ },
+ "body": "{\"sent_at\":\"2026-12-27T02:14:46.071Z\",\"sdk\":{\"name\":\"sentry.javascript.node\",\"version\":\"11.29.0\"}}\n{\"type\":\"session\"}\n{\"sid\":\"49fe9fd41bf54fb18643d39b1c9d85b9\",\"init\":true,\"started\":\"2026-12-27T02:14:46.051Z\",\"timestamp\":\"2026-12-27T02:14:46.071Z\",\"status\":\"crashed\",\"errors\":1,\"duration\":0.019491910934448242,\"attrs\":{\"release\":\"shop@1.4.0\",\"environment\":\"production\",\"user_agent\":\"Node.js/24\"}}\n"
+}

@@ -1,0 +1,10 @@
+{
+ "path": "/api/987654321/store/",
+ "headers": {
+  "content-type": "application/json",
+  "content-encoding": "gzip",
+  "x-sentry-auth": "Sentry sentry_key=00000000000000000000000000000001, sentry_version=7, sentry_client=sentry.python/1.39.2",
+  "user-agent": "sentry.python/1.39.2"
+ },
+ "body": "{\"message\":\"Stock is low\",\"level\":\"warning\",\"event_id\":\"c3f85f7524f2438d876653c2a1af3131\",\"timestamp\":\"2026-12-27T02:14:48.151217Z\",\"contexts\":{\"trace\":{\"trace_id\":\"3049e4f77f584834ac632e0223a5774f\",\"span_id\":\"8cc800fdea4b60b6\",\"parent_span_id\":null},\"runtime\":{\"name\":\"CPython\",\"version\":\"3.12.3\",\"build\":\"3.12.3 (main, Dec 15 2026, 18:28:39) [GCC 13.3.0]\"}},\"transaction_info\":{},\"breadcrumbs\":{\"values\":[]},\"extra\":{\"sys.argv\":[\"/srv/app/sdks/python/app.py\"]},\"modules\":{\"certifi\":\"2026.11.20\",\"pip\":\"24.0\",\"sentry-sdk\":\"1.39.2\",\"urllib3\":\"2.8.1\"},\"release\":\"billing@2.0.1\",\"environment\":\"staging\",\"server_name\":\"app-host\",\"sdk\":{\"name\":\"sentry.python\",\"version\":\"1.39.2\",\"packages\":[{\"name\":\"pypi:sentry-sdk\",\"version\":\"1.39.2\"}],\"integrations\":[\"argv\",\"atexit\",\"dedupe\",\"excepthook\",\"logging\",\"modules\",\"stdlib\",\"threading\"]},\"platform\":\"python\"}"
+}

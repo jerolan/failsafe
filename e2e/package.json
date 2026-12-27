@@ -4,11 +4,16 @@
   "type": "module",
   "scripts": {
     "typecheck": "tsc --noEmit",
-    "test": "playwright test"
+    "test": "playwright test",
+    "corpus": "node corpus.ts"
   },
   "devDependencies": {
     "@playwright/test": "^1.66.1",
+    "@sentry/browser": "^11.29.0",
+    "@sentry/cli": "^4.9.0",
+    "@sentry/node": "^11.29.0",
     "@types/node": "^26.6.12",
+    "esbuild": "^0.28.2",
     "typescript": "^7.1.2"
   }
 }

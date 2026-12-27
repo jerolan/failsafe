@@ -1,0 +1,34 @@
+# Send error events
+
+A developer changes only the DSN of an application. Its next error reaches Failsafe, and the project page shows that the first event arrived.
+
+## Sub-features
+
+- Receive events of Sentry SDKs and `sentry-cli` at `/api/<project>/envelope/`, and at the older `/api/<project>/store/`.
+- Accept gzip, deflate, Brotli, and Zstandard.
+- Accept events from browser applications on other sites.
+- Reject a wrong key, and a request over 5 MB after decompression.
+- Show when the first event arrived.
+
+## How to get to it (user POV)
+
+Copy the DSN from the project page into the application. The project page says "Waiting for the first event" until one arrives. It changes without a reload.
+
+## Driving it with real SDKs
+
+1. `instance.sh setup`, then `dsn=$(instance.sh dsn)`. Open `/projects/demo` in the browser and keep it open.
+2. `cd e2e && node sdks.ts python crash "$dsn"`. The page shows "The first event arrived on" within 2 seconds.
+3. Use other senders in the same way: `node`, `python`, `python-1` (store endpoint), `go`, `browser`, or `cli`. The cases are `crash`, `rich`, `message`, and `telemetry`. `cli` ignores the case.
+4. Change one character of the key in the DSN. The SDK sends, but nothing arrives.
+
+Automated proof: `cd e2e && npx playwright test ingest reference`.
+
+## Compare with GlitchTip
+
+`e2e/reference/ingest.json` has the behavior of GlitchTip 7.0.0 for each case in `e2e/reference/cases.ts`. The test `reference` compares Failsafe with it and lists each intended difference. After you change the cases, run `cd e2e && node reference.ts record`, and then `node reference.ts down`.
+
+## Gotchas
+
+- SDKs do not report a rejected event. Look at the HTTP answer or start the SDK with `debug`.
+- `npm run corpus` records the requests of the SDKs again. Read the diff before you commit it, because the repository is public.
+- An event with the same ID is accepted again but not stored again.

@@ -52,7 +52,12 @@ export async function until<T>(what: string, check: () => Promise<T | undefined 
 }
 
 export class Database {
-  constructor(readonly name: string, readonly server = `${run()}-postgres`) {}
+  readonly name: string;
+  readonly server: string;
+  constructor(name: string, server = `${run()}-postgres`) {
+    this.name = name;
+    this.server = server;
+  }
 
   static async create(server?: string) {
     const database = new Database(`t_${randomBytes(6).toString("hex")}`, server);
@@ -72,14 +77,20 @@ export class Database {
 
 export class Server {
   url = "";
-  private constructor(readonly container: string, readonly database: Database) {}
+  readonly container: string;
+  readonly database: Database;
+  private constructor(container: string, database: Database) {
+    this.container = container;
+    this.database = database;
+  }
 
-  static async launch(database: Database, options: { env?: Record<string, string>; image?: string } = {}) {
+  static async launch(database: Database, options: { env?: Record<string, string>; image?: string; memory?: string } = {}) {
     const container = `${run()}-server-${randomBytes(4).toString("hex")}`;
     const env = { DATABASE_URL: database.url, ...options.env };
     await docker(
       "run", "-d", "--name", container, "--network", run(), "--label", `failsafe-e2e=${run()}`,
       "--add-host", "host.docker.internal:host-gateway", "-p", "127.0.0.1::8000",
+      ...(options.memory ? ["--memory", options.memory, "--memory-swap", options.memory] : []),
       ...Object.entries(env).flatMap(([key, value]) => ["-e", `${key}=${value}`]),
       options.image ?? image(),
     );
@@ -143,6 +154,29 @@ export async function setUp(server: Server) {
   if (!response.ok) throw new Error(`Setup failed: ${response.status} ${await response.text()}`);
   const header = response.headers.get("set-cookie")!;
   return { header, cookie: header.split(";")[0]! };
+}
+
+export interface Project {
+  slug: string;
+  name: string;
+  dsn: string;
+}
+
+export async function createProject(server: Server, session: { cookie: string }, platform = ""): Promise<Project> {
+  const response = await fetch(`${server.url}/internal/projects`, {
+    method: "POST",
+    headers: { cookie: session.cookie },
+    body: JSON.stringify({ name: "Shop", platform }),
+  });
+  if (!response.ok) throw new Error(`Cannot create a project: ${response.status} ${await response.text()}`);
+  return response.json();
+}
+
+/** The DSN with the port that Docker chose. An operator sets FAILSAFE_URL instead. */
+export function dsnFor(project: Project, server: Server) {
+  const dsn = new URL(project.dsn);
+  dsn.host = new URL(server.url).host;
+  return dsn.toString();
 }
 
 /** Sets up the server and puts the session in the browser. */

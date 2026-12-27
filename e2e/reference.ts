@@ -1,0 +1,95 @@
+// Starts GlitchTip 7.0.0 for side-by-side comparison. It stays on until
+// `node reference.ts down`. `node reference.ts record` starts a new one and
+// records its behavior for the tests, so that CI does not need GlitchTip.
+import { writeFile } from "node:fs/promises";
+import { join } from "node:path";
+import { setTimeout as sleep } from "node:timers/promises";
+import { docker, until } from "./harness.ts";
+import { cases, observe } from "./reference/cases.ts";
+
+const image = "glitchtip/glitchtip:7.0.0";
+const network = "failsafe-reference";
+const postgres = `${network}-postgres`;
+const app = `${network}-app`;
+export const url = "http://127.0.0.1:18210";
+// GlitchTip gives this fixed token to its development environment.
+const token = "d".repeat(64);
+
+export const manage = (code: string) => docker("exec", app, "python", "manage.py", "shell", "-v", "0", "-c", code);
+
+export const api = async (path: string) => {
+  const response = await fetch(`${url}/api/0/${path}`, { headers: { Authorization: `Bearer ${token}` } });
+  if (!response.ok) throw new Error(`${path}: ${response.status} ${await response.text()}`);
+  return response.json();
+};
+
+/** Creates projects with their own keys, so that cases do not mix. */
+export async function createProjects(count: number) {
+  const out = await manage(`
+from uuid import uuid4
+from apps.projects.models import Project, ProjectKey
+from apps.organizations_ext.models import Organization
+for _ in range(${count}):
+    slug = "p" + uuid4().hex[:8]
+    p = Project.objects.create(slug=slug, name=slug, organization=Organization.objects.get(slug="org"))
+    print("KEY", slug, p.id, ProjectKey.objects.get(project=p).public_key.hex)`);
+  return [...out.matchAll(/KEY (\w+) (\d+) (\w+)/g)].map(([, slug, id, key]) => ({
+    slug: slug!,
+    id: id!,
+    dsn: `${url.replace("//", `//${key}@`)}/${id}`,
+  }));
+}
+
+/** Stores the behavior of a new GlitchTip in `reference/ingest.json`. */
+async function record() {
+  await down();
+  await up();
+  const projects = await createProjects((await cases()).length + 1);
+  const observations = await observe(
+    projects.map(({ dsn }) => dsn),
+    async () => {
+      // GlitchTip processes events after it answers.
+      await sleep(15_000);
+      const out = await manage(`
+from apps.issue_events.models import IssueEvent
+for id in [${projects.map(({ id }) => id)}]:
+    print("COUNT", IssueEvent.objects.filter(issue__project_id=id).count())`);
+      return [...out.matchAll(/COUNT (\d+)/g)].map(([, count]) => Number(count));
+    },
+  );
+  await writeFile(join(import.meta.dirname, "reference/ingest.json"), `${JSON.stringify(observations, null, 1)}\n`);
+}
+
+export async function up() {
+  if (await docker("ps", "-q", "--filter", `name=^${app}$`)) return;
+  await down();
+  await docker("network", "create", "--subnet", "10.231.200.0/24", network);
+  await docker(
+    "run", "-d", "--name", postgres, "--network", network, "-e", "POSTGRES_HOST_AUTH_METHOD=trust", "--tmpfs", "/var/lib/postgresql",
+    "postgres:18-alpine", "-c", "max_locks_per_transaction=512",
+  );
+  await until("PostgreSQL is ready", async () => (await docker("exec", postgres, "pg_isready", "-h", "127.0.0.1", "-U", "postgres")) !== "");
+  const env = {
+    DATABASE_URL: `postgres://postgres:postgres@${postgres}:5432/postgres`,
+    VALKEY_URL: "",
+    SECRET_KEY: "reference",
+    DEBUG: "true",
+    GLITCHTIP_BOOTSTRAP_DEV: "true",
+    ENABLE_ORGANIZATION_CREATION: "true",
+    GLITCHTIP_URL: url,
+    EMAIL_BACKEND: "django.core.mail.backends.console.EmailBackend",
+  };
+  await docker(
+    "run", "-d", "--name", app, "--network", network, "-p", "127.0.0.1:18210:8000",
+    ...Object.entries(env).flatMap(([key, value]) => ["-e", `${key}=${value}`]),
+    image, "./bin/run-all-in-one.sh",
+  );
+  await until("GlitchTip is ready", async () => Array.isArray(await api("organizations/")), 180_000);
+}
+
+export async function down() {
+  await docker("rm", "-f", "-v", app, postgres).catch(() => {});
+  await docker("network", "rm", network).catch(() => {});
+}
+
+if (import.meta.main) await { up, down, record }[process.argv[2] ?? "up"]!();

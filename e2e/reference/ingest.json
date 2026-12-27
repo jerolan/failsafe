@@ -1,0 +1,254 @@
+{
+ "sdk browser-crash": {
+  "status": 200,
+  "events": 1
+ },
+ "sdk browser-message": {
+  "status": 200,
+  "events": 1
+ },
+ "sdk browser-rich": {
+  "status": 200,
+  "events": 1
+ },
+ "sdk browser-telemetry": {
+  "status": 200,
+  "events": 1
+ },
+ "sdk cli-event": {
+  "status": 200,
+  "events": 1
+ },
+ "sdk go-crash": {
+  "status": 200,
+  "events": 1
+ },
+ "sdk go-message": {
+  "status": 200,
+  "events": 1
+ },
+ "sdk go-rich": {
+  "status": 200,
+  "events": 1
+ },
+ "sdk go-telemetry": {
+  "status": 200,
+  "events": 1
+ },
+ "sdk node-crash": {
+  "status": 200,
+  "events": 1
+ },
+ "sdk node-fingerprint": {
+  "status": 200,
+  "events": 3
+ },
+ "sdk node-message": {
+  "status": 200,
+  "events": 1
+ },
+ "sdk node-rich": {
+  "status": 200,
+  "events": 1
+ },
+ "sdk node-telemetry": {
+  "status": 200,
+  "events": 1
+ },
+ "sdk python-1-crash": {
+  "status": 200,
+  "events": 1
+ },
+ "sdk python-1-message": {
+  "status": 200,
+  "events": 1
+ },
+ "sdk python-1-rich": {
+  "status": 200,
+  "events": 1
+ },
+ "sdk python-1-telemetry": {
+  "status": 200,
+  "events": 1
+ },
+ "sdk python-crash": {
+  "status": 200,
+  "events": 1
+ },
+ "sdk python-message": {
+  "status": 200,
+  "events": 1
+ },
+ "sdk python-rich": {
+  "status": 200,
+  "events": 1
+ },
+ "sdk python-telemetry": {
+  "status": 200,
+  "events": 1
+ },
+ "envelope": {
+  "status": 200,
+  "events": 1
+ },
+ "envelope without a final slash": {
+  "status": 500,
+  "events": 0
+ },
+ "store": {
+  "status": 200,
+  "events": 1
+ },
+ "the same event twice": {
+  "status": 200,
+  "events": 1
+ },
+ "two events in one envelope": {
+  "status": 200,
+  "events": 2
+ },
+ "event id only in the envelope": {
+  "status": 200,
+  "events": 1
+ },
+ "no event id": {
+  "status": 200,
+  "events": 1
+ },
+ "event id with dashes": {
+  "status": 200,
+  "events": 1
+ },
+ "event id is not valid": {
+  "status": 200,
+  "events": 0
+ },
+ "empty event": {
+  "status": 200,
+  "events": 1
+ },
+ "empty store event": {
+  "status": 422,
+  "events": 0
+ },
+ "unknown item before an event": {
+  "status": 200,
+  "events": 0
+ },
+ "attachment before an event": {
+  "status": 200,
+  "events": 1
+ },
+ "event that is not JSON before an event": {
+  "status": 200,
+  "events": 1
+ },
+ "only an event that is not JSON": {
+  "status": 200,
+  "events": 0
+ },
+ "store that is not JSON": {
+  "status": 400,
+  "events": 0
+ },
+ "item header that is not JSON after an event": {
+  "status": 200,
+  "events": 1
+ },
+ "length over the end": {
+  "status": 200,
+  "events": 0
+ },
+ "envelope header that is not JSON": {
+  "status": 400,
+  "events": 0
+ },
+ "empty body": {
+  "status": 400,
+  "events": 0
+ },
+ "envelope without items": {
+  "status": 200,
+  "events": 0
+ },
+ "wrong types in the event": {
+  "status": 200,
+  "events": 0
+ },
+ "text with a NUL character": {
+  "status": 200,
+  "events": 1
+ },
+ "time of the event is old": {
+  "status": 200,
+  "events": 1
+ },
+ "time of the event is in the future": {
+  "status": 200,
+  "events": 1
+ },
+ "GET": {
+  "status": 405,
+  "events": 0
+ },
+ "no key": {
+  "status": 403,
+  "events": 0
+ },
+ "unknown key": {
+  "status": 403,
+  "events": 0
+ },
+ "key of another project": {
+  "status": 403,
+  "events": 0
+ },
+ "key in X-Sentry-Auth": {
+  "status": 200,
+  "events": 1
+ },
+ "key in Authorization": {
+  "status": 200,
+  "events": 1
+ },
+ "key as a bearer token": {
+  "status": 200,
+  "events": 1
+ },
+ "key only in the envelope header": {
+  "status": 200,
+  "events": 1
+ },
+ "gzip": {
+  "status": 200,
+  "events": 1
+ },
+ "deflate": {
+  "status": 200,
+  "events": 1
+ },
+ "br": {
+  "status": 200,
+  "events": 1
+ },
+ "zstd": {
+  "status": 200,
+  "events": 1
+ },
+ "unknown encoding": {
+  "status": 200,
+  "events": 1
+ },
+ "body does not match its encoding": {
+  "status": 400,
+  "events": 0
+ },
+ "event of 4 MB": {
+  "status": 200,
+  "events": 1
+ },
+ "compressed event of 30 MB": {
+  "status": 413,
+  "events": 0
+ }
+}

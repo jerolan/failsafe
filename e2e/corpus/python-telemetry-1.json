@@ -1,0 +1,10 @@
+{
+ "path": "/api/987654321/envelope/",
+ "headers": {
+  "content-type": "application/x-sentry-envelope",
+  "content-encoding": "gzip",
+  "x-sentry-auth": "Sentry sentry_key=00000000000000000000000000000001, sentry_version=7, sentry_client=sentry.python/3.1.0",
+  "user-agent": "sentry.python/3.1.0"
+ },
+ "body": "{\"event_id\":\"bffee1bd344e4c64b0814133256571fc\",\"sent_at\":\"2026-12-27T02:14:47.623102Z\",\"trace\":{\"trace_id\":\"c7fab3d9c9f24268b70fd5bcb7acbf1d\",\"sample_rand\":\"0.640717\",\"environment\":\"staging\",\"release\":\"billing@2.0.1\",\"public_key\":\"00000000000000000000000000000001\",\"transaction\":\"checkout\",\"sample_rate\":\"1.0\",\"sampled\":\"true\"}}\n{\"type\":\"event\",\"content_type\":\"application/json\",\"length\":1040}\n{\"level\":\"error\",\"exception\":{\"values\":[{\"mechanism\":{\"type\":\"generic\",\"handled\":true,\"exception_id\":0},\"module\":null,\"type\":\"RuntimeError\",\"value\":\"Checkout failed\"}]},\"event_id\":\"bffee1bd344e4c64b0814133256571fc\",\"timestamp\":\"2026-12-27T02:14:47.619936Z\",\"contexts\":{\"trace\":{\"trace_id\":\"c7fab3d9c9f24268b70fd5bcb7acbf1d\",\"span_id\":\"88481f57392d810e\",\"parent_span_id\":null,\"origin\":\"manual\"},\"runtime\":{\"name\":\"CPython\",\"version\":\"3.12.3\",\"build\":\"3.12.3 (main, Dec 15 2026, 18:28:39) [GCC 13.3.0]\"}},\"transaction\":\"checkout\",\"transaction_info\":{\"source\":\"custom\"},\"breadcrumbs\":{\"values\":[]},\"extra\":{\"sys.argv\":[\"/srv/app/sdks/python/app.py\"]},\"modules\":{\"certifi\":\"2026.11.20\",\"pip\":\"24.0\",\"sentry-sdk\":\"3.1.0\",\"urllib3\":\"2.8.1\"},\"release\":\"billing@2.0.1\",\"environment\":\"staging\",\"server_name\":\"app-host\",\"sdk\":{\"name\":\"sentry.python\",\"version\":\"3.1.0\",\"packages\":[{\"name\":\"pypi:sentry-sdk\",\"version\":\"3.1.0\"}],\"integrations\":[\"argv\",\"atexit\",\"dedupe\",\"excepthook\",\"modules\",\"stdlib\",\"threading\",\"unraisablehook\"]},\"platform\":\"python\"}\n"
+}

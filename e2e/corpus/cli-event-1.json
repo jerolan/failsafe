@@ -1,0 +1,8 @@
+{
+ "path": "/api/987654321/envelope/?sentry_version=7&sentry_key=00000000000000000000000000000001&sentry_client=sentry-cli%2Fdev",
+ "headers": {
+  "content-type": "application/x-sentry-envelope",
+  "user-agent": "node"
+ },
+ "body": "{\"event_id\":\"2d47580aceb441748d8fe84c9327ccf1\",\"sent_at\":\"2026-12-27T02:14:59.262Z\"}\n{\"type\":\"event\"}\n{\"event_id\":\"2d47580aceb441748d8fe84c9327ccf1\",\"level\":\"error\",\"platform\":\"other\",\"timestamp\":1798337699.262,\"release\":\"ops@1.0\",\"logentry\":{\"message\":\"Backup failed\"},\"tags\":{\"job\":\"nightly\"},\"extra\":{\"environ\":{\"PATH\":\"/usr/bin:/bin\",\"HOME\":\"/srv/app/.sdks\",\"TZ\":\"UTC\",\"LANG\":\"C.UTF-8\",\"SENTRY_DSN\":\"http://00000000000000000000000000000001@errors.example.com/987654321\"}}}\n"
+}

@@ -11,6 +11,7 @@ import (
 
 	"github.com/jerolan/failsafe/internal/httpapi"
 	"github.com/jerolan/failsafe/internal/identity"
+	"github.com/jerolan/failsafe/internal/ingest"
 	"github.com/jerolan/failsafe/internal/projects"
 	"github.com/jerolan/failsafe/web"
 )
@@ -21,6 +22,7 @@ type Options struct {
 	Version  string
 	Identity *identity.Service
 	Projects *projects.Service
+	Ingest   *ingest.Service
 }
 
 // New returns the handler for all requests.
@@ -51,6 +53,7 @@ func New(o Options) http.Handler {
 	mux.Handle("/internal/", http.NewCrossOriginProtection().Handler(internal))
 
 	mux.Handle("/api/", notFound)
+	o.Ingest.Register(mux)
 	mux.Handle("/", web.Handler())
 	return mux
 }

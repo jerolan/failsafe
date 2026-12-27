@@ -191,6 +191,10 @@ form {
   background: var(--accent-soft);
 }
 
+.first-event {
+  margin-bottom: 24px;
+}
+
 .notice.error {
   background: var(--danger-soft);
   color: var(--danger);

@@ -1,0 +1,9 @@
+{
+ "path": "/api/987654321/envelope/?sentry_version=7&sentry_key=00000000000000000000000000000001&sentry_client=sentry.javascript.browser%2F11.29.0",
+ "headers": {
+  "content-type": "text/plain;charset=UTF-8",
+  "user-agent": "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) HeadlessChrome/161.0.8219.4 Safari/537.36",
+  "origin": "http://shop.example.com"
+ },
+ "body": "{\"sent_at\":\"2026-12-27T02:14:56.330Z\",\"sdk\":{\"name\":\"sentry.javascript.browser\",\"version\":\"11.29.0\"}}\n{\"type\":\"session\"}\n{\"sid\":\"8271db413b9644c9a64eed91b7a59f79\",\"init\":true,\"started\":\"2026-12-27T02:14:56.317Z\",\"timestamp\":\"2026-12-27T02:14:56.330Z\",\"status\":\"ok\",\"errors\":1,\"attrs\":{\"release\":\"web@3.2.0\",\"environment\":\"production\",\"ip_address\":\"{{auto}}\",\"user_agent\":\"Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) HeadlessChrome/161.0.8219.4 Safari/537.36\"}}\n"
+}

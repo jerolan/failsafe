@@ -15,7 +15,9 @@ import (
 
 	"github.com/jerolan/failsafe/internal/config"
 	"github.com/jerolan/failsafe/internal/database"
+	"github.com/jerolan/failsafe/internal/events"
 	"github.com/jerolan/failsafe/internal/identity"
+	"github.com/jerolan/failsafe/internal/ingest"
 	"github.com/jerolan/failsafe/internal/projects"
 	"github.com/jerolan/failsafe/internal/schedule"
 	"github.com/jerolan/failsafe/internal/server"
@@ -58,6 +60,11 @@ func serve() error {
 		return err
 	}
 	defer pool.Close()
+	store, err := events.Open(ctx, pool)
+	if err != nil {
+		return err
+	}
+	defer store.Close()
 
 	identities := identity.New(pool, cfg.URL)
 	setupCode, err := identities.SetupCode(ctx)
@@ -69,6 +76,7 @@ func serve() error {
 		Addr: fmt.Sprintf(":%d", cfg.Port),
 		Handler: server.New(server.Options{
 			DB: pool, Version: version, Identity: identities, Projects: projects.New(pool, cfg.URL),
+			Ingest: ingest.New(pool, store),
 		}),
 		ReadHeaderTimeout: 10 * time.Second,
 		ReadTimeout:       60 * time.Second,
@@ -89,6 +97,7 @@ func serve() error {
 	}
 
 	go schedule.Every(ctx, pool, "delete expired sessions", time.Hour, identities.DeleteExpired)
+	go schedule.Every(ctx, pool, "create event partitions", time.Hour, store.CreatePartitions)
 
 	failed := make(chan error, 1)
 	go func() { failed <- httpServer.Serve(listener) }()

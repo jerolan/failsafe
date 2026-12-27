@@ -10,7 +10,12 @@ import { useTitle } from "../title";
 export function ProjectPage() {
   const slug = useParams().slug!;
   const navigate = useNavigate();
-  const project = useQuery({ queryKey: ["projects", slug], queryFn: ({ signal }) => api<Project>(`/projects/${encodeURIComponent(slug)}`, { signal }) });
+  const project = useQuery({
+    queryKey: ["projects", slug],
+    queryFn: ({ signal }) => api<Project>(`/projects/${encodeURIComponent(slug)}`, { signal }),
+    // The page shows the first event without a manual refresh.
+    refetchInterval: ({ state }) => (state.data && !state.data.first_event_at ? 2000 : false),
+  });
   const all = useQuery(projectsQuery);
   useTitle(project.data?.name ?? "Project");
 
@@ -28,8 +33,23 @@ export function ProjectPage() {
           ))}
         </select>
       </div>
+      <FirstEvent at={project.data.first_event_at} />
       <Instructions key={slug} project={project.data} />
     </>
+  );
+}
+
+function FirstEvent({ at }: { at: string | null }) {
+  return (
+    <p role="status" className="notice first-event">
+      {at ? (
+        <span>
+          The first event arrived on <time dateTime={at}>{new Date(at).toLocaleString()}</time>.
+        </span>
+      ) : (
+        "Waiting for the first event. This page shows when it arrives."
+      )}
+    </p>
   );
 }
 

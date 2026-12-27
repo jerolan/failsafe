@@ -9,3 +9,4 @@ node_modules/
 !/web/dist/.gitkeep
 /.audit/
 /e2e/.tmp/
+/e2e/.sdks/

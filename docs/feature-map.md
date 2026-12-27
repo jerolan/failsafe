@@ -23,7 +23,7 @@ This file is the only record of progress. The reference is GlitchTip 7.0.0 ([bac
 | Start on an empty PostgreSQL database and migrate automatically | verified | [startup](../e2e/tests/startup.spec.ts) |
 | First-run setup, password login, and logout | verified | [access](../e2e/tests/access.spec.ts) |
 | Create projects and get a DSN | verified | [projects](../e2e/tests/projects.spec.ts) |
-| Receive error events from Sentry SDKs | pending | |
+| Receive error events from Sentry SDKs | verified | [ingest](../e2e/tests/ingest.spec.ts), [reference](../e2e/tests/reference.spec.ts) |
 | Accept and discard telemetry that is not supported yet | pending | |
 | Group events into issues | pending | |
 | Find issues by status, project, environment, time, and text | pending | |
