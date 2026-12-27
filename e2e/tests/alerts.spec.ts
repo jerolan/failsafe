@@ -1,0 +1,415 @@
+import { readFile } from "node:fs/promises";
+import { createServer, type IncomingHttpHeaders, type ServerResponse } from "node:http";
+import type { AddressInfo } from "node:net";
+import { setTimeout as sleep } from "node:timers/promises";
+import { newId, post } from "../corpus.ts";
+import { createProject, type Database, docker, dsnFor, expect, listIssues, logIn, type Project, Server, setUp, test as base, until } from "../harness.ts";
+import { alerts, type Rule } from "../reference/cases.ts";
+
+interface Message {
+  path: string;
+  headers: IncomingHttpHeaders;
+  body: { text: string; attachments: { title: string; title_link: string; text: string; color: string; fields: { title: string; value: string }[] }[] };
+}
+
+/** A program on this computer that receives webhooks. */
+class Receiver {
+  readonly messages: Message[] = [];
+  answer: (response: ServerResponse) => unknown = (response) => response.end("ok");
+  url = "";
+
+  async start() {
+    const server = createServer(async (request, response) => {
+      const chunks: Buffer[] = [];
+      for await (const chunk of request) chunks.push(chunk as Buffer);
+      this.messages.push({ path: request.url!, headers: request.headers, body: JSON.parse(Buffer.concat(chunks).toString()) });
+      this.answer(response);
+    });
+    await new Promise<void>((resolve) => server.listen(0, resolve));
+    this.url = `http://host.docker.internal:${(server.address() as AddressInfo).port}/hook`;
+    return () => {
+      server.closeAllConnections();
+      server.close();
+    };
+  }
+
+  titles = () => this.messages.flatMap(({ body }) => body.attachments.map(({ title }) => title)).sort();
+}
+
+const env = { ALLOW_PRIVATE_WEBHOOKS: "true" };
+const test = base.extend<{ receiver: Receiver }>({
+  receiver: async ({}, use) => {
+    const receiver = new Receiver();
+    const stop = await receiver.start();
+    await use(receiver);
+    stop();
+  },
+  server: async ({ database }, use, info) => {
+    const server = await Server.start(database, { env });
+    await use(server);
+    if (info.status !== info.expectedStatus) await info.attach("server log", { body: await server.logs(), contentType: "text/plain" });
+    await docker("rm", "-f", server.container);
+  },
+});
+
+const envelope = (message: string, extra = {}) => {
+  const id = newId();
+  return `{"event_id":"${id}"}\n{"type":"event"}\n${JSON.stringify({ event_id: id, message, ...extra })}\n`;
+};
+
+const call = (server: Server, cookie: string, path: string, method = "GET", body?: unknown) =>
+  fetch(`${server.url}/internal${path}`, { method, headers: { cookie }, body: body === undefined ? undefined : JSON.stringify(body) });
+
+async function addRule(server: Server, cookie: string, project: Project, url: string, rule: Partial<Rule> = {}) {
+  const body = { project: project.slug, name: "Rule", quantity: 1, minutes: 1, ...rule, recipients: [{ kind: "webhook", address: url }] };
+  const response = await call(server, cookie, "/alert-rules", "POST", body);
+  expect(response.status, await response.clone().text()).toBe(201);
+  return ((await response.json()) as { id: number }).id;
+}
+
+interface Delivery {
+  attempts: number;
+  next_attempt_at: string | null;
+  delivered_at: string | null;
+  problem: string;
+}
+const history = async (server: Server, cookie: string, rule: number) =>
+  (await (await call(server, cookie, `/alert-rules/${rule}/alerts`)).json()) as { issues: { title: string }[]; issue_count: number; deliveries: Delivery[] }[];
+
+/** Waits until the server has evaluated all events that exist now. */
+async function evaluated(database: Database) {
+  const now = await database.sql("select now()");
+  // An evaluation that starts now can still miss the last event.
+  for (let i = 0, since = now; i < 2; i++) {
+    since = await until("the rules are evaluated", async () => database.sql(`select evaluated_at from alert_progress where evaluated_at > '${since}'`), 60_000);
+  }
+}
+
+const skipWait = (database: Database) => database.sql("update alert_deliveries set next_attempt_at = now() where next_attempt_at is not null");
+
+test("a developer creates, tests, edits, and deletes a rule, and gets one alert for a new issue", async ({ server, context, page, receiver, database }) => {
+  test.slow();
+  const cookie = await logIn(server, context);
+  await page.goto(`${server.url}/alerts/new`);
+  await expect(page.getByRole("heading", { name: "Create a project first" })).toBeVisible();
+  await createProject(server, { cookie }, "", "Docs");
+  const project = await createProject(server, { cookie });
+
+  await page.goto(`${server.url}/projects/shop`);
+  await page.getByRole("link", { name: "Create an alert rule" }).click();
+  await expect(page.getByRole("combobox", { name: "Project" })).toHaveValue("shop");
+  await page.getByLabel("Name").fill("New problems");
+  await page.getByLabel("URL").fill(receiver.url);
+  await page.getByRole("button", { name: "Send test" }).click();
+  await expect(page.getByText("The receiver accepted the test")).toBeVisible();
+  expect(receiver.messages.map(({ body }) => body.text)).toEqual(["Failsafe test"]);
+  receiver.answer = (response) => response.writeHead(403).end();
+  await page.getByRole("button", { name: "Send test" }).click();
+  await expect(page.getByRole("alert")).toHaveText("The receiver answered 403");
+  receiver.answer = (response) => response.end();
+  receiver.messages.length = 0;
+  await page.getByLabel("Tags").fill("customer");
+  await page.getByRole("button", { name: "Create rule" }).click();
+  await expect(page.getByRole("heading", { name: "New problems" })).toBeVisible();
+  await expect(page.getByText("No issue has met this rule yet.")).toBeVisible();
+
+  const event = envelope("Payment failed", { level: "warning", environment: "production", transaction: "checkout", release: "shop@1", tags: { customer: "acme" } });
+  await post(dsnFor(project, server), event);
+  await until("the webhook arrives", async () => receiver.messages.length > 0);
+  const [issue] = await listIssues(server, { cookie });
+  const { headers, body } = receiver.messages[0]!;
+  expect(headers["content-type"]).toBe("application/json");
+  expect(body).toEqual({
+    text: "Failsafe alert",
+    attachments: [
+      {
+        title: "Payment failed",
+        title_link: `http://localhost:8000/issues/${issue!.id}`,
+        text: "checkout",
+        color: "#e9b949",
+        fields: [
+          { title: "Project", value: "Shop", short: true },
+          { title: "Environment", value: "production", short: true },
+          { title: "Release", value: "shop@1", short: false },
+          { title: "customer", value: "acme", short: false },
+        ],
+      },
+    ],
+  });
+  const recent = page.getByRole("table", { name: "Recent alerts" });
+  await expect(recent.getByText("Delivered")).toBeVisible();
+  await recent.getByRole("link", { name: "Payment failed" }).click();
+  await expect(page.getByRole("heading", { name: "Payment failed" })).toBeVisible();
+
+  // The link in the message works too.
+  await page.goto(server.url + new URL(body.attachments[0]!.title_link).pathname);
+  await expect(page.getByRole("heading", { name: "Payment failed" })).toBeVisible();
+
+  await page.getByRole("link", { name: "Alerts", exact: true }).click();
+  await page.getByRole("link", { name: "New problems" }).click();
+  await page.getByLabel("Name").fill("Staging problems");
+  await page.getByLabel("Environments").fill("staging, qa");
+  await page.getByLabel("Events, at least").fill("2");
+  await page.getByRole("button", { name: "Add webhook" }).click();
+  await page.getByRole("group", { name: "Webhook 2" }).getByLabel("URL").fill(`${receiver.url}/second`);
+  await page.getByRole("button", { name: "Save changes" }).click();
+  await expect(page.getByText("Saved")).toBeVisible();
+  await expect(page.getByRole("heading", { name: "Staging problems" })).toBeVisible();
+  await expect(recent.getByText("Delivered")).toBeVisible();
+  await page.getByRole("link", { name: "Alerts", exact: true }).click();
+  await expect(page.getByRole("table")).toContainText("2 events in 1 minute in staging, qa");
+
+  receiver.messages.length = 0;
+  for (const [title, environment] of [["Payment failed", "staging"], ["Payment failed", "staging"], ["Bad cart", "staging"], ["Bad cart", "qa"], ["Bad order", "staging"]]) {
+    await post(dsnFor(project, server), envelope(title!, { environment, transaction: "checkout" }));
+  }
+  await until("both webhooks arrive", async () => receiver.messages.length >= 2);
+  expect(receiver.titles()).toEqual(["Bad cart", "Bad cart"]);
+  expect(receiver.messages.map(({ path }) => path).sort()).toEqual(["/hook", "/hook/second"]);
+
+  await page.getByRole("link", { name: "Staging problems" }).click();
+  page.on("dialog", (dialog) => dialog.accept());
+  await page.getByRole("button", { name: "Delete rule" }).click();
+  await expect(page.getByRole("heading", { name: "No alert rules" })).toBeVisible();
+  receiver.messages.length = 0;
+  for (let i = 0; i < 3; i++) await post(dsnFor(project, server), envelope("Bad stock", { environment: "staging" }));
+  await evaluated(database);
+  expect(receiver.messages).toEqual([]);
+});
+
+test("a rule finds the same issues as in GlitchTip", async ({ server, database, receiver }) => {
+  test.setTimeout(180_000);
+  const session = await setUp(server);
+  const observed = await alerts({
+    create: async () => {
+      const project = await createProject(server, session);
+      return { project, dsn: dsnFor(project, server) };
+    },
+    age: () =>
+      database.sql("update events set received_at = received_at - interval '2 minutes'; update issues set first_seen = first_seen - interval '2 minutes', last_seen = last_seen - interval '2 minutes'"),
+    addRule: (project, rule) => addRule(server, session.cookie, project, `${receiver.url}?${project.slug}`, rule),
+    setStatus: async (project, status) => {
+      const [issue] = await listIssues(server, session, `status=all&project=${project.slug}`);
+      expect((await call(server, session.cookie, "/issues", "PATCH", { ids: [issue!.id], status })).status).toBe(204);
+    },
+    evaluate: () => evaluated(database),
+    read: async (project) => {
+      await until("all alerts are delivered", async () => (await database.sql("select count(*) from alert_deliveries where delivered_at is null")) === "0");
+      return receiver.messages.filter(({ path }) => path === `/hook?${project.slug}`).flatMap(({ body }) => body.attachments.map(({ title }) => title));
+    },
+  });
+  expect(observed).toEqual(JSON.parse(await readFile(new URL("../reference/alerts.json", import.meta.url), "utf8")));
+});
+
+test("a failed delivery is tried again up to a limit, and the developer sees the result", async ({ server, context, page, database, receiver }) => {
+  test.slow();
+  const cookie = await logIn(server, context);
+  const project = await createProject(server, { cookie });
+  const rule = await addRule(server, cookie, project, receiver.url);
+  const attempt = (n: number) => until(`attempt ${n}`, async () => receiver.messages.length === n);
+  await page.goto(`${server.url}/alerts/${rule}`);
+
+  receiver.answer = (response) => response.writeHead(503).end();
+  await post(dsnFor(project, server), envelope("Payment failed"));
+  await attempt(1);
+  await expect(page.getByText("Trying again after 1 attempt. The receiver answered 503")).toBeVisible();
+  receiver.answer = (response) => response.end();
+  await attempt(2); // The first wait is short, so this one is real.
+  await expect(page.getByText("Delivered after 2 attempts")).toBeVisible();
+  expect(new Set(receiver.messages.map(({ headers }) => headers["failsafe-delivery"])).size).toBe(1);
+
+  receiver.messages.length = 0;
+  receiver.answer = (response) => response.destroy();
+  await post(dsnFor(project, server), envelope("Bad cart"));
+  for (let n = 1; n <= 5; n++) {
+    await attempt(n);
+    await until("the result is stored", async () => (await history(server, cookie, rule))[0]!.deliveries[0]!.problem);
+    await until("the attempt ends", async () => (await database.sql(`select count(*) from alert_deliveries where attempts = ${n} and problem <> ''`)) === "1");
+    await sleep(300);
+    await skipWait(database);
+  }
+  await expect(page.getByText("Not delivered after 5 attempts. Cannot reach the receiver: EOF")).toBeVisible();
+  await page.goto(`${server.url}/alerts`);
+  await expect(page.getByRole("table")).toContainText("Not delivered");
+  await sleep(4000);
+  expect(receiver.messages.length).toBe(5);
+
+  // Another attempt cannot fix this answer.
+  receiver.messages.length = 0;
+  receiver.answer = (response) => response.writeHead(404).end();
+  await post(dsnFor(project, server), envelope("Bad order"));
+  await attempt(1);
+  await expect.poll(async () => (await history(server, cookie, rule))[0]!.deliveries).toMatchObject([{ attempts: 1, next_attempt_at: null, delivered_at: null, problem: "The receiver answered 404" }]);
+});
+
+test("replicas, restarts, and killed servers do not repeat or lose an alert", async ({ server, database, receiver }) => {
+  test.slow();
+  const others = await Promise.all([1, 2].map(() => Server.start(database, { env })));
+  const servers = [server, ...others];
+  const session = await setUp(server);
+  const project = await createProject(server, session);
+  await addRule(server, session.cookie, project, receiver.url);
+  const names = Array.from({ length: 60 }, (_, i) => `Problem ${i}`);
+  for (let i = 0; i < names.length; i += 20) {
+    // Each event reaches all replicas, and one replica dies in each round.
+    await Promise.all(names.slice(i, i + 20).flatMap((name) => servers.map((one) => post(dsnFor(project, one), envelope(name)))));
+    const victim = servers[(i / 20) % servers.length]!;
+    await sleep(5000);
+    await victim.kill();
+    await victim.restart();
+  }
+  await until("all alerts arrive", async () => new Set(receiver.titles()).size === names.length, 60_000);
+  await evaluated(database);
+  await sleep(3000);
+  expect(await database.sql("select count(*), count(distinct issue_id) from alert_issues")).toBe("60|60");
+  // A receiver can get a message two times only if its server died before it stored the answer. The ID is then the same.
+  const messages = new Map(receiver.messages.map((message) => [message.headers["failsafe-delivery"], message]));
+  expect([...messages.values()].flatMap(({ body }) => body.attachments).length + [...messages.values()].reduce((sum, { body }) => sum + Math.max(0, Number(/\((\d+) issues\)/.exec(body.text)?.[1] ?? 0) - 20), 0)).toBe(60);
+  await docker("rm", "-f", ...others.map(({ container }) => container));
+});
+
+test("replicas that take deliveries at the same time send each message once", async ({ server, database, receiver }) => {
+  test.slow();
+  const others = await Promise.all([1, 2, 3].map(() => Server.start(database, { env })));
+  const session = await setUp(server);
+  const project = await createProject(server, session);
+  for (let i = 0; i < 10; i++) await addRule(server, session.cookie, project, `${receiver.url}/${i}`);
+  receiver.answer = (response) => response.writeHead(503).end();
+  await post(dsnFor(project, server), envelope("Payment failed"));
+  await until("all first attempts end", async () => (await database.sql("select count(*) from alert_deliveries where problem <> ''")) === "10");
+  receiver.answer = (response) => response.end();
+  receiver.messages.length = 0;
+  // While the rows are locked, all replicas have time to ask for them.
+  await database.sql("update alert_deliveries set next_attempt_at = now() + interval '1 second'");
+  await database.sql("begin; select from alert_deliveries for update; select pg_sleep(6); commit");
+  await until("all alerts are delivered", async () => (await database.sql("select count(*) from alert_deliveries where delivered_at is not null")) === "10");
+  await sleep(3000);
+  expect(receiver.messages.map(({ path }) => path).sort()).toEqual(Array.from({ length: 10 }, (_, i) => `/hook/${i}`));
+  await docker("rm", "-f", ...others.map(({ container }) => container));
+});
+
+test("an event before a long stop still sends its alert", async ({ server, database, receiver }) => {
+  test.slow();
+  const session = await setUp(server);
+  const project = await createProject(server, session);
+  await evaluated(database); // The next evaluation is seconds away.
+  await addRule(server, session.cookie, project, receiver.url);
+  await post(dsnFor(project, server), envelope("Payment failed"));
+  await server.kill();
+  expect(await database.sql("select count(*) from alerts")).toBe("0");
+  // The server is away for ten minutes.
+  await database.sql(
+    "update events set received_at = received_at - interval '10 minutes'; update issues set first_seen = first_seen - interval '10 minutes', last_seen = last_seen - interval '10 minutes'; update alert_progress set evaluated_at = evaluated_at - interval '10 minutes'",
+  );
+  await server.restart();
+  await until("the alert arrives", async () => receiver.messages.length === 1);
+  expect(receiver.titles()).toEqual(["Payment failed"]);
+});
+
+test("another replica finishes a delivery if the server dies during it", async ({ server, database, receiver }) => {
+  test.slow();
+  const session = await setUp(server);
+  const project = await createProject(server, session);
+  const rule = await addRule(server, session.cookie, project, receiver.url);
+  receiver.answer = () => {}; // The receiver is slow.
+  await post(dsnFor(project, server), envelope("Payment failed"));
+  await until("the first attempt starts", async () => receiver.messages.length === 1);
+  await server.kill();
+  const second = await Server.start(database, { env });
+  receiver.answer = (response) => response.end();
+  await sleep(3000);
+  // The second server waits, because the first one can still get the answer.
+  expect(receiver.messages.length).toBe(1);
+  await skipWait(database);
+  await until("the second attempt", async () => receiver.messages.length === 2);
+  expect(receiver.messages[1]!.headers["failsafe-delivery"]).toBe(receiver.messages[0]!.headers["failsafe-delivery"]);
+  await expect.poll(async () => (await history(second, session.cookie, rule))[0]!.deliveries).toMatchObject([{ attempts: 2, next_attempt_at: null, problem: "" }]);
+  await docker("rm", "-f", second.container);
+});
+
+test("a server that stops first gets the answer of the receiver", async ({ server, database, receiver }) => {
+  test.slow();
+  const session = await setUp(server);
+  const project = await createProject(server, session);
+  await addRule(server, session.cookie, project, receiver.url);
+  receiver.answer = (response) => setTimeout(() => response.end(), 3000);
+  await post(dsnFor(project, server), envelope("Payment failed"));
+  await until("the attempt starts", async () => receiver.messages.length === 1);
+  await docker("stop", "-t", "30", server.container);
+  expect(await database.sql("select attempts, delivered_at is not null, next_attempt_at is null from alert_deliveries")).toBe("1|t|t");
+  await server.restart();
+  await evaluated(database);
+  expect(receiver.messages.length).toBe(1);
+});
+
+test("webhooks cannot reach the network of the server", async ({ database, receiver }) => {
+  test.slow();
+  const server = await Server.start(database);
+  const session = await setUp(server);
+  const project = await createProject(server, session);
+  const internal = "The address is in an internal network. The operator can allow it with ALLOW_PRIVATE_WEBHOOKS";
+  const port = new URL(receiver.url).port;
+  for (const address of [
+    receiver.url, "http://127.0.0.1:8000/healthz", "http://localhost:8000/", "http://[::1]:8000/", "http://0.0.0.0:8000/",
+    "http://[::ffff:127.0.0.1]:8000/", "http://169.254.169.254/latest/meta-data/", "http://10.0.0.1/", `http://${database.server}:5432/`,
+    `http://172.17.0.1:${port}/`,
+  ]) {
+    const recipient = { kind: "webhook", address };
+    for (const [path, body] of [
+      ["/alert-tests", { project: project.slug, ...recipient }],
+      ["/alert-rules", { project: project.slug, name: "Rule", quantity: 1, minutes: 1, recipients: [recipient] }],
+    ] as const) {
+      const response = await call(server, session.cookie, path, "POST", body);
+      expect({ address, path, status: response.status, detail: ((await response.json()) as { detail: string }).detail }).toMatchObject({ status: 400 });
+    }
+  }
+  // These are names without an address for the server, not other forms of 127.0.0.1.
+  for (const address of ["http://127.1:8000/", "http://2130706433:8000/", "http://0x7f000001:8000/"]) {
+    const response = await call(server, session.cookie, "/alert-tests", "POST", { project: project.slug, kind: "webhook", address });
+    expect({ address, status: response.status, detail: ((await response.json()) as { detail: string }).detail }).toMatchObject({ status: 400, detail: expect.stringContaining("Cannot reach the receiver") });
+  }
+  const blocked = await call(server, session.cookie, "/alert-tests", "POST", { project: project.slug, kind: "webhook", address: receiver.url });
+  expect(await blocked.json()).toEqual({ detail: internal, field: "recipients" });
+  for (const address of ["", "example.com", "ftp://example.com/", "file:///etc/passwd", "https://", `https://example.com/${"x".repeat(2000)}`]) {
+    expect((await call(server, session.cookie, "/alert-tests", "POST", { project: project.slug, kind: "webhook", address })).status).toBe(400);
+  }
+
+  // The rule exists already, as if the address of the name changed later.
+  const rule = await database.sql(`insert into alert_rules (project_id, name, quantity, minutes, environments) select id, 'Rule', 1, 1, '{}' from projects returning id`);
+  await database.sql(`insert into alert_recipients (rule_id, kind, address, tags) values (${rule}, 'webhook', '${receiver.url}', '{}')`);
+  await post(dsnFor(project, server), envelope("Payment failed"));
+  await expect.poll(async () => (await history(server, session.cookie, Number(rule)))[0]?.deliveries, { timeout: 40_000 }).toMatchObject([{ attempts: 1, next_attempt_at: null, problem: internal }]);
+  expect(receiver.messages).toEqual([]);
+  await docker("rm", "-f", server.container);
+});
+
+test("a webhook does not follow a redirect, and a slow receiver does not stop the others", async ({ server, receiver }) => {
+  test.slow();
+  const session = await setUp(server);
+  const project = await createProject(server, session);
+  receiver.answer = (response) => response.writeHead(302, { location: "/other" }).end();
+  const send = () => call(server, session.cookie, "/alert-tests", "POST", { project: project.slug, kind: "webhook", address: receiver.url });
+  expect(await (await send()).json()).toMatchObject({ detail: "The receiver answered 302. Failsafe does not follow redirects" });
+  receiver.answer = () => {};
+  expect(await (await send()).json()).toMatchObject({ detail: "The receiver did not answer in time" });
+  expect(receiver.messages.map(({ path }) => path)).toEqual(["/hook", "/hook"]);
+});
+
+test("the API rejects rules that are not valid and people without a session", async ({ server, receiver }) => {
+  const session = await setUp(server);
+  const project = await createProject(server, session);
+  const rule = { project: project.slug, name: "Rule", quantity: 1, minutes: 1, environments: [], recipients: [{ kind: "webhook", address: receiver.url }] };
+  for (const [field, value] of [
+    ["name", " "], ["name", "x".repeat(256)], ["name", "a\u0000"], ["quantity", 0], ["quantity", 40_000], ["quantity", "many"], ["minutes", -1], ["project", "other"],
+    ["environments", ["a\u0000"]], ["environments", Array.from({ length: 101 }, (_, i) => `e${i}`)], ["recipients", []],
+    ["recipients", [{ kind: "pager", address: receiver.url }]], ["recipients", [rule.recipients[0], rule.recipients[0]]],
+  ] as const) {
+    const response = await call(server, session.cookie, "/alert-rules", "POST", { ...rule, [field]: value });
+    expect({ value, status: response.status, body: await response.json() }).toMatchObject({ status: 400, body: { field } });
+  }
+  const id = await addRule(server, session.cookie, project, receiver.url);
+  for (const [method, path] of [["GET", ""], ["GET", `/${id}`], ["PUT", `/${id}`], ["DELETE", `/${id}`], ["GET", `/${id}/alerts`]] as const) {
+    expect((await call(server, "", `/alert-rules${path}`, method)).status).toBe(401);
+    if (path) expect((await call(server, session.cookie, `/alert-rules${path.replace(String(id), "999")}`, method)).status).toBe(404);
+  }
+});

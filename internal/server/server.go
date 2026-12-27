@@ -9,6 +9,7 @@ import (
 
 	"github.com/jackc/pgx/v5/pgxpool"
 
+	"github.com/jerolan/failsafe/internal/alerts"
 	"github.com/jerolan/failsafe/internal/httpapi"
 	"github.com/jerolan/failsafe/internal/identity"
 	"github.com/jerolan/failsafe/internal/ingest"
@@ -29,6 +30,7 @@ type Options struct {
 	Issues     *issues.Service
 	Releases   *releases.Service
 	SourceMaps *sourcemaps.Service
+	Alerts     *alerts.Service
 }
 
 // New returns the handler for all requests.
@@ -54,6 +56,7 @@ func New(o Options) http.Handler {
 	o.Projects.Register(private)
 	o.Issues.Register(private)
 	o.Releases.Register(private)
+	o.Alerts.Register(private)
 
 	internal := http.NewServeMux()
 	o.Identity.Register(internal)

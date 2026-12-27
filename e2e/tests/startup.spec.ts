@@ -4,7 +4,7 @@ import { cp, mkdtemp, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { promisify } from "node:util";
-import { Database, docker, expect, Server, startPostgres, test, until } from "../harness.ts";
+import { createProject, Database, docker, expect, Server, setUp, startPostgres, test, until } from "../harness.ts";
 
 const repository = join(import.meta.dirname, "../..");
 
@@ -18,6 +18,16 @@ test("the oldest supported PostgreSQL works", async () => {
   const database = await Database.create(await startPostgres("postgres16", "postgres:16-alpine"));
   const server = await Server.start(database);
   expect((await fetch(`${server.url}/healthz`)).status).toBe(200);
+});
+
+test("the server works with one database connection", async ({ database }) => {
+  const server = await Server.start(database, { env: { DATABASE_URL: `${database.url}?pool_max_conns=1` } });
+  const session = await setUp(server);
+  await createProject(server, session);
+  // All periodic work ends too, and gives its connection back.
+  await until("the alert rules are evaluated", async () => (await database.sql("select evaluated_at > now() - interval '20 seconds' and (select count(*) from pg_locks where locktype = 'advisory') = 0 from alert_progress")) === "t");
+  expect((await fetch(`${server.url}/healthz`)).status).toBe(200);
+  await docker("rm", "-f", server.container);
 });
 
 test("a newer image migrates once when several replicas start together", async ({ server, database }) => {

@@ -3,6 +3,8 @@ import { Navigate, Route, Routes, useLocation } from "react-router";
 import { api, type Session } from "./api";
 import { ErrorMessage, Loading } from "./components/feedback";
 import { Shell } from "./components/Shell";
+import { AlertRulePage } from "./pages/AlertRulePage";
+import { Alerts } from "./pages/Alerts";
 import { IssuePage } from "./pages/IssuePage";
 import { Issues } from "./pages/Issues";
 import { Login } from "./pages/Login";
@@ -55,6 +57,8 @@ export function App() {
         <Route path="/projects" element={<Projects />} />
         <Route path="/projects/new" element={<NewProject />} />
         <Route path="/projects/:slug" element={<ProjectPage />} />
+        <Route path="/alerts" element={<Alerts />} />
+        <Route path="/alerts/:rule" element={<AlertRulePage />} />
         <Route path="/releases" element={<Releases />} />
         <Route path="/tokens" element={<Tokens />} />
         <Route path="*" element={<NotFound />} />

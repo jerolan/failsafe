@@ -25,6 +25,7 @@ import (
 	"github.com/jerolan/failsafe/internal/identity"
 	"github.com/jerolan/failsafe/internal/projects"
 	"github.com/jerolan/failsafe/internal/releases"
+	"github.com/jerolan/failsafe/internal/schedule"
 )
 
 const (
@@ -167,13 +168,13 @@ func unreadable(err error) error {
 
 // DeleteOldChunks removes the chunks of uploads that ended or stopped, and the
 // files that nothing uses anymore.
-func (s *Service) DeleteOldChunks(ctx context.Context) error {
-	if _, err := s.db.Exec(ctx, "delete from upload_chunks where created_at < now() - $1::interval", chunkLife); err != nil {
+func (s *Service) DeleteOldChunks(ctx context.Context, db schedule.DB) error {
+	if _, err := db.Exec(ctx, "delete from upload_chunks where created_at < now() - $1::interval", chunkLife); err != nil {
 		return err
 	}
 	// An upload stores its files first and their names at its end. A file from
 	// today can belong to an upload in progress.
-	_, err := s.db.Exec(ctx, `
+	_, err := db.Exec(ctx, `
 		delete from source_files f where used_on < current_date - 1
 		and not exists (select from source_names n where n.file_id = f.id)`)
 	return err

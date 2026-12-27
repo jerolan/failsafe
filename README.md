@@ -67,6 +67,7 @@ A migration cannot be undone. If an image is older than the database schema, it 
 | --- | --- | --- |
 | `DATABASE_URL` | Yes | Address of the PostgreSQL database |
 | `FAILSAFE_URL` | For any use outside this computer | Public address of the server, without a path. DSNs and links use it. Default: `http://localhost:<PORT>` |
+| `ALLOW_PRIVATE_WEBHOOKS` | No | `true` lets members send alerts to addresses in the network of the server, for example `10.0.0.5` or `localhost`. Default: `false` |
 | `PORT` | No | Port that the server listens on. Default: `8000` |
 
 ## Health check

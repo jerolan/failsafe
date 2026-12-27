@@ -10,9 +10,11 @@ import (
 	"net/http"
 	"os"
 	"os/signal"
+	"sync"
 	"syscall"
 	"time"
 
+	"github.com/jerolan/failsafe/internal/alerts"
 	"github.com/jerolan/failsafe/internal/config"
 	"github.com/jerolan/failsafe/internal/database"
 	"github.com/jerolan/failsafe/internal/events"
@@ -81,12 +83,14 @@ func serve() error {
 		return err
 	}
 
+	alerting := alerts.New(pool, cfg.URL, cfg.AllowPrivateWebhooks)
+
 	httpServer := &http.Server{
 		Addr: fmt.Sprintf(":%d", cfg.Port),
 		Handler: server.New(server.Options{
 			DB: pool, Version: version, Identity: identities, Projects: projects.New(pool, cfg.URL),
 			Issues: issues.New(pool), Releases: releases.New(pool, cfg.URL),
-			Ingest: ingest.New(pool, store, maps), SourceMaps: maps,
+			Ingest: ingest.New(pool, store, maps), SourceMaps: maps, Alerts: alerting,
 		}),
 		ReadHeaderTimeout: 10 * time.Second,
 		ReadTimeout:       60 * time.Second,
@@ -109,6 +113,13 @@ func serve() error {
 	go schedule.Every(ctx, pool, "delete expired sessions", time.Hour, identities.DeleteExpired)
 	go schedule.Every(ctx, pool, "create event partitions", time.Hour, store.CreatePartitions)
 	go schedule.Every(ctx, pool, "delete old uploads", time.Hour, maps.DeleteOldChunks)
+	go schedule.Every(ctx, pool, "evaluate alert rules", 15*time.Second, alerting.Evaluate)
+	var deliveries sync.WaitGroup
+	defer func() {
+		stop()
+		deliveries.Wait()
+	}()
+	deliveries.Go(func() { alerting.Deliver(ctx) })
 
 	failed := make(chan error, 1)
 	go func() { failed <- httpServer.Serve(listener) }()

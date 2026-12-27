@@ -1,0 +1,56 @@
+{
+ "one event": [
+  "Bad cart"
+ ],
+ "two issues": [
+  "Bad cart",
+  "Bad order"
+ ],
+ "fewer events": [],
+ "exact number of events": [
+  "Bad cart"
+ ],
+ "more events": [
+  "Bad cart"
+ ],
+ "events of different issues": [],
+ "the same event twice": [],
+ "only old events": [
+  "Bad order"
+ ],
+ "old events before the time": [],
+ "old events in the time": [
+  "Bad cart"
+ ],
+ "environment": [
+  "Bad cart"
+ ],
+ "other environment": [],
+ "no environment": [],
+ "environment with other letters": [],
+ "environment as a tag": [
+  "Bad cart"
+ ],
+ "environment with spaces in the rule": [
+  "Bad cart"
+ ],
+ "one of two environments": [
+  "Bad cart"
+ ],
+ "too few events of the environment": [],
+ "more events after the alert": [
+  "Bad cart"
+ ],
+ "number reached later": [
+  "Bad cart"
+ ],
+ "ignored issue": [
+  "Bad cart"
+ ],
+ "regression before the alert": [
+  "Bad cart"
+ ],
+ "regression after the alert": [
+  "Bad cart"
+ ]
+}

@@ -5,7 +5,7 @@ import { writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { setTimeout as sleep } from "node:timers/promises";
 import { docker, until } from "./harness.ts";
-import { cases, lifecycle, observe, releases, searches, sourceMaps } from "./reference/cases.ts";
+import { alerts, cases, lifecycle, observe, releases, searches, sourceMaps } from "./reference/cases.ts";
 
 const image = "glitchtip/glitchtip:7.0.0";
 const network = "failsafe-reference";
@@ -43,7 +43,7 @@ for _ in range(${count}):
   }));
 }
 
-/** Stores the behavior of a new GlitchTip in `reference/ingest.json`, `events.json`, `searches.json`, `statuses.json`, and `releases.json`. */
+/** Stores the behavior of a new GlitchTip in `reference/ingest.json`, `events.json`, `searches.json`, `statuses.json`, `releases.json`, `sourcemaps.json`, and `alerts.json`. */
 async function record() {
   await down();
   await up();
@@ -103,7 +103,42 @@ for id in [${projects.slice(0, names.length).map(({ id }) => id)}]:
   const [other] = await createProjects(1);
   await writeFile(join(import.meta.dirname, "reference/releases.json"), `${JSON.stringify(await releases(url, token, "org", other!.slug), null, 1)}\n`);
   await writeFile(join(import.meta.dirname, "reference/sourcemaps.json"), `${JSON.stringify(await recordSourceMaps(), null, 1)}\n`);
+  await writeFile(join(import.meta.dirname, "reference/alerts.json"), `${JSON.stringify(await recordAlerts(), null, 1)}\n`);
   await writeFile(join(import.meta.dirname, "reference/events.json"), `${JSON.stringify(Object.fromEntries(events), null, 1)}\n`);
+}
+
+export function recordAlerts() {
+  const issueId = async (id: string) => ((await api(`organizations/org/issues/?project=${id}&query=`))[0] as { id: string }).id;
+  return alerts({
+    create: async () => {
+      const [project] = await createProjects(1);
+      return { project: project!.id, dsn: project!.dsn };
+    },
+    // GlitchTip processes events after it answers.
+    age: () => sleep(75_000),
+    addRule: (id, { quantity, minutes, environments = [] }) =>
+      manage(`
+import json
+from apps.alerts.models import ProjectAlert
+from apps.alerts.schema import ProjectAlertIn
+rule = ProjectAlertIn(quantity=${quantity}, timespanMinutes=${minutes}, uptime=False, environments=json.loads('${JSON.stringify(environments)}'))
+ProjectAlert.objects.create(project_id=${id}, quantity=rule.quantity, timespan_minutes=rule.timespan_minutes, environments=rule.environments)`),
+    setStatus: async (id, status) => api(`issues/${await issueId(id)}/`, { status }),
+    evaluate: async () => {
+      await sleep(8_000);
+      await manage(`
+from asgiref.sync import async_to_sync
+from apps.alerts.tasks import process_event_alerts
+async_to_sync(process_event_alerts.func)()`);
+    },
+    read: async (id) => {
+      const out = await manage(`
+import json
+from apps.alerts.models import Notification
+print("ALERTS", json.dumps([i.title for n in Notification.objects.filter(project_alert__project_id=${id}) for i in n.issues.all()]))`);
+      return JSON.parse(/^ALERTS (.*)$/m.exec(out)![1]!) as string[];
+    },
+  });
 }
 
 export async function recordSourceMaps() {

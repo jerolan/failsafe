@@ -1,6 +1,6 @@
 import { useQuery } from "@tanstack/react-query";
 import { useState } from "react";
-import { useNavigate, useParams } from "react-router";
+import { Link, useNavigate, useParams } from "react-router";
 import { api, type Project, projectsQuery } from "../api";
 import { Copy } from "../components/Copy";
 import { ErrorMessage, Loading } from "../components/feedback";
@@ -84,6 +84,12 @@ function Instructions({ project }: { project: Project }) {
         ) : (
           <p>Install the Sentry SDK of your platform and give it the DSN of this project. Many SDKs also read the DSN from the variable SENTRY_DSN.</p>
         )}
+      </section>
+      <section>
+        <h2>Alerts</h2>
+        <p>
+          <Link to={`/alerts/new?project=${project.slug}`}>Create an alert rule</Link> to hear about new issues of this project.
+        </p>
       </section>
     </div>
   );

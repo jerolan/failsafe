@@ -364,6 +364,38 @@ form {
   background: var(--accent-soft);
 }
 
+.condition,
+.recipient {
+  display: grid;
+  gap: 12px;
+  margin: 0;
+  padding: 12px 16px 16px;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+}
+
+.condition {
+  grid-template-columns: repeat(auto-fit, minmax(200px, 1fr));
+}
+
+.condition > small {
+  grid-column: 1 / -1;
+}
+
+:is(.condition, .recipient) legend {
+  padding: 0 4px;
+  font-weight: 600;
+}
+
+.list .deliveries {
+  min-width: 260px;
+  overflow-wrap: anywhere;
+}
+
+.deliveries > div + div {
+  margin-top: 6px;
+}
+
 .cards {
   display: grid;
   grid-template-columns: repeat(auto-fill, minmax(260px, 1fr));
@@ -890,6 +922,11 @@ small .regression {
     display: flex;
     overflow-x: auto;
     width: 100%;
+  }
+
+  .sidebar nav a {
+    padding: 6px 7px;
+    white-space: nowrap;
   }
 
   .account {

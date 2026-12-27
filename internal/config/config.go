@@ -15,6 +15,8 @@ type Config struct {
 	Port         int
 	URL          string // public address, without a trailing slash
 	URLIsDefault bool
+	// AllowPrivateWebhooks lets members send alerts to the network of the server.
+	AllowPrivateWebhooks bool
 }
 
 // Load reads every setting and reports all problems at the same time, so that
@@ -49,6 +51,14 @@ func Load(getenv func(string) string) (Config, error) {
 		cfg.URLIsDefault = true
 	} else if u, err := url.Parse(cfg.URL); err != nil || (u.Scheme != "http" && u.Scheme != "https") || u.Host == "" || u.Path != "" || u.RawQuery != "" || u.Fragment != "" || u.User != nil {
 		invalid("FAILSAFE_URL", fmt.Sprintf("is %q. Use only a scheme and a host, for example https://errors.example.com", cfg.URL))
+	}
+
+	if value := getenv("ALLOW_PRIVATE_WEBHOOKS"); value != "" {
+		allow, err := strconv.ParseBool(value)
+		if err != nil {
+			invalid("ALLOW_PRIVATE_WEBHOOKS", fmt.Sprintf("is %q. Use true or false", value))
+		}
+		cfg.AllowPrivateWebhooks = allow
 	}
 
 	if len(problems) > 0 {

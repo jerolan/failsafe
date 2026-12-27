@@ -7,13 +7,22 @@ import (
 	"log/slog"
 	"time"
 
+	"github.com/jackc/pgx/v5"
+	"github.com/jackc/pgx/v5/pgconn"
 	"github.com/jackc/pgx/v5/pgxpool"
 )
+
+// DB is what work can use: the connection that holds its lock. If work took
+// another connection of the pool, several works could wait for each other.
+type DB interface {
+	Begin(ctx context.Context) (pgx.Tx, error)
+	Exec(ctx context.Context, sql string, arguments ...any) (pgconn.CommandTag, error)
+}
 
 // Every runs work now and then after each interval, until ctx ends. A database
 // lock stops two replicas from doing the same work at the same time. The work
 // must accept that another replica did it shortly before.
-func Every(ctx context.Context, db *pgxpool.Pool, name string, interval time.Duration, work func(context.Context) error) {
+func Every(ctx context.Context, db *pgxpool.Pool, name string, interval time.Duration, work func(context.Context, DB) error) {
 	ticker := time.NewTicker(interval)
 	defer ticker.Stop()
 	for {
@@ -28,7 +37,7 @@ func Every(ctx context.Context, db *pgxpool.Pool, name string, interval time.Dur
 	}
 }
 
-func locked(ctx context.Context, db *pgxpool.Pool, name string, work func(context.Context) error) error {
+func locked(ctx context.Context, db *pgxpool.Pool, name string, work func(context.Context, DB) error) error {
 	conn, err := db.Acquire(ctx)
 	if err != nil {
 		return err
@@ -49,5 +58,5 @@ func locked(ctx context.Context, db *pgxpool.Pool, name string, work func(contex
 			_ = conn.Conn().Close(unlock)
 		}
 	}()
-	return work(ctx)
+	return work(ctx, conn)
 }

@@ -101,6 +101,35 @@ export interface ReleasePage {
   next: string;
 }
 
+export interface Recipient {
+  kind: "webhook";
+  address: string;
+  /** Tags that the alert shows too. */
+  tags: string[];
+}
+
+export interface AlertRule {
+  id: number;
+  name: string;
+  project: { name: string; slug: string };
+  quantity: number;
+  minutes: number;
+  environments: string[];
+  recipients: Recipient[];
+  last_alert_at: string | null;
+  /** A recipient did not get the last alert. */
+  failed: boolean;
+}
+
+export interface Alert {
+  id: number;
+  created_at: string;
+  issue_count: number;
+  /** The first issues. */
+  issues: { id: number; title: string }[];
+  deliveries: { id: string; kind: string; address: string; attempts: number; next_attempt_at: string | null; delivered_at: string | null; problem: string }[];
+}
+
 export interface Field {
   key: string;
   value: string;

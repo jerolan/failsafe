@@ -355,3 +355,94 @@ export async function sourceMaps(
   await step("line after the end", { release: "web@1", frame: { lineno: 999 } });
   return found;
 }
+
+interface Sent {
+  title: string;
+  environment?: string;
+  tag?: string;
+  /** Sends the first event of the case again. */
+  again?: boolean;
+}
+
+export interface Rule {
+  quantity: number;
+  minutes: number;
+  environments?: string[];
+}
+
+interface AlertCase {
+  rule: Rule;
+  /** Events that are more than one minute old when the others arrive. */
+  old?: Sent[];
+  events: Sent[];
+  /** A change after the first evaluation of the rule. */
+  then?: { status?: string; events: Sent[] }[];
+}
+
+const times = (count: number, sent: Partial<Sent> = {}) => Array.from({ length: count }, () => ({ title: "Bad cart", ...sent }));
+
+/** Which issues meet a rule. */
+export const alertCases: Record<string, AlertCase> = {
+  "one event": { rule: { quantity: 1, minutes: 1 }, events: times(1) },
+  "two issues": { rule: { quantity: 1, minutes: 1 }, events: [{ title: "Bad cart" }, { title: "Bad order" }] },
+  "fewer events": { rule: { quantity: 3, minutes: 1 }, events: times(2) },
+  "exact number of events": { rule: { quantity: 3, minutes: 1 }, events: times(3) },
+  "more events": { rule: { quantity: 3, minutes: 1 }, events: times(5) },
+  "events of different issues": { rule: { quantity: 2, minutes: 1 }, events: [{ title: "Bad cart" }, { title: "Bad order" }] },
+  "the same event twice": { rule: { quantity: 2, minutes: 1 }, events: times(2, { again: true }) },
+  "only old events": { rule: { quantity: 1, minutes: 1 }, old: times(3), events: [{ title: "Bad order" }] },
+  "old events before the time": { rule: { quantity: 3, minutes: 1 }, old: times(2), events: times(1) },
+  "old events in the time": { rule: { quantity: 3, minutes: 10 }, old: times(2), events: times(1) },
+  "environment": { rule: { quantity: 1, minutes: 1, environments: ["production"] }, events: times(1, { environment: "production" }) },
+  "other environment": { rule: { quantity: 1, minutes: 1, environments: ["production"] }, events: times(1, { environment: "staging" }) },
+  "no environment": { rule: { quantity: 1, minutes: 1, environments: ["production"] }, events: times(1) },
+  "environment with other letters": { rule: { quantity: 1, minutes: 1, environments: ["production"] }, events: times(1, { environment: "Production" }) },
+  "environment as a tag": { rule: { quantity: 1, minutes: 1, environments: ["production"] }, events: times(1, { tag: "production" }) },
+  "environment with spaces in the rule": { rule: { quantity: 1, minutes: 1, environments: [" production ", ""] }, events: times(1, { environment: "production" }) },
+  "one of two environments": { rule: { quantity: 2, minutes: 1, environments: ["production", "staging"] }, events: [...times(1, { environment: "production" }), ...times(1, { environment: "staging" })] },
+  "too few events of the environment": { rule: { quantity: 2, minutes: 1, environments: ["production"] }, events: [...times(1, { environment: "production" }), ...times(4, { environment: "staging" })] },
+  "more events after the alert": { rule: { quantity: 1, minutes: 1 }, events: times(1), then: [{ events: times(3) }] },
+  "number reached later": { rule: { quantity: 3, minutes: 10 }, events: times(2), then: [{ events: times(1) }] },
+  "ignored issue": { rule: { quantity: 2, minutes: 10 }, events: times(1), then: [{ status: "ignored", events: times(1) }] },
+  "regression before the alert": { rule: { quantity: 2, minutes: 10 }, events: times(1), then: [{ status: "resolved", events: times(1) }] },
+  "regression after the alert": { rule: { quantity: 1, minutes: 1 }, events: times(1), then: [{ status: "resolved", events: times(1) }] },
+};
+
+/** Runs all alert cases, each one in its own project. Returns the title of each issue in each alert. */
+export async function alerts<P>(server: {
+  create: () => Promise<{ project: P; dsn: string }>;
+  /** Makes all events more than one minute old. */
+  age: () => Promise<unknown>;
+  addRule: (project: P, rule: Rule) => Promise<unknown>;
+  setStatus: (project: P, status: string) => Promise<unknown>;
+  evaluate: () => Promise<unknown>;
+  read: (project: P) => Promise<string[]>;
+}): Promise<Record<string, string[]>> {
+  const all = [];
+  for (const [name, one] of Object.entries(alertCases)) all.push({ name, ...one, ...(await server.create()), first: randomUUID().replaceAll("-", "") });
+  const send = async ({ dsn, first }: { dsn: string; first: string }, events: Sent[] = []) => {
+    const { origin, username, pathname } = new URL(dsn);
+    for (const { title, environment, tag, again } of events) {
+      const event = { event_id: again ? first : randomUUID().replaceAll("-", ""), message: title, platform: "other", environment, tags: tag && { environment: tag } };
+      const response = await fetch(`${origin}/api${pathname}/envelope/?sentry_key=${username}`, { method: "POST", body: `{}\n${item(JSON.stringify(event))}` });
+      if (!response.ok) throw new Error(`The event was not accepted: ${response.status}`);
+    }
+  };
+  for (const one of all) await send(one, one.old);
+  await server.age();
+  for (const one of all) await server.addRule(one.project, one.rule);
+  for (const one of all) await send(one, one.events);
+  await server.evaluate();
+  for (let round = 0; all.some(({ then }) => then?.[round]); round++) {
+    for (const one of all) {
+      const change = one.then?.[round];
+      if (!change) continue;
+      if (change.status) await server.setStatus(one.project, change.status);
+      await send(one, change.events);
+    }
+    await server.evaluate();
+  }
+  const found: Record<string, string[]> = {};
+  for (const { name, project } of all) found[name] = (await server.read(project)).sort();
+  return found;
+}

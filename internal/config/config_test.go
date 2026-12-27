@@ -32,6 +32,7 @@ func TestLoadNamesEachInvalidSetting(t *testing.T) {
 		{"port is too large", map[string]string{"DATABASE_URL": database, "PORT": "70000"}, "PORT"},
 		{"URL has no scheme", map[string]string{"DATABASE_URL": database, "FAILSAFE_URL": "errors.example.com"}, "FAILSAFE_URL"},
 		{"URL has a path", map[string]string{"DATABASE_URL": database, "FAILSAFE_URL": "https://example.com/errors"}, "FAILSAFE_URL"},
+		{"private webhooks is text", map[string]string{"DATABASE_URL": database, "ALLOW_PRIVATE_WEBHOOKS": "maybe"}, "ALLOW_PRIVATE_WEBHOOKS"},
 	}
 	for _, c := range cases {
 		t.Run(c.name, func(t *testing.T) {

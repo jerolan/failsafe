@@ -14,6 +14,8 @@ import (
 	"github.com/jackc/pgx/v5/pgconn"
 	"github.com/jackc/pgx/v5/pgxpool"
 	"github.com/klauspost/compress/zstd"
+
+	"github.com/jerolan/failsafe/internal/schedule"
 )
 
 const (
@@ -64,7 +66,7 @@ func Open(ctx context.Context, db *pgxpool.Pool) (*Store, error) {
 		return nil, err
 	}
 	s := &Store{db: db, encoder: encoder, queue: make(chan pending), stop: make(chan struct{})}
-	if err := s.CreatePartitions(ctx); err != nil {
+	if err := s.CreatePartitions(ctx, db); err != nil {
 		return nil, err
 	}
 	for range writers {
@@ -146,7 +148,7 @@ func (s *Store) insert(batch []pending) error {
 	n := len(batch)
 	projects, ids, data, originals := make([]int64, n), make([][16]byte, n), make([][]byte, n), make([][]byte, n)
 	fingerprints, titles, culprits, levels := make([][16]byte, n), make([]string, n), make([]string, n), make([]string, n)
-	search := make([]string, n)
+	search, environments := make([]string, n), make([]string, n)
 	for i, e := range batch {
 		projects[i], ids[i], data[i], originals[i] = e.ProjectID, e.ID, e.data, e.originals
 		fingerprints[i], titles[i], culprits[i], levels[i] = e.Summary.Fingerprint, e.Summary.Title, e.Summary.Culprit, e.Summary.Level
@@ -156,8 +158,11 @@ func (s *Store) insert(batch []pending) error {
 	var tagProjects []int64
 	var tagEvents [][16]byte
 	var keys, values []string
-	for _, e := range batch {
+	for i, e := range batch {
 		for _, tag := range e.Tags {
+			if tag.Key == "environment" {
+				environments[i] = tag.Value
+			}
 			tagProjects, tagEvents = append(tagProjects, e.ProjectID), append(tagEvents, e.ID)
 			keys, values = append(keys, tag.Key), append(values, tag.Value)
 		}
@@ -172,7 +177,7 @@ func (s *Store) insert(batch []pending) error {
 		// PostgreSQL runs one batch as one transaction.
 		var both pgx.Batch
 		both.Queue(insertIssues, projects, ids, fingerprints, titles, culprits, levels, search)
-		both.Queue(insertEvents, projects, ids, fingerprints, data, tagProjects, tagEvents, keys, values, originals)
+		both.Queue(insertEvents, projects, ids, fingerprints, data, tagProjects, tagEvents, keys, values, originals, environments)
 		err = s.db.SendBatch(ctx, &both).Close()
 		cancel()
 		if err == nil || !temporary(err) {
@@ -206,9 +211,10 @@ const insertIssues = `
 // so two transactions cannot add tags to one issue at the same time.
 const insertEvents = `
 	with fresh as (
-		insert into events (day, project_id, event_id, issue_id, received_at, data, originals)
-		select (now() at time zone 'utc')::date, n.project_id, n.event_id, i.id, now(), n.data, n.originals
-		from unnest($1::bigint[], $2::uuid[], $3::uuid[], $4::bytea[], $9::bytea[]) as n (project_id, event_id, fingerprint, data, originals)
+		insert into events (day, project_id, event_id, issue_id, received_at, data, originals, environment)
+		select (now() at time zone 'utc')::date, n.project_id, n.event_id, i.id, now(), n.data, n.originals, nullif(n.environment, '')
+		from unnest($1::bigint[], $2::uuid[], $3::uuid[], $4::bytea[], $9::bytea[], $10::text[])
+			as n (project_id, event_id, fingerprint, data, originals, environment)
 		join issues i on i.project_id = n.project_id and i.fingerprint = n.fingerprint
 		where not exists (select from events e where e.project_id = n.project_id and e.event_id = n.event_id)
 		order by n.event_id
@@ -255,8 +261,8 @@ func temporary(err error) bool {
 }
 
 // CreatePartitions makes the partitions of the next days.
-func (s *Store) CreatePartitions(ctx context.Context) error {
-	return pgx.BeginFunc(ctx, s.db, func(tx pgx.Tx) error {
+func (s *Store) CreatePartitions(ctx context.Context, db schedule.DB) error {
+	return pgx.BeginFunc(ctx, db, func(tx pgx.Tx) error {
 		if _, err := tx.Exec(ctx, "select pg_advisory_xact_lock(7237122302)"); err != nil {
 			return err
 		}

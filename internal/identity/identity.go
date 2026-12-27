@@ -17,6 +17,7 @@ import (
 	"github.com/jackc/pgx/v5/pgxpool"
 
 	"github.com/jerolan/failsafe/internal/httpapi"
+	"github.com/jerolan/failsafe/internal/schedule"
 )
 
 const (
@@ -270,8 +271,8 @@ func (s *Service) allow(ctx context.Context, key string, limit int, window time.
 }
 
 // DeleteExpired removes old sessions and rate limits.
-func (s *Service) DeleteExpired(ctx context.Context) error {
-	_, err := s.db.Exec(ctx, "with s as (delete from sessions where expires_at <= now()) delete from rate_limits where resets_at <= now()")
+func (s *Service) DeleteExpired(ctx context.Context, db schedule.DB) error {
+	_, err := db.Exec(ctx, "with s as (delete from sessions where expires_at <= now()) delete from rate_limits where resets_at <= now()")
 	return err
 }
 

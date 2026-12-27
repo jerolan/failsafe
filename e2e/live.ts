@@ -110,5 +110,26 @@ await fetch(`${url}/internal/tokens/${created.id}`, { method: "DELETE", headers:
 if ((await cli("3", "releases", "list")).code === 0) throw new Error("The revoked token still works");
 console.log("the revoked token does not work");
 
+// A rule sends an alert to a webhook on the internet. The receiver is this
+// server: it stores the message as an event.
+const dsn = new URL(project.dsn);
+const receiver = `${url}/api${dsn.pathname}/store/?sentry_key=${dsn.username}`;
+const api = (path: string, method: string, body?: unknown) => fetch(`${url}/internal${path}`, { method, headers: session, body: body === undefined ? undefined : JSON.stringify(body) });
+const recipient = { kind: "webhook", address: receiver };
+const blocked = await api("/alert-tests", "POST", { project: slug, kind: "webhook", address: "http://169.254.169.254/" });
+if (blocked.status !== 400) throw new Error("A webhook can reach the network of the server");
+const made = await api("/alert-rules", "POST", { project: slug, name: "Smoke test", quantity: 1, minutes: 1, recipients: [recipient] });
+if (!made.ok) throw new Error(await made.text());
+const { id: rule } = (await made.json()) as { id: number };
+try {
+  await runSdk("python", "message", dsnFor(project, server), { TEXT: `${text} alert` });
+  const alert = await until("the alert is delivered", async () =>
+    (await get<{ issues: { title: string }[]; deliveries: { attempts: number; delivered_at: string | null }[] }[]>(`/alert-rules/${rule}/alerts`)).find(({ issues, deliveries }) =>
+      issues.some(({ title }) => title === `${text} alert`) && deliveries.every((delivery) => delivery.delivered_at)), 60_000);
+  console.log(`alert for "${alert.issues[0]!.title}": delivered after ${alert.deliveries[0]!.attempts} attempt`);
+} finally {
+  await api(`/alert-rules/${rule}`, "DELETE");
+}
+
 await fetch(`${url}/internal/logout`, { method: "POST", headers: session });
 console.log("ok");
