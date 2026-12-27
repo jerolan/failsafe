@@ -26,12 +26,11 @@ var parameters = []struct {
 	{regexp.MustCompile(`(?i)\btx[\da-f]{21}-[\da-f]+\b`), "swift"},
 	{regexp.MustCompile(`(?i)\b(?:0x[\da-f]+|[\da-f]{8,})\b`), "hex"},
 	{regexp.MustCompile(`(?:-|\b)\d+\.\d+\b`), "float"},
-	{regexp.MustCompile(`(?:-|\b)\d+\b`), "int"},
 }
 
 var quoted = regexp.MustCompile(`=(?:"[^"\n]+"|'[^'\n]+')`)
 var boolean = regexp.MustCompile(`=(?:[Tt]rue|[Ff]alse)\b`)
-var identifier = regexp.MustCompile(`\b[a-zA-Z0-9]{4,}\b`)
+var identifier = regexp.MustCompile(`-?[a-zA-Z0-9]+`)
 
 func parameterize(value string) string {
 	if value == "" || utf8.RuneCountInString(value) > 8192 {
@@ -46,7 +45,10 @@ func parameterize(value string) string {
 		if !strings.ContainsAny(word, "0123456789") {
 			return word
 		}
-		if strings.Trim(word, "0123456789abcdefABCDEF") == "" {
+		if strings.Trim(strings.TrimPrefix(word, "-"), "0123456789") == "" {
+			return "<int>"
+		}
+		if len(word) >= 4 && strings.Trim(word, "0123456789abcdefABCDEF") == "" {
 			if len(word) == 7 {
 				return "<git>"
 			}

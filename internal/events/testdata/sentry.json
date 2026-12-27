@@ -8885,5 +8885,207 @@
         ]
       }
     ]
+  },
+  {
+    "name": "exception before thread",
+    "events": [
+      {
+        "platform": "go",
+        "exception": {
+          "values": [
+            {
+              "type": "Fault",
+              "value": "late"
+            }
+          ]
+        },
+        "threads": {
+          "values": [
+            {
+              "crashed": true,
+              "stacktrace": {
+                "frames": [
+                  {
+                    "filename": "/app.js",
+                    "function": "a",
+                    "in_app": true
+                  }
+                ]
+              }
+            }
+          ]
+        }
+      },
+      {
+        "platform": "go",
+        "exception": {
+          "values": [
+            {
+              "type": "Fault",
+              "value": "late"
+            }
+          ]
+        },
+        "threads": {
+          "values": [
+            {
+              "crashed": true,
+              "stacktrace": {
+                "frames": [
+                  {
+                    "filename": "/app.js",
+                    "function": "b",
+                    "in_app": true
+                  }
+                ]
+              }
+            }
+          ]
+        }
+      }
+    ],
+    "same": true,
+    "answers": [
+      {
+        "title": "Fault: late",
+        "culprit": "",
+        "variants": [
+          "app"
+        ]
+      },
+      {
+        "title": "Fault: late",
+        "culprit": "",
+        "variants": [
+          "app"
+        ]
+      }
+    ]
+  },
+  {
+    "name": "standalone",
+    "events": [
+      {
+        "platform": "python",
+        "stacktrace": {
+          "frames": [
+            {
+              "filename": "/app.js",
+              "function": "a",
+              "in_app": true
+            }
+          ]
+        }
+      },
+      {
+        "platform": "python",
+        "stacktrace": {
+          "frames": [
+            {
+              "filename": "/app.js",
+              "function": "b",
+              "in_app": true
+            }
+          ]
+        }
+      }
+    ],
+    "same": false,
+    "answers": [
+      {
+        "title": "<unlabeled event>",
+        "culprit": "/app.js in a",
+        "variants": [
+          "app"
+        ]
+      },
+      {
+        "title": "<unlabeled event>",
+        "culprit": "/app.js in b",
+        "variants": [
+          "app"
+        ]
+      }
+    ]
+  },
+  {
+    "name": "underscores",
+    "events": [
+      {
+        "message": "Could not read account_12.txt"
+      },
+      {
+        "message": "Could not read account_42.txt"
+      }
+    ],
+    "same": true,
+    "answers": [
+      {
+        "title": "Could not read account_12.txt",
+        "culprit": "",
+        "variants": [
+          "default"
+        ]
+      },
+      {
+        "title": "Could not read account_42.txt",
+        "culprit": "",
+        "variants": [
+          "default"
+        ]
+      }
+    ]
+  },
+  {
+    "name": "empty synthetic",
+    "events": [
+      {
+        "platform": "python",
+        "message": "a",
+        "exception": {
+          "values": [
+            {
+              "type": "Error",
+              "mechanism": {
+                "type": "generic",
+                "synthetic": true
+              }
+            }
+          ]
+        }
+      },
+      {
+        "platform": "python",
+        "message": "b",
+        "exception": {
+          "values": [
+            {
+              "type": "Error",
+              "mechanism": {
+                "type": "generic",
+                "synthetic": true
+              }
+            }
+          ]
+        }
+      }
+    ],
+    "same": false,
+    "answers": [
+      {
+        "title": "Error",
+        "culprit": "",
+        "variants": [
+          "default"
+        ]
+      },
+      {
+        "title": "Error",
+        "culprit": "",
+        "variants": [
+          "default"
+        ]
+      }
+    ]
   }
 ]

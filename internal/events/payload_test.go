@@ -81,7 +81,7 @@ func TestSummary(t *testing.T) {
 		"synthetic, no function": {synthetic("Stock is low", `{"filename":"/a.js"}`), "Error: Stock is low", "", "error"},
 		"synthetic, empty":       {`{"exception":{"values":[{"type":"Error","mechanism":{"synthetic":true},` + frames + `}]}}`, "load", "", "error"},
 		"stack in the thread": {`{"platform":"go","exception":[{"type":"Error","value":"x"}],"threads":{"values":[{"id":1},{"id":2,"current":true,` + frames + `}]}}`,
-			"Error: x", "app.cart in load", "error"},
+			"Error: x", "", "error"},
 		"message":               {`{"message":"Stock is low","level":"warning","request":{"url":"https://a.example/x"}}`, "Stock is low", "https://a.example/x", "warning"},
 		"message with values":   {`{"logentry":{"message":"%s has %d of %s","params":["Shop",3]}}`, "%s has %d of %s", "", "error"},
 		"message with a list":   {`{"message":{"message":"%s has %d","params":["Shop",3]}}`, "Shop has 3", "", "error"},

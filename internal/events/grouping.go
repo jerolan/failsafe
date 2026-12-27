@@ -51,25 +51,14 @@ func (p Payload) group(s *Summary, message string) int {
 	var app, system string
 	if main >= 0 {
 		last = p.Exceptions[main]
-		// Some SDKs put the crash stack only on the associated thread.
-		if len(last.Stacktrace.Frames) == 0 {
-			stack := p.thread()
-			for _, t := range p.Threads {
-				if last.ThreadID != "" && last.ThreadID == t.ID {
-					stack = t.Stacktrace
-					break
-				}
-			}
-			last.Stacktrace = stack
-			p.Exceptions[main] = last
-		}
 		var hasApp, hasSystem bool
 		app, hasApp, main = p.chain(true)
 		system, hasSystem, _ = p.chain(false)
 		if !hasApp && hasSystem {
 			app = ""
 		}
-	} else {
+	}
+	if app == "" && system == "" {
 		for _, stack := range []Stacktrace{p.thread(), p.Stacktrace} {
 			if parts := stack.group(p.Platform, false); len(parts) > 0 {
 				system = key(parts...)
@@ -121,7 +110,7 @@ func (p Payload) group(s *Summary, message string) int {
 
 func (p Payload) chain(app bool) (string, bool, int) {
 	var parts []string
-	stacked := false
+	contributes, stacked := false, false
 	main := len(p.Exceptions) - 1
 	ids := make(map[text]int)
 	for i, e := range p.Exceptions {
@@ -140,7 +129,11 @@ func (p Payload) chain(app bool) (string, bool, int) {
 		} else if ns.Domain == "" && ns.Code == "" {
 			value = normalized(string(e.Value))
 		}
+		contributes = contributes || kind != "" || value != "" || stacked || ns.Domain != "" || ns.Code != ""
 		parts = append(parts, key(kind, value, ns.Domain, string(ns.Code), key(calls...)))
+	}
+	if !contributes {
+		return "", false, main
 	}
 	if len(ids) == len(parts) && !(p.Platform == "python" && strings.HasPrefix(p.SDK.Version, "3")) {
 		parts, main = p.distinct(parts, ids)

@@ -72,6 +72,10 @@ pair('thread priority',*[dict(platform='python',threads=dict(values=[dict(curren
 pair('template stack',*[dict(platform='python',template=dict(filename='page.html',lineno=4,context_line='submit()'),message=x) for x in 'ab'])
 pair('ns error',*[dict(platform='cocoa',exception=dict(values=[dict(type='Fault',value=x,mechanism=dict(type='generic',meta=dict(ns_error=dict(domain='shop',code=7))))])) for x in 'ab'])
 pair('hybrid library',*[error('node',[f,dict(f,function=x,in_app=False)],fingerprint=['{{ default }}','orders']) for x in 'ab'])
+pair('exception before thread',*[dict(error('go',[]),threads=dict(values=[dict(crashed=True,stacktrace=dict(frames=[dict(f,function=x)]))])) for x in 'ab'])
+pair('standalone',*[dict(platform='python',stacktrace=dict(frames=[dict(f,function=x)])) for x in 'ab'])
+pair('underscores',*[dict(message='Could not read account_'+x+'.txt') for x in ['12','42']])
+pair('empty synthetic',*[dict(platform='python',message=x,exception=dict(values=[dict(type='Error',mechanism=dict(type='generic',synthetic=True))])) for x in 'ab'])
 lines = ''.join(json.dumps([name+str(i),event])+'\n' for name,events in cases.items() for i,event in enumerate(events))
 answers = dict(map(json.loads,subprocess.check_output(['./run.sh'],input=lines,text=True).splitlines()))
 rows = []

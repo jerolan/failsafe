@@ -214,6 +214,9 @@ func (p Payload) culprit(exceptions []Exception) string {
 		}
 		break
 	}
+	if place := p.Stacktrace.find(func(f Frame) string { return f.place(p.Platform) }); place != "" {
+		return place
+	}
 	return string(p.Request.URL)
 }
 
