@@ -7588,5 +7588,1302 @@
         ]
       }
     ]
+  },
+  {
+    "name": "random",
+    "events": [
+      {
+        "message": "gh2f81"
+      },
+      {
+        "message": "k5hm34"
+      }
+    ],
+    "same": true,
+    "answers": [
+      {
+        "title": "gh2f81",
+        "culprit": "",
+        "variants": [
+          "default"
+        ]
+      },
+      {
+        "title": "k5hm34",
+        "culprit": "",
+        "variants": [
+          "default"
+        ]
+      }
+    ]
+  },
+  {
+    "name": "split id",
+    "events": [
+      {
+        "message": "R2D2-H1N1"
+      },
+      {
+        "message": "ab32-bwX4"
+      }
+    ],
+    "same": false,
+    "answers": [
+      {
+        "title": "R2D2-H1N1",
+        "culprit": "",
+        "variants": [
+          "default"
+        ]
+      },
+      {
+        "title": "ab32-bwX4",
+        "culprit": "",
+        "variants": [
+          "default"
+        ]
+      }
+    ]
+  },
+  {
+    "name": "quoted",
+    "events": [
+      {
+        "message": "name=\"foo\""
+      },
+      {
+        "message": "name=\"bar\""
+      }
+    ],
+    "same": true,
+    "answers": [
+      {
+        "title": "name=\"foo\"",
+        "culprit": "",
+        "variants": [
+          "default"
+        ]
+      },
+      {
+        "title": "name=\"bar\"",
+        "culprit": "",
+        "variants": [
+          "default"
+        ]
+      }
+    ]
+  },
+  {
+    "name": "boolean",
+    "events": [
+      {
+        "message": "ok=true"
+      },
+      {
+        "message": "ok=false"
+      }
+    ],
+    "same": true,
+    "answers": [
+      {
+        "title": "ok=true",
+        "culprit": "",
+        "variants": [
+          "default"
+        ]
+      },
+      {
+        "title": "ok=false",
+        "culprit": "",
+        "variants": [
+          "default"
+        ]
+      }
+    ]
+  },
+  {
+    "name": "signed",
+    "events": [
+      {
+        "message": "-123"
+      },
+      {
+        "message": "42"
+      }
+    ],
+    "same": true,
+    "answers": [
+      {
+        "title": "-123",
+        "culprit": "",
+        "variants": [
+          "default"
+        ]
+      },
+      {
+        "title": "42",
+        "culprit": "",
+        "variants": [
+          "default"
+        ]
+      }
+    ]
+  },
+  {
+    "name": "trace",
+    "events": [
+      {
+        "message": "00-aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa-cccccccccccccccc-01"
+      },
+      {
+        "message": "00-bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb-dddddddddddddddd-00"
+      }
+    ],
+    "same": true,
+    "answers": [
+      {
+        "title": "00-aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa-cccccccccccccccc-01",
+        "culprit": "",
+        "variants": [
+          "default"
+        ]
+      },
+      {
+        "title": "00-bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb-dddddddddddddddd-00",
+        "culprit": "",
+        "variants": [
+          "default"
+        ]
+      }
+    ]
+  },
+  {
+    "name": "normalized value",
+    "events": [
+      {
+        "platform": "python",
+        "exception": {
+          "values": [
+            {
+              "type": "Fault",
+              "value": "count 42"
+            }
+          ]
+        },
+        "fingerprint": [
+          "{{ value }}"
+        ]
+      },
+      {
+        "platform": "python",
+        "exception": {
+          "values": [
+            {
+              "type": "Fault",
+              "value": "count 10"
+            }
+          ]
+        },
+        "fingerprint": [
+          "{{ value }}"
+        ]
+      }
+    ],
+    "same": true,
+    "answers": [
+      {
+        "title": "Fault: count 42",
+        "culprit": "",
+        "variants": [
+          "custom_client_fingerprint"
+        ]
+      },
+      {
+        "title": "Fault: count 10",
+        "culprit": "",
+        "variants": [
+          "custom_client_fingerprint"
+        ]
+      }
+    ]
+  },
+  {
+    "name": "normalized raw_value",
+    "events": [
+      {
+        "platform": "python",
+        "exception": {
+          "values": [
+            {
+              "type": "Fault",
+              "value": "count 42"
+            }
+          ]
+        },
+        "fingerprint": [
+          "{{ raw_value }}"
+        ]
+      },
+      {
+        "platform": "python",
+        "exception": {
+          "values": [
+            {
+              "type": "Fault",
+              "value": "count 10"
+            }
+          ]
+        },
+        "fingerprint": [
+          "{{ raw_value }}"
+        ]
+      }
+    ],
+    "same": false,
+    "answers": [
+      {
+        "title": "Fault: count 42",
+        "culprit": "",
+        "variants": [
+          "custom_client_fingerprint"
+        ]
+      },
+      {
+        "title": "Fault: count 10",
+        "culprit": "",
+        "variants": [
+          "custom_client_fingerprint"
+        ]
+      }
+    ]
+  },
+  {
+    "name": "java lambda",
+    "events": [
+      {
+        "platform": "java",
+        "exception": {
+          "values": [
+            {
+              "type": "Fault",
+              "value": "late",
+              "stacktrace": {
+                "frames": [
+                  {
+                    "filename": "/app.js",
+                    "function": "lambda$foo$1",
+                    "in_app": true
+                  }
+                ]
+              }
+            }
+          ]
+        }
+      },
+      {
+        "platform": "java",
+        "exception": {
+          "values": [
+            {
+              "type": "Fault",
+              "value": "late",
+              "stacktrace": {
+                "frames": [
+                  {
+                    "filename": "/app.js",
+                    "function": "lambda$foo$2",
+                    "in_app": true
+                  }
+                ]
+              }
+            }
+          ]
+        }
+      }
+    ],
+    "same": true,
+    "answers": [
+      {
+        "title": "Fault: late",
+        "culprit": "/app.js in lambda$foo$1",
+        "variants": [
+          "app"
+        ]
+      },
+      {
+        "title": "Fault: late",
+        "culprit": "/app.js in lambda$foo$2",
+        "variants": [
+          "app"
+        ]
+      }
+    ]
+  },
+  {
+    "name": "reflect",
+    "events": [
+      {
+        "platform": "java",
+        "exception": {
+          "values": [
+            {
+              "type": "Fault",
+              "value": "late",
+              "stacktrace": {
+                "frames": [
+                  {
+                    "filename": "/app.js",
+                    "function": "run",
+                    "in_app": true,
+                    "module": "sun.reflect.GeneratedMethodAccessor1"
+                  }
+                ]
+              }
+            }
+          ]
+        }
+      },
+      {
+        "platform": "java",
+        "exception": {
+          "values": [
+            {
+              "type": "Fault",
+              "value": "late",
+              "stacktrace": {
+                "frames": [
+                  {
+                    "filename": "/app.js",
+                    "function": "run",
+                    "in_app": true,
+                    "module": "sun.reflect.GeneratedMethodAccessor2"
+                  }
+                ]
+              }
+            }
+          ]
+        }
+      }
+    ],
+    "same": true,
+    "answers": [
+      {
+        "title": "Fault: late",
+        "culprit": "sun.reflect.GeneratedMethodAccessor1 in run",
+        "variants": [
+          "system"
+        ]
+      },
+      {
+        "title": "Fault: late",
+        "culprit": "sun.reflect.GeneratedMethodAccessor2 in run",
+        "variants": [
+          "system"
+        ]
+      }
+    ]
+  },
+  {
+    "name": "block",
+    "events": [
+      {
+        "platform": "ruby",
+        "exception": {
+          "values": [
+            {
+              "type": "Fault",
+              "value": "late",
+              "stacktrace": {
+                "frames": [
+                  {
+                    "filename": "/app.js",
+                    "function": "block in a",
+                    "in_app": true
+                  }
+                ]
+              }
+            }
+          ]
+        }
+      },
+      {
+        "platform": "ruby",
+        "exception": {
+          "values": [
+            {
+              "type": "Fault",
+              "value": "late",
+              "stacktrace": {
+                "frames": [
+                  {
+                    "filename": "/app.js",
+                    "function": "block in b",
+                    "in_app": true
+                  }
+                ]
+              }
+            }
+          ]
+        }
+      }
+    ],
+    "same": true,
+    "answers": [
+      {
+        "title": "Fault: late",
+        "culprit": "/app.js in block in a",
+        "variants": [
+          "app"
+        ]
+      },
+      {
+        "title": "Fault: late",
+        "culprit": "/app.js in block in b",
+        "variants": [
+          "app"
+        ]
+      }
+    ]
+  },
+  {
+    "name": "anonymous",
+    "events": [
+      {
+        "platform": "php",
+        "exception": {
+          "values": [
+            {
+              "type": "Fault",
+              "value": "late",
+              "stacktrace": {
+                "frames": [
+                  {
+                    "filename": "/app.js",
+                    "function": "[Anonymous a]",
+                    "in_app": true
+                  }
+                ]
+              }
+            }
+          ]
+        }
+      },
+      {
+        "platform": "php",
+        "exception": {
+          "values": [
+            {
+              "type": "Fault",
+              "value": "late",
+              "stacktrace": {
+                "frames": [
+                  {
+                    "filename": "/app.js",
+                    "function": "[Anonymous b]",
+                    "in_app": true
+                  }
+                ]
+              }
+            }
+          ]
+        }
+      }
+    ],
+    "same": true,
+    "answers": [
+      {
+        "title": "Fault: late",
+        "culprit": "/app.js in [Anonymous a]",
+        "variants": [
+          "app"
+        ]
+      },
+      {
+        "title": "Fault: late",
+        "culprit": "/app.js in [Anonymous b]",
+        "variants": [
+          "app"
+        ]
+      }
+    ]
+  },
+  {
+    "name": "raw",
+    "events": [
+      {
+        "platform": "csharp",
+        "exception": {
+          "values": [
+            {
+              "type": "Fault",
+              "value": "late",
+              "stacktrace": {
+                "frames": [
+                  {
+                    "filename": "/app.js",
+                    "function": "a",
+                    "in_app": true,
+                    "raw_function": "DoWork"
+                  }
+                ]
+              }
+            }
+          ]
+        }
+      },
+      {
+        "platform": "csharp",
+        "exception": {
+          "values": [
+            {
+              "type": "Fault",
+              "value": "late",
+              "stacktrace": {
+                "frames": [
+                  {
+                    "filename": "/app.js",
+                    "function": "b",
+                    "in_app": true,
+                    "raw_function": "DoWork"
+                  }
+                ]
+              }
+            }
+          ]
+        }
+      }
+    ],
+    "same": true,
+    "answers": [
+      {
+        "title": "Fault: late",
+        "culprit": "/app.js in a",
+        "variants": [
+          "app"
+        ]
+      },
+      {
+        "title": "Fault: late",
+        "culprit": "/app.js in b",
+        "variants": [
+          "app"
+        ]
+      }
+    ]
+  },
+  {
+    "name": "source map",
+    "events": [
+      {
+        "platform": "javascript",
+        "exception": {
+          "values": [
+            {
+              "type": "Fault",
+              "value": "late",
+              "stacktrace": {
+                "frames": [
+                  {
+                    "filename": "/app.js",
+                    "function": "a",
+                    "in_app": true,
+                    "context_line": "go()",
+                    "data": {
+                      "sourcemap": "bundle.map"
+                    }
+                  }
+                ]
+              }
+            }
+          ]
+        }
+      },
+      {
+        "platform": "javascript",
+        "exception": {
+          "values": [
+            {
+              "type": "Fault",
+              "value": "late",
+              "stacktrace": {
+                "frames": [
+                  {
+                    "filename": "/app.js",
+                    "function": "b",
+                    "in_app": true,
+                    "context_line": "go()",
+                    "data": {
+                      "sourcemap": "bundle.map"
+                    }
+                  }
+                ]
+              }
+            }
+          ]
+        }
+      }
+    ],
+    "same": true,
+    "answers": [
+      {
+        "title": "Fault: late",
+        "culprit": "a(/app.js)",
+        "variants": [
+          "app"
+        ]
+      },
+      {
+        "title": "Fault: late",
+        "culprit": "b(/app.js)",
+        "variants": [
+          "app"
+        ]
+      }
+    ]
+  },
+  {
+    "name": "native",
+    "events": [
+      {
+        "platform": "javascript",
+        "exception": {
+          "values": [
+            {
+              "type": "Fault",
+              "value": "late",
+              "stacktrace": {
+                "frames": [
+                  {
+                    "filename": "/app.js",
+                    "function": "a",
+                    "in_app": true,
+                    "abs_path": "[native code]"
+                  }
+                ]
+              }
+            }
+          ]
+        }
+      },
+      {
+        "platform": "javascript",
+        "exception": {
+          "values": [
+            {
+              "type": "Fault",
+              "value": "late",
+              "stacktrace": {
+                "frames": [
+                  {
+                    "filename": "/app.js",
+                    "function": "b",
+                    "in_app": true,
+                    "abs_path": "[native code]"
+                  }
+                ]
+              }
+            }
+          ]
+        }
+      }
+    ],
+    "same": true,
+    "answers": [
+      {
+        "title": "Fault: late",
+        "culprit": "a(/app.js)",
+        "variants": [
+          "app"
+        ]
+      },
+      {
+        "title": "Fault: late",
+        "culprit": "b(/app.js)",
+        "variants": [
+          "app"
+        ]
+      }
+    ]
+  },
+  {
+    "name": "basename",
+    "events": [
+      {
+        "platform": "python",
+        "exception": {
+          "values": [
+            {
+              "type": "Fault",
+              "value": "late",
+              "stacktrace": {
+                "frames": [
+                  {
+                    "filename": "/foo/A.py",
+                    "function": "run",
+                    "in_app": true
+                  }
+                ]
+              }
+            }
+          ]
+        }
+      },
+      {
+        "platform": "python",
+        "exception": {
+          "values": [
+            {
+              "type": "Fault",
+              "value": "late",
+              "stacktrace": {
+                "frames": [
+                  {
+                    "filename": "/bar/a.py",
+                    "function": "run",
+                    "in_app": true
+                  }
+                ]
+              }
+            }
+          ]
+        }
+      }
+    ],
+    "same": true,
+    "answers": [
+      {
+        "title": "Fault: late",
+        "culprit": "/foo/A.py in run",
+        "variants": [
+          "app"
+        ]
+      },
+      {
+        "title": "Fault: late",
+        "culprit": "/bar/a.py in run",
+        "variants": [
+          "app"
+        ]
+      }
+    ]
+  },
+  {
+    "name": "exception group",
+    "events": [
+      {
+        "platform": "python",
+        "sdk": {
+          "name": "sentry.python",
+          "version": "2.1"
+        },
+        "exception": {
+          "values": [
+            {
+              "type": "A",
+              "value": "x",
+              "mechanism": {
+                "type": "generic",
+                "exception_id": 1,
+                "parent_id": 0
+              }
+            },
+            {
+              "type": "A",
+              "value": "x",
+              "mechanism": {
+                "type": "generic",
+                "exception_id": 2,
+                "parent_id": 0
+              }
+            },
+            {
+              "type": "ExceptionGroup",
+              "value": "many",
+              "mechanism": {
+                "type": "generic",
+                "exception_id": 0,
+                "is_exception_group": true
+              }
+            }
+          ]
+        }
+      },
+      {
+        "platform": "python",
+        "exception": {
+          "values": [
+            {
+              "type": "A",
+              "value": "x"
+            }
+          ]
+        }
+      }
+    ],
+    "same": true,
+    "answers": [
+      {
+        "title": "ExceptionGroup: many",
+        "culprit": "",
+        "variants": [
+          "app"
+        ]
+      },
+      {
+        "title": "A: x",
+        "culprit": "",
+        "variants": [
+          "app"
+        ]
+      }
+    ]
+  },
+  {
+    "name": "siblings",
+    "events": [
+      {
+        "platform": "python",
+        "sdk": {
+          "name": "sentry.python",
+          "version": "2.1"
+        },
+        "exception": {
+          "values": [
+            {
+              "type": "A",
+              "value": "x",
+              "mechanism": {
+                "type": "generic",
+                "exception_id": 1,
+                "parent_id": 0
+              }
+            },
+            {
+              "type": "B",
+              "value": "x",
+              "mechanism": {
+                "type": "generic",
+                "exception_id": 2,
+                "parent_id": 0
+              }
+            },
+            {
+              "type": "A",
+              "value": "x",
+              "mechanism": {
+                "type": "generic",
+                "exception_id": 3,
+                "parent_id": 0
+              }
+            },
+            {
+              "type": "ExceptionGroup",
+              "value": "many",
+              "mechanism": {
+                "type": "generic",
+                "exception_id": 0,
+                "is_exception_group": true
+              }
+            }
+          ]
+        }
+      },
+      {
+        "platform": "python",
+        "sdk": {
+          "name": "sentry.python",
+          "version": "2.1"
+        },
+        "exception": {
+          "values": [
+            {
+              "type": "B",
+              "value": "x",
+              "mechanism": {
+                "type": "generic",
+                "exception_id": 1,
+                "parent_id": 0
+              }
+            },
+            {
+              "type": "A",
+              "value": "x",
+              "mechanism": {
+                "type": "generic",
+                "exception_id": 2,
+                "parent_id": 0
+              }
+            },
+            {
+              "type": "ExceptionGroup",
+              "value": "many",
+              "mechanism": {
+                "type": "generic",
+                "exception_id": 0,
+                "is_exception_group": true
+              }
+            }
+          ]
+        }
+      }
+    ],
+    "same": true,
+    "answers": [
+      {
+        "title": "ExceptionGroup: many",
+        "culprit": "",
+        "variants": [
+          "app"
+        ]
+      },
+      {
+        "title": "ExceptionGroup: many",
+        "culprit": "",
+        "variants": [
+          "app"
+        ]
+      }
+    ]
+  },
+  {
+    "name": "python three",
+    "events": [
+      {
+        "platform": "python",
+        "sdk": {
+          "name": "sentry.python",
+          "version": "3.1"
+        },
+        "exception": {
+          "values": [
+            {
+              "type": "A",
+              "value": "x",
+              "mechanism": {
+                "type": "generic",
+                "exception_id": 1,
+                "parent_id": 0
+              }
+            },
+            {
+              "type": "A",
+              "value": "x",
+              "mechanism": {
+                "type": "generic",
+                "exception_id": 2,
+                "parent_id": 0
+              }
+            },
+            {
+              "type": "ExceptionGroup",
+              "value": "many",
+              "mechanism": {
+                "type": "generic",
+                "exception_id": 0,
+                "is_exception_group": true
+              }
+            }
+          ]
+        }
+      },
+      {
+        "platform": "python",
+        "exception": {
+          "values": [
+            {
+              "type": "A",
+              "value": "x"
+            }
+          ]
+        }
+      }
+    ],
+    "same": false,
+    "answers": [
+      {
+        "title": "ExceptionGroup: many",
+        "culprit": "",
+        "variants": [
+          "app"
+        ]
+      },
+      {
+        "title": "A: x",
+        "culprit": "",
+        "variants": [
+          "app"
+        ]
+      }
+    ]
+  },
+  {
+    "name": "thread priority",
+    "events": [
+      {
+        "platform": "python",
+        "threads": {
+          "values": [
+            {
+              "current": true,
+              "stacktrace": {
+                "frames": [
+                  {
+                    "filename": "/app.js",
+                    "function": "a",
+                    "in_app": true
+                  }
+                ]
+              }
+            },
+            {
+              "crashed": true,
+              "stacktrace": {
+                "frames": [
+                  {
+                    "filename": "/app.js",
+                    "function": "run",
+                    "in_app": true
+                  }
+                ]
+              }
+            }
+          ]
+        },
+        "message": "a"
+      },
+      {
+        "platform": "python",
+        "threads": {
+          "values": [
+            {
+              "current": true,
+              "stacktrace": {
+                "frames": [
+                  {
+                    "filename": "/app.js",
+                    "function": "b",
+                    "in_app": true
+                  }
+                ]
+              }
+            },
+            {
+              "crashed": true,
+              "stacktrace": {
+                "frames": [
+                  {
+                    "filename": "/app.js",
+                    "function": "run",
+                    "in_app": true
+                  }
+                ]
+              }
+            }
+          ]
+        },
+        "message": "b"
+      }
+    ],
+    "same": true,
+    "answers": [
+      {
+        "title": "a",
+        "culprit": "",
+        "variants": [
+          "app"
+        ]
+      },
+      {
+        "title": "b",
+        "culprit": "",
+        "variants": [
+          "app"
+        ]
+      }
+    ]
+  },
+  {
+    "name": "template stack",
+    "events": [
+      {
+        "platform": "python",
+        "template": {
+          "filename": "page.html",
+          "lineno": 4,
+          "context_line": "submit()"
+        },
+        "message": "a"
+      },
+      {
+        "platform": "python",
+        "template": {
+          "filename": "page.html",
+          "lineno": 4,
+          "context_line": "submit()"
+        },
+        "message": "b"
+      }
+    ],
+    "same": true,
+    "answers": [
+      {
+        "title": "a",
+        "culprit": "",
+        "variants": [
+          "default"
+        ]
+      },
+      {
+        "title": "b",
+        "culprit": "",
+        "variants": [
+          "default"
+        ]
+      }
+    ]
+  },
+  {
+    "name": "ns error",
+    "events": [
+      {
+        "platform": "cocoa",
+        "exception": {
+          "values": [
+            {
+              "type": "Fault",
+              "value": "a",
+              "mechanism": {
+                "type": "generic",
+                "meta": {
+                  "ns_error": {
+                    "domain": "shop",
+                    "code": 7
+                  }
+                }
+              }
+            }
+          ]
+        }
+      },
+      {
+        "platform": "cocoa",
+        "exception": {
+          "values": [
+            {
+              "type": "Fault",
+              "value": "b",
+              "mechanism": {
+                "type": "generic",
+                "meta": {
+                  "ns_error": {
+                    "domain": "shop",
+                    "code": 7
+                  }
+                }
+              }
+            }
+          ]
+        }
+      }
+    ],
+    "same": true,
+    "answers": [
+      {
+        "title": "Fault: a",
+        "culprit": "",
+        "variants": [
+          "app"
+        ]
+      },
+      {
+        "title": "Fault: b",
+        "culprit": "",
+        "variants": [
+          "app"
+        ]
+      }
+    ]
+  },
+  {
+    "name": "hybrid library",
+    "events": [
+      {
+        "platform": "node",
+        "exception": {
+          "values": [
+            {
+              "type": "Fault",
+              "value": "late",
+              "stacktrace": {
+                "frames": [
+                  {
+                    "filename": "/app.js",
+                    "function": "run",
+                    "in_app": true
+                  },
+                  {
+                    "filename": "/app.js",
+                    "function": "a",
+                    "in_app": false
+                  }
+                ]
+              }
+            }
+          ]
+        },
+        "fingerprint": [
+          "{{ default }}",
+          "orders"
+        ]
+      },
+      {
+        "platform": "node",
+        "exception": {
+          "values": [
+            {
+              "type": "Fault",
+              "value": "late",
+              "stacktrace": {
+                "frames": [
+                  {
+                    "filename": "/app.js",
+                    "function": "run",
+                    "in_app": true
+                  },
+                  {
+                    "filename": "/app.js",
+                    "function": "b",
+                    "in_app": false
+                  }
+                ]
+              }
+            }
+          ]
+        },
+        "fingerprint": [
+          "{{ default }}",
+          "orders"
+        ]
+      }
+    ],
+    "same": true,
+    "answers": [
+      {
+        "title": "Fault: late",
+        "culprit": "run(/app.js)",
+        "variants": [
+          "app",
+          "system"
+        ]
+      },
+      {
+        "title": "Fault: late",
+        "culprit": "run(/app.js)",
+        "variants": [
+          "app",
+          "system"
+        ]
+      }
+    ]
   }
 ]

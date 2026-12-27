@@ -29,23 +29,23 @@ func TestFingerprintRules(t *testing.T) {
 		"equal errors":                          {base, base, true},
 		"other data does not matter":            {base, event("Bad cart", `,"release":"2.0","user":{"id":"7"},"level":"fatal"`), true},
 		"the list format is equal":              {base, `{"exception":[{"type":"ValueError","value":"Bad cart",` + frames + `}]}`, true},
-		"different text":                        {base, event("Bad order", ""), false},
+		"different text":                        {base, event("Bad order", ""), true},
 		"different type":                        {base, strings.Replace(base, "ValueError", "TypeError", 1), false},
 		"different function of the app":         {base, strings.Replace(base, `"load"`, `"save"`, 1), false},
 		"different function of a library":       {base, strings.Replace(base, `"send"`, `"receive"`, 1), true},
-		"different transaction":                 {event("Bad cart", `,"transaction":"/a"`), event("Bad cart", `,"transaction":"/b"`), false},
+		"different transaction":                 {event("Bad cart", `,"transaction":"/a"`), event("Bad cart", `,"transaction":"/b"`), true},
 		"custom fingerprint joins":              {event("Bad cart", `,"fingerprint":["cart"]`), event("Bad order", `,"fingerprint":["cart"]`), true},
 		"custom fingerprint splits":             {event("Bad cart", `,"fingerprint":["one"]`), event("Bad cart", `,"fingerprint":["two"]`), false},
 		"default placeholder":                   {base, event("Bad cart", `,"fingerprint":["{{ default }}"]`), true},
 		"default placeholder without spaces":    {base, event("Bad cart", `,"fingerprint":["{{default}}"]`), true},
 		"default and more":                      {base, event("Bad cart", `,"fingerprint":["{{ default }}","tenant-7"]`), false},
-		"default keeps errors apart":            {event("Bad cart", `,"fingerprint":["{{ default }}","a"]`), event("Bad order", `,"fingerprint":["{{ default }}","a"]`), false},
+		"default keeps errors apart":            {event("Bad cart", `,"fingerprint":["{{ default }}","a"]`), strings.Replace(event("Bad order", `,"fingerprint":["{{ default }}","a"]`), "ValueError", "Fault", 1), false},
 		"the parts stay separate":               {event("Bad cart", `,"fingerprint":["ab","c"]`), event("Bad cart", `,"fingerprint":["a","bc"]`), false},
 		"a number is equal to its text":         {event("Bad cart", `,"fingerprint":[404]`), event("Bad cart", `,"fingerprint":["404"]`), true},
 		"an empty fingerprint is the default":   {base, event("Bad cart", `,"fingerprint":[]`), true},
 		"an invalid fingerprint is the default": {base, event("Bad cart", `,"fingerprint":"cart"`), true},
 		"messages with equal text":              {`{"message":"Stock is low"}`, `{"logentry":{"formatted":"Stock is low"},"level":"warning"}`, true},
-		"messages with different parameters":    {`{"logentry":{"message":"Stock of %s","params":["pen"]}}`, `{"logentry":{"message":"Stock of %s","params":["book"]}}`, false},
+		"messages with different parameters":    {`{"logentry":{"message":"Stock of %s","params":["pen"]}}`, `{"logentry":{"message":"Stock of %s","params":["book"]}}`, true},
 		"synthetic, without a stack trace":      {synthetic("Stock is low", ""), synthetic("Stock is high", ""), false},
 		"synthetic, equal place":                {synthetic("Stock is low", `{"filename":"/a.js","function":"check","lineno":3}`), synthetic("Stock is high", `{"filename":"/a.js","function":"check","lineno":5}`), true},
 		"synthetic, different code":             {synthetic("Stock is low", `{"filename":"/a.js","function":"check","context_line":"  low()"}`), synthetic("Stock is low", `{"filename":"/a.js","function":"check","context_line":"high()"}`), false},
@@ -66,7 +66,7 @@ func TestFingerprintRules(t *testing.T) {
 
 // synthetic is a message from a JavaScript SDK.
 func synthetic(message, frames string) string {
-	return `{"message":"` + message + `","exception":[{"value":"` + message + `","mechanism":{"synthetic":true},"stacktrace":{"frames":[` + frames + `]}}]}`
+	return `{"platform":"javascript","message":"` + message + `","exception":[{"value":"` + message + `","mechanism":{"synthetic":true},"stacktrace":{"frames":[` + frames + `]}}]}`
 }
 
 func TestSummary(t *testing.T) {
@@ -86,7 +86,7 @@ func TestSummary(t *testing.T) {
 		"message with values":   {`{"logentry":{"message":"%s has %d of %s","params":["Shop",3]}}`, "%s has %d of %s", "", "error"},
 		"message with a list":   {`{"message":{"message":"%s has %d","params":["Shop",3]}}`, "Shop has 3", "", "error"},
 		"message with names":    {`{"logentry":{"message":"{shop} has {n}","params":{"shop":"One","n":3}}}`, "One has 3", "", "error"},
-		"nothing":               {`{}`, "<untitled>", "", "error"},
+		"nothing":               {`{}`, "<unlabeled event>", "", "error"},
 		"empty exception":       {`{"exception":{"values":[]},"message":"m"}`, "m", "", "error"},
 		"empty exception entry": {`{"exception":{"values":[null,{}]},"message":"m"}`, "m", "", "error"},
 		"value is not text":     {`{"exception":[{"type":"Error","value":{"code":7}}]}`, `Error: {"code":7}`, "", "error"},

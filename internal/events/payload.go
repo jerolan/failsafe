@@ -2,8 +2,7 @@ package events
 
 import (
 	"bytes"
-	"crypto/sha256"
-	"encoding/binary"
+	"cmp"
 	"encoding/json"
 	"errors"
 	"net/url"
@@ -34,7 +33,26 @@ type Payload struct {
 	DebugMeta   struct {
 		Images []Image `json:"images"`
 	} `json:"debug_meta"`
+	Logger string `json:"logger"`
+	SDK    struct {
+		Version string `json:"version"`
+	} `json:"sdk"`
+	Template struct {
+		File string `json:"filename"`
+		Code string `json:"context_line"`
+	} `json:"template"`
+	CSP struct {
+		Directive string `json:"effective_directive"`
+		Blocked   string `json:"blocked_uri"`
+	} `json:"csp"`
+	HPKP         report `json:"hpkp"`
+	ExpectCT     report `json:"expectct"`
+	ExpectStaple report `json:"expectstaple"`
 	labels
+}
+
+type report struct {
+	Host string `json:"hostname"`
 }
 
 // Exception is one error. The last one in an event is the one that the
@@ -48,12 +66,23 @@ type Exception struct {
 	Mechanism  struct {
 		// The SDK made this exception only to get a stack trace.
 		Synthetic bool `json:"synthetic"`
+		ID        text `json:"exception_id"`
+		Parent    text `json:"parent_id"`
+		Group     bool `json:"is_exception_group"`
+		Source    text `json:"source"`
+		Meta      struct {
+			Error struct {
+				Domain string `json:"domain"`
+				Code   text   `json:"code"`
+			} `json:"ns_error"`
+		} `json:"meta"`
 	} `json:"mechanism"`
 }
 
 // Thread is one thread of the application.
 type Thread struct {
 	ID         text       `json:"id"`
+	Crashed    bool       `json:"crashed"`
 	Current    bool       `json:"current"`
 	Stacktrace Stacktrace `json:"stacktrace"`
 }
@@ -72,6 +101,11 @@ type Image struct {
 
 // Frame is one call.
 type Frame struct {
+	Raw     string `json:"raw_function"`
+	Package string `json:"package"`
+	Data    struct {
+		SourceMap text `json:"sourcemap"`
+	} `json:"data"`
 	Path     string `json:"abs_path"`
 	Line     number `json:"lineno"`
 	Column   number `json:"colno"`
@@ -97,24 +131,6 @@ func Read(data []byte) (Payload, error) {
 	return payload, nil
 }
 
-// addThreadStacks gives an exception the stack trace of its thread. Some SDKs
-// send it only there.
-func (p *Payload) addThreadStacks() {
-	for i := range p.Exceptions {
-		exception := &p.Exceptions[i]
-		if len(exception.Stacktrace.Frames) > 0 {
-			continue
-		}
-		at := slices.IndexFunc(p.Threads, func(t Thread) bool { return exception.ThreadID != "" && t.ID == exception.ThreadID })
-		if at < 0 {
-			at = slices.IndexFunc(p.Threads, func(t Thread) bool { return t.Current })
-		}
-		if at >= 0 {
-			exception.Stacktrace = p.Threads[at].Stacktrace
-		}
-	}
-}
-
 // Summary is what an issue shows about its events, and the fingerprint that
 // decides which issue an event belongs to.
 type Summary struct {
@@ -122,59 +138,35 @@ type Summary struct {
 	// Search is the text that a search finds, in lowercase.
 	Search      string
 	Fingerprint [16]byte
+	System      [16]byte
+	Variants    string
 }
 
-// Summary finds the title and the place of the problem. Events that have the
-// same title, place, and kind belong to the same issue. A synthetic error
-// belongs to the issue of its stack trace. An SDK can send its own fingerprint.
+// Summary groups the original source locations when source maps were available.
 func (p Payload) Summary() Summary {
-	p.addThreadStacks()
-	kind, title := "error", ""
-	var stack []string
-	exceptions := slices.DeleteFunc(slices.Clone(p.Exceptions), func(e Exception) bool { return e.Type == "" && e.Value == "" && len(e.Stacktrace.Frames) == 0 })
-	if len(exceptions) > 0 {
-		last := exceptions[len(exceptions)-1]
-		title = last.title()
-		if last.Mechanism.Synthetic {
-			// This is how JavaScript SDKs send a message.
-			stack = last.Stacktrace.group()
+	for _, frames := range p.Stacks() {
+		for i, f := range frames {
+			if library(f.Filename, f.Path, f.Module) {
+				frames[i].InApp = false
+			}
 		}
-	} else {
-		kind = "message"
-		title = p.message()
 	}
-	s := Summary{Title: short(title, 100), Culprit: short(p.culprit(exceptions), 200), Level: level(p.Level)}
-	if s.Title == "" {
-		s.Title = "<untitled>"
+	exceptions := slices.DeleteFunc(slices.Clone(p.Exceptions), func(e Exception) bool { return e.Type == "" && e.Value == "" && len(e.Stacktrace.Frames) == 0 })
+	p.Exceptions = exceptions
+	message := p.message()
+	s := Summary{Level: level(p.Level)}
+	main := p.group(&s, message)
+	title := message
+	if len(exceptions) > 0 {
+		title = exceptions[main].title()
 	}
+	s.Title = cmp.Or(short(title, 100), "<unlabeled event>")
+	s.Culprit = short(p.culprit(exceptions), 200)
 	found := []string{s.Title, s.Culprit}
 	for _, exception := range slices.Backward(exceptions) {
 		found = append(found, clean(string(exception.Type+": "+exception.Value)))
 	}
-	s.Search = strings.ToLower(short(strings.Join(append(found, clean(p.message())), "\n"), 4000))
-
-	own := []string{kind, s.Title, s.Culprit}
-	if len(stack) > 0 {
-		own = append([]string{"stack"}, stack...)
-	}
-	parts := []string{}
-	for _, part := range p.Fingerprint {
-		if defaultPart.MatchString(string(part)) {
-			parts = append(parts, own...)
-		} else {
-			parts = append(parts, string(part))
-		}
-	}
-	if len(parts) == 0 {
-		parts = own
-	}
-	var input []byte
-	for _, part := range parts {
-		input = binary.AppendUvarint(input, uint64(len(part)))
-		input = append(input, part...)
-	}
-	hash := sha256.Sum256(input)
-	copy(s.Fingerprint[:], hash[:])
+	s.Search = strings.ToLower(short(strings.Join(append(found, clean(message)), "\n"), 4000))
 	return s
 }
 
@@ -184,8 +176,6 @@ func (p Payload) message() string {
 	}
 	return p.LogEntry.text()
 }
-
-var defaultPart = regexp.MustCompile(`^\{\{\s*default\s*\}\}$`)
 
 func (e Exception) title() string {
 	value := firstLine(string(e.Value))
@@ -243,33 +233,6 @@ func (s Stacktrace) find(text func(Frame) string) string {
 	return library
 }
 
-// group returns what identifies the calls in the application, or else all
-// calls. Line numbers change too often. The code of a line tells two calls in
-// one function apart, if it is not a complete generated file.
-func (s Stacktrace) group() []string {
-	inApp := slices.ContainsFunc(s.Frames, func(f Frame) bool { return f.InApp })
-	var parts []string
-	for _, frame := range s.Frames {
-		if inApp && !frame.InApp {
-			continue
-		}
-		file, code := frame.Module, clean(frame.Code)
-		if file == "" {
-			file = withoutHost(frame.Filename)
-		}
-		if utf8.RuneCountInString(code) > maxCode {
-			code = ""
-		}
-		if file != "" || frame.Function != "" || code != "" {
-			parts = append(parts, file, frame.Function, code)
-		}
-	}
-	return parts
-}
-
-// maxCode is the longest line of code that a person writes.
-const maxCode = 120
-
 // withoutHost shortens the web address of a script to its path. The same error
 // on two hosts, or after a new "?v=", is one issue.
 func withoutHost(file string) string {
@@ -288,7 +251,7 @@ func (f Frame) place(platform string) string {
 	}
 	file, function := f.Module, f.Function
 	if file == "" {
-		file = withoutHost(f.Filename)
+		file = withoutHost(cmp.Or(f.Filename, f.Path))
 	}
 	if function == "" {
 		function = "?"
@@ -333,11 +296,17 @@ func (m Message) text() string {
 	if json.Unmarshal(m.Params, &values) != nil && json.Unmarshal(m.Params, &names) != nil {
 		return m.Message
 	}
+	remaining := 1 << 20
 	used, matches := 0, true
 	result := placeholder.ReplaceAllStringFunc(m.Message, func(found string) string {
 		switch {
 		case found[0] == '{':
 			if value, ok := names[found[1:len(found)-1]]; ok {
+				remaining -= len(value)
+				if remaining < 0 {
+					matches = false
+					return found
+				}
 				return string(value)
 			}
 			return found

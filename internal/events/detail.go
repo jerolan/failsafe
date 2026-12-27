@@ -261,6 +261,9 @@ func (s stack) calls(originals map[int]Original) []Call {
 			call.File = file
 		}
 		originals[i].show(&call)
+		if library(call.File, call.Path, call.Module) {
+			call.InApp = false
+		}
 		calls = append(calls, call)
 	}
 	return calls

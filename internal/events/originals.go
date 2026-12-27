@@ -48,6 +48,7 @@ func (o Original) apply(f *Frame) {
 	if o.File == "" {
 		return
 	}
+	f.Path, f.Data.SourceMap = "", "resolved"
 	f.Filename, f.Module, f.InApp, f.Code = o.File, "", o.InApp, o.Code
 	if o.Function != "" {
 		f.Function = o.Function

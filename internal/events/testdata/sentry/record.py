@@ -47,6 +47,31 @@ pair('minified',*[error('javascript',[dict(f,function=x+'.run')]) for x in ['a',
 pair('chunk',*[error('javascript',[dict(f,function=x)],'ChunkLoadError',x) for x in ['a','b']])
 pair('thread',*[dict(platform='python',threads=dict(values=[dict(crashed=True,stacktrace=dict(frames=[f]))]),message=x) for x in ['a','b']])
 pair('synthetic',*[dict(platform='javascript',exception=dict(values=[dict(type=x,value=x,mechanism=dict(type='generic',synthetic=True),stacktrace=dict(frames=[f]))])) for x in ['a','b']])
+for name,a,b in [('random','gh2f81','k5hm34'),('split id','R2D2-H1N1','ab32-bwX4'),('quoted','name="foo"','name="bar"'),('boolean','ok=true','ok=false'),('signed','-123','42'),('trace','00-'+'a'*32+'-'+'c'*16+'-01','00-'+'b'*32+'-'+'d'*16+'-00')]:
+    pair(name,dict(message=a),dict(message=b))
+for variable in ['value','raw_value']:
+    pair('normalized '+variable,*[error('python',[],value='count '+x,fingerprint=['{{ '+variable+' }}']) for x in ['42','10']])
+for name,lang,fields in [
+    ('java lambda','java',[dict(function='lambda$foo$'+x) for x in '12']),
+    ('reflect','java',[dict(module='sun.reflect.GeneratedMethodAccessor'+x) for x in '12']),
+    ('block','ruby',[dict(function='block in '+x) for x in 'ab']),
+    ('anonymous','php',[dict(function='[Anonymous '+x+']') for x in 'ab']),
+    ('raw','csharp',[dict(function=x,raw_function='DoWork') for x in 'ab']),
+    ('source map','javascript',[dict(function=x,context_line='go()',data=dict(sourcemap='bundle.map')) for x in 'ab']),
+    ('native','javascript',[dict(function=x,abs_path='[native code]') for x in 'ab']),
+    ('basename','python',[dict(filename=x) for x in ['/foo/A.py','/bar/a.py']]),
+]: pair(name,*[error(lang,[dict(f,**field)]) for field in fields])
+def grouped(types,version='2.1'):
+    children = [dict(type=k,value='x',mechanism=dict(type='generic',exception_id=i+1,parent_id=0)) for i,k in enumerate(types)]
+    root = dict(type='ExceptionGroup',value='many',mechanism=dict(type='generic',exception_id=0,is_exception_group=True))
+    return dict(platform='python',sdk=dict(name='sentry.python',version=version),exception=dict(values=children+[root]))
+pair('exception group',grouped(['A','A']),error('python',[],'A','x'))
+pair('siblings',grouped(['A','B','A']),grouped(['B','A']))
+pair('python three',grouped(['A','A'],'3.1'),error('python',[],'A','x'))
+pair('thread priority',*[dict(platform='python',threads=dict(values=[dict(current=True,stacktrace=dict(frames=[dict(f,function=x)])),dict(crashed=True,stacktrace=dict(frames=[f]))]),message=x) for x in 'ab'])
+pair('template stack',*[dict(platform='python',template=dict(filename='page.html',lineno=4,context_line='submit()'),message=x) for x in 'ab'])
+pair('ns error',*[dict(platform='cocoa',exception=dict(values=[dict(type='Fault',value=x,mechanism=dict(type='generic',meta=dict(ns_error=dict(domain='shop',code=7))))])) for x in 'ab'])
+pair('hybrid library',*[error('node',[f,dict(f,function=x,in_app=False)],fingerprint=['{{ default }}','orders']) for x in 'ab'])
 lines = ''.join(json.dumps([name+str(i),event])+'\n' for name,events in cases.items() for i,event in enumerate(events))
 answers = dict(map(json.loads,subprocess.check_output(['./run.sh'],input=lines,text=True).splitlines()))
 rows = []
