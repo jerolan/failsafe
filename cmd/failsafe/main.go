@@ -125,6 +125,7 @@ func serve() error {
 			versions.DeleteUnused(ctx, db, cfg.RetentionDays),
 		)
 	})
+	go schedule.Every(ctx, pool, "move issue events", time.Second, issues.MovePending)
 	go schedule.Every(ctx, pool, "evaluate alert rules", 15*time.Second, alerting.Evaluate)
 	var deliveries sync.WaitGroup
 	defer func() {

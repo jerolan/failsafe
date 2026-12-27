@@ -68,6 +68,7 @@ func New(o Options) http.Handler {
 	o.Ingest.Register(mux)
 	o.Identity.RegisterPublic(mux)
 	o.Projects.RegisterPublic(mux, o.Identity)
+	o.Issues.RegisterPublic(mux, o.Identity)
 	o.Releases.RegisterPublic(mux, o.Identity)
 	o.SourceMaps.RegisterPublic(mux, o.Identity)
 	mux.Handle("/", web.Handler())

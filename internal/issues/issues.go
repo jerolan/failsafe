@@ -37,6 +37,7 @@ type Issue struct {
 	LastSeen   time.Time `json:"last_seen"`
 	// RegressedAt is the time of the event that opened the resolved issue again.
 	RegressedAt *time.Time `json:"regressed_at"`
+	Moving      bool       `json:"moving,omitempty"`
 }
 
 // Project is the project of an issue.
@@ -49,6 +50,10 @@ type Project struct {
 // Register adds the routes of the private API.
 func (s *Service) Register(mux *http.ServeMux) {
 	mux.Handle("GET /internal/issues", httpapi.Handler(s.list))
+	mux.Handle("PUT /internal/issues", httpapi.Handler(s.bulk))
+	mux.Handle("DELETE /internal/issues", httpapi.Handler(s.bulk))
+	mux.Handle("GET /internal/issues/{issue}/hashes", httpapi.Handler(s.hashes))
+	mux.Handle("PUT /internal/issues/{issue}/hashes", httpapi.Handler(s.split))
 	mux.Handle("PATCH /internal/issues", httpapi.Handler(s.change))
 	mux.Handle("GET /internal/environments", httpapi.Handler(s.environments))
 	mux.Handle("GET /internal/issues/{issue}", httpapi.Handler(s.get))
@@ -58,12 +63,13 @@ func (s *Service) Register(mux *http.ServeMux) {
 // An issue has no events if two different events with one ID arrived at the
 // same time.
 const selectIssues = `
-	select i.id, i.title, i.culprit, i.level, i.status, p.id, p.name, p.slug, i.event_count, i.first_seen, i.last_seen, i.regressed_at
+	select i.id, i.title, i.culprit, i.level, i.status, p.id, p.name, p.slug, i.event_count, i.first_seen, i.last_seen, i.regressed_at,
+		exists(select from issue_moves where source=i.id or destination=i.id)
 	from issues i join projects p on p.id = i.project_id
 	where p.organization_id = $1 and i.event_count > 0 `
 
 func scan(row pgx.CollectableRow) (i Issue, err error) {
-	err = row.Scan(&i.ID, &i.Title, &i.Culprit, &i.Level, &i.Status, &i.Project.ID, &i.Project.Name, &i.Project.Slug, &i.EventCount, &i.FirstSeen, &i.LastSeen, &i.RegressedAt)
+	err = row.Scan(&i.ID, &i.Title, &i.Culprit, &i.Level, &i.Status, &i.Project.ID, &i.Project.Name, &i.Project.Slug, &i.EventCount, &i.FirstSeen, &i.LastSeen, &i.RegressedAt, &i.Moving)
 	return i, err
 }
 
