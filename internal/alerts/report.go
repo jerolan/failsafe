@@ -12,6 +12,7 @@ import (
 	"github.com/jackc/pgx/v5"
 
 	"github.com/jerolan/failsafe/internal/email"
+	"github.com/jerolan/failsafe/internal/issues"
 )
 
 // report is what an alert tells about the issues of a project. A test has no
@@ -58,7 +59,7 @@ func (s *Service) report(ctx context.Context, project int64, tags []string, sele
 		keys = append(keys, tag.key)
 	}
 	rows, err := s.db.Query(ctx, `
-		select i.id, i.title, i.culprit, i.level, count(*) over (), (
+		select i.id, (select number from issue_numbers where issue_id = i.id), i.title, i.culprit, i.level, count(*) over (), (
 			select coalesce(jsonb_object_agg(key, value), '{}')
 			from (select distinct on (key) key, value from issue_tags where issue_id = i.id and key = any($2) order by key, day desc, value) t
 		)
@@ -66,12 +67,12 @@ func (s *Service) report(ctx context.Context, project int64, tags []string, sele
 	if err != nil {
 		return about, err
 	}
-	var id int64
+	var id, number int64
 	var issue reported
 	var values map[string]string
-	_, err = pgx.ForEachRow(rows, []any{&id, &issue.Title, &issue.Culprit, &issue.Level, &about.Total, &values}, func() error {
+	_, err = pgx.ForEachRow(rows, []any{&id, &number, &issue.Title, &issue.Culprit, &issue.Level, &about.Total, &values}, func() error {
 		issue.Link = fmt.Sprintf("%s/issues/%d", s.publicURL, id)
-		issue.Fields = []field{{"Project", about.Project, true}}
+		issue.Fields = []field{{"Project", about.Project, true}, {"Issue", issues.ShortID(about.Slug, number), true}}
 		for _, tag := range shown {
 			if value := values[tag.key]; value != "" {
 				issue.Fields = append(issue.Fields, field{tag.title, value, tag.key == "environment" || tag.key == "server_name"})

@@ -20,6 +20,7 @@ import (
 
 // Scopes of an API token. The names are the same as in Sentry.
 const (
+	ReadEvents       = "event:read"
 	ReadOrganization = "org:read"
 	ReadProjects     = "project:read"
 	WriteProjects    = "project:write"
@@ -27,7 +28,7 @@ const (
 	ManageReleases   = "project:releases"
 )
 
-var scopes = []string{ReadOrganization, ReadProjects, ManageReleases, WriteProjects, AdminProjects}
+var scopes = []string{ReadEvents, ReadOrganization, ReadProjects, ManageReleases, WriteProjects, AdminProjects}
 
 // Token lets a program use the public API for its user.
 type Token struct {

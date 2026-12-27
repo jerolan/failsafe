@@ -67,6 +67,7 @@ func New(o Options) http.Handler {
 	mux.Handle("/api/", notFound)
 	o.Ingest.Register(mux)
 	o.Identity.RegisterPublic(mux)
+	o.Issues.RegisterPublic(mux, o.Identity)
 	o.Projects.RegisterPublic(mux, o.Identity)
 	o.Releases.RegisterPublic(mux, o.Identity)
 	o.SourceMaps.RegisterPublic(mux, o.Identity)

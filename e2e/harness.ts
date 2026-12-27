@@ -185,6 +185,7 @@ export async function createToken(server: Server, session: { cookie: string }, s
 }
 
 export interface Issue {
+  shortId: string;
   status: string;
   regressed_at: string | null;
   id: number;

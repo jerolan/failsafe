@@ -81,9 +81,18 @@ test("a developer reads and finds the same data of real SDK events as in GlitchT
     for (const request of all) expect((await replay(request, dsnFor(project, server))).status).toBe(200);
   }
   const observed: Record<string, Record<string, Contents>> = Object.fromEntries([...names.values()].map((name) => [name, {}]));
+  const headers = { authorization: `Bearer ${await createToken(server, session, ["event:read"])}` };
   for (const { id, title, project } of await listIssues(server, session)) {
     const event = await (await fetch(`${server.url}/internal/issues/${id}/events/latest`, { headers: { cookie: session.cookie } })).json();
     const object = (fields: Field[] | null) => Object.fromEntries((fields ?? []).map(({ key, value }) => [key, value]));
+    const base = `${server.url}/api/0/organizations/acme/issues/${id}`;
+    const latest = await (await fetch(`${base}/events/latest/`, { headers })).json();
+    const json = await (await fetch(`${base}/events/${event.id}/json/`, { headers })).json();
+    // The JSON uses the same visible fields as the page. The public event uses GlitchTip camel case.
+    expect(latest.eventID).toBe(event.id);
+    expect(json.event_id).toBe(event.id);
+    expect(object(latest.tags)).toEqual(object(event.tags));
+    expect(json.tags).toEqual(object(event.tags));
     observed[names.get(project.slug)!]![title] = {
       tags: object(event.tags),
       user: object(event.user),

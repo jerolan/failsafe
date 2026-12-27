@@ -129,6 +129,7 @@ test("a developer creates, tests, edits, and deletes a rule, and gets one alert 
         color: "#e9b949",
         fields: [
           { title: "Project", value: "Shop", short: true },
+          { title: "Issue", value: "SHOP-1", short: true },
           { title: "Environment", value: "production", short: true },
           { title: "Release", value: "shop@1", short: false },
           { title: "customer", value: "acme", short: false },

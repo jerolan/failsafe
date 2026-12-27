@@ -8,6 +8,7 @@ import (
 	"net/http"
 	"slices"
 	"strconv"
+	"strings"
 	"time"
 
 	"github.com/jackc/pgx/v5"
@@ -27,6 +28,7 @@ func New(db *pgxpool.Pool) *Service { return &Service{db: db} }
 // Issue is a set of events linked by one or more fingerprints.
 type Issue struct {
 	ID         int64     `json:"id"`
+	ShortID    string    `json:"shortId"`
 	Title      string    `json:"title"`
 	Culprit    string    `json:"culprit"`
 	Level      string    `json:"level"`
@@ -52,29 +54,45 @@ func (s *Service) Register(mux *http.ServeMux) {
 	mux.Handle("PATCH /internal/issues", httpapi.Handler(s.change))
 	mux.Handle("GET /internal/environments", httpapi.Handler(s.environments))
 	mux.Handle("GET /internal/issues/{issue}", httpapi.Handler(s.get))
+	mux.Handle("GET /internal/issues/{issue}/tags", httpapi.Handler(s.tags))
+	mux.Handle("GET /internal/issues/{issue}/events", httpapi.Handler(s.timeline))
 	mux.Handle("GET /internal/issues/{issue}/events/{event}", httpapi.Handler(s.event))
+	mux.Handle("GET /internal/issues/{issue}/events/{event}/json", httpapi.Handler(s.event))
 }
 
 // An issue has no events if two different events with one ID arrived at the
 // same time.
 const selectIssues = `
-	select i.id, i.title, i.culprit, i.level, i.status, p.id, p.name, p.slug, i.event_count, i.first_seen, i.last_seen, i.regressed_at
-	from issues i join active_projects p on p.id = i.project_id
+	select i.id, n.number, i.title, i.culprit, i.level, i.status, p.id, p.name, p.slug, i.event_count, i.first_seen, i.last_seen, i.regressed_at
+	from issues i join issue_numbers n on n.issue_id = i.id join active_projects p on p.id = i.project_id
 	where p.organization_id = $1 and i.event_count > 0 `
 
 func scan(row pgx.CollectableRow) (i Issue, err error) {
-	err = row.Scan(&i.ID, &i.Title, &i.Culprit, &i.Level, &i.Status, &i.Project.ID, &i.Project.Name, &i.Project.Slug, &i.EventCount, &i.FirstSeen, &i.LastSeen, &i.RegressedAt)
+	var number int64
+	err = row.Scan(&i.ID, &number, &i.Title, &i.Culprit, &i.Level, &i.Status, &i.Project.ID, &i.Project.Name, &i.Project.Slug, &i.EventCount, &i.FirstSeen, &i.LastSeen, &i.RegressedAt)
+	i.ShortID = ShortID(i.Project.Slug, number)
 	return i, err
 }
 
 // find returns the issue in the address, if it belongs to the organization of
 // the member.
 func (s *Service) find(r *http.Request) (Issue, error) {
-	id, err := strconv.ParseInt(r.PathValue("issue"), 10, 64)
-	if err != nil {
-		return Issue{}, httpapi.ErrNotFound
+	return s.lookup(r, r.PathValue("issue"))
+}
+
+func (s *Service) lookup(r *http.Request, key string) (Issue, error) {
+	org := identity.From(r.Context()).Organization.ID
+	id, err := strconv.ParseInt(key, 10, 64)
+	var rows pgx.Rows
+	if err == nil {
+		rows, err = s.db.Query(r.Context(), selectIssues+"and i.id = $2", org, id)
+	} else {
+		slug, number := parseNumber(key)
+		if number == 0 {
+			return Issue{}, httpapi.ErrNotFound
+		}
+		rows, err = s.db.Query(r.Context(), selectIssues+byNumber, org, number, slug)
 	}
-	rows, err := s.db.Query(r.Context(), selectIssues+"and i.id = $2", identity.From(r.Context()).Organization.ID, id)
 	if err != nil {
 		return Issue{}, err
 	}
@@ -155,6 +173,15 @@ func (s *Service) event(w http.ResponseWriter, r *http.Request) error {
 	if err != nil {
 		return err
 	}
+	if strings.HasSuffix(strings.TrimSuffix(r.Pattern, "{$}"), "/json/") || strings.HasSuffix(r.Pattern, "/json") {
+		return httpapi.Write(w, 200, eventJSON(issue, position, detail))
+	}
+	if strings.HasPrefix(r.URL.Path, "/api/") {
+		result := publicEvent(issue, position.ID, position.ReceivedAt, detail)
+		result["previousEventID"], result["nextEventID"] = position.Previous, position.Next
+		result["userReport"] = nil
+		return httpapi.Write(w, 200, result)
+	}
 	return httpapi.Write(w, http.StatusOK, struct {
 		events.Position
 		events.Detail
@@ -163,6 +190,7 @@ func (s *Service) event(w http.ResponseWriter, r *http.Request) error {
 
 // Page is one part of the list. The cursors are empty at its ends.
 type Page struct {
+	Direct   bool    `json:"direct,omitempty"`
 	Issues   []Issue `json:"issues"`
 	Previous string  `json:"previous"`
 	Next     string  `json:"next"`
@@ -186,6 +214,15 @@ func (s *Service) list(w http.ResponseWriter, r *http.Request) error {
 
 func (s *Service) page(r *http.Request, after, before string) (Page, error) {
 	q := r.URL.Query()
+	if _, n := parseNumber(q.Get("query")); n > 0 {
+		i, err := s.lookup(r, q.Get("query"))
+		if err == nil && (q.Get("project") == "" || q.Get("project") == i.Project.Slug) {
+			return Page{Issues: []Issue{i}, Direct: true}, nil
+		}
+		if err != nil && !errors.Is(err, httpapi.ErrNotFound) {
+			return Page{}, err
+		}
+	}
 	sort, ok := orders[q.Get("sort")]
 	if !ok {
 		return Page{}, httpapi.Invalid("sort", "The sort order must be last_seen, first_seen, or events")
