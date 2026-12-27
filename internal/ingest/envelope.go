@@ -4,77 +4,100 @@ import (
 	"bytes"
 	"encoding/json"
 	"errors"
+	"io"
 	"net/url"
 )
 
-// envelope is a request with several items. See
-// https://develop.sentry.dev/sdk/foundations/transport/envelopes/.
-type envelope struct {
+// header is the first line of an envelope, which is a request with several
+// items. See https://develop.sentry.dev/sdk/foundations/transport/envelopes/.
+type header struct {
 	EventID string
-	Items   []item
-}
-
-type item struct {
-	Type    string
-	Payload []byte
+	// Key is from the DSN. Proxies that forward envelopes can leave out the
+	// other places.
+	Key string
 }
 
 var errEnvelope = errors.New("the envelope header is not a JSON object")
 
-// parseEnvelope reads the items until the end or until the first item that has
-// no readable header, because nothing shows where the next item starts.
-func parseEnvelope(body []byte) (envelope, error) {
-	line, rest, _ := bytes.Cut(body, []byte("\n"))
-	var header struct {
+func readHeader(b *body) (header, error) {
+	text, err := b.take(line, maxEvent)
+	if err != nil {
+		return header{}, err
+	}
+	defer b.free(text)
+	var fields struct {
 		EventID any `json:"event_id"`
+		DSN     any `json:"dsn"`
 	}
-	if !object(line) || json.Unmarshal(line, &header) != nil {
-		return envelope{}, errEnvelope
+	if !object(text) || json.Unmarshal(text, &fields) != nil {
+		return header{}, errEnvelope
 	}
-	id, _ := header.EventID.(string)
-	result := envelope{EventID: id}
-	for len(rest) > 0 {
-		line, rest, _ = bytes.Cut(rest, []byte("\n"))
-		if len(bytes.TrimSpace(line)) == 0 {
-			continue
-		}
-		var header struct {
-			Type   string `json:"type"`
-			Length *int   `json:"length"`
-		}
-		if !object(line) || json.Unmarshal(line, &header) != nil {
-			break
-		}
-		next := item{Type: header.Type}
-		if header.Length != nil {
-			if *header.Length < 0 || *header.Length > len(rest) {
-				// The payload is incomplete. The caller sees that it is not valid.
-				result.Items = append(result.Items, next)
-				break
-			}
-			next.Payload, rest = rest[:*header.Length], rest[*header.Length:]
-			rest = bytes.TrimPrefix(rest, []byte("\n"))
-		} else {
-			next.Payload, rest, _ = bytes.Cut(rest, []byte("\n"))
-		}
-		result.Items = append(result.Items, next)
+	var result header
+	result.EventID, _ = fields.EventID.(string)
+	address, _ := fields.DSN.(string)
+	if dsn, err := url.Parse(address); err == nil {
+		result.Key = dsn.User.Username()
 	}
 	return result, nil
 }
 
-// envelopeKey finds the key in the DSN of the envelope header. Proxies that
-// forward envelopes can leave out the other places.
-func envelopeKey(body []byte) string {
-	line, _, _ := bytes.Cut(body, []byte("\n"))
-	var header struct {
-		DSN string `json:"dsn"`
+// readEvents returns the events and discards the other items. It reads until
+// the end or until the first item that has no readable header, because nothing
+// shows where the next item starts. An incomplete event is empty.
+func readEvents(b *body) ([][]byte, error) {
+	var events [][]byte
+	left := maxEvent
+	for {
+		if _, err := b.Peek(1); err == io.EOF {
+			return events, nil
+		}
+		text, err := b.take(line, maxEvent)
+		if err != nil {
+			return nil, err
+		}
+		if len(bytes.TrimSpace(text)) == 0 {
+			b.free(text)
+			continue
+		}
+		var fields struct {
+			Type   string `json:"type"`
+			Length *int   `json:"length"`
+		}
+		valid := object(text) && json.Unmarshal(text, &fields) == nil
+		b.free(text)
+		if !valid {
+			return events, b.skip(rest)
+		}
+		length := line
+		if fields.Length != nil {
+			length = *fields.Length
+		}
+		complete := fields.Length == nil || length >= 0
+		var event []byte
+		if complete {
+			if fields.Type == "event" {
+				event, err = b.take(length, left)
+			} else {
+				err = b.skip(length)
+			}
+			if err != nil && err != io.EOF {
+				return nil, err
+			}
+			complete = err == nil
+		}
+		if fields.Type == "event" {
+			events = append(events, event)
+			left -= len(event)
+		}
+		if !complete {
+			return events, b.skip(rest)
+		}
+		if fields.Length != nil {
+			if next, _ := b.Peek(1); len(next) == 1 && next[0] == '\n' {
+				_, _ = b.Discard(1)
+			}
+		}
 	}
-	_ = json.Unmarshal(line, &header)
-	dsn, err := url.Parse(header.DSN)
-	if err != nil {
-		return ""
-	}
-	return dsn.User.Username()
 }
 
 func object(text []byte) bool {

@@ -98,29 +98,51 @@ test("a key works only for its own project", async ({ server, database, page }) 
   expect(answer).toEqual({ status: 403, text: expect.stringContaining("DSN is not valid") });
 });
 
+test("a large attachment does not reject the error of its envelope", async ({ server, database }) => {
+  const dsn = dsnFor(await createProject(server, await setUp(server)), server);
+  const file = "x\n".repeat(10 << 20); // 20 MB
+  const attachment = `{"type":"attachment","length":${file.length},"filename":"dump"}\n${file}\n`;
+  const [before, after] = [newId(), newId()];
+  const event = (id: string) => `{"type":"event"}\n{"event_id":"${id}","message":"Payment failed"}\n`;
+  expect((await post(dsn, `{}\n${attachment}${event(before)}`)).status).toBe(200);
+  // The key can be only in the header of the envelope.
+  const { pathname, origin } = new URL(dsn);
+  const body = gzipSync(`{"dsn":"${dsn}"}\n${event(after)}${attachment}`);
+  const response = await fetch(`${origin}/api${pathname}/envelope/`, { method: "POST", headers: { "Content-Encoding": "gzip" }, body });
+  expect(await response.json()).toEqual({ id: after });
+  expect((await stored(database)).map((event) => event.event_id)).toEqual([before, after]);
+});
+
 test("many oversized requests do not exhaust the memory", async () => {
   const database = await Database.create();
   const server = await Server.start(database, { memory: "256m" });
   const dsn = dsnFor(await createProject(server, await setUp(server)), server);
-  const id = newId();
-  const large = (size: number) => envelope(id, "x".repeat(size));
-  const bomb = gzipSync(large(200 << 20)); // 200 KB that expand to 200 MB
-  expect((await post(dsn, large(6 << 20))).status).toBe(413);
-  expect((await post(dsn, bomb, { headers: { "Content-Encoding": "gzip" } })).status).toBe(413);
+  const large = (size: number) => envelope(newId(), "x".repeat(size));
+  const attached = (size: number) => `${large(1)}{"type":"attachment"}\n${"x".repeat(size)}\n`;
+  const zipped = { headers: { "Content-Encoding": "gzip" } };
+  // The event has a limit of 1 MB, and the request has one of 200 MB.
+  expect((await post(dsn, large(2 << 20))).status).toBe(413);
+  expect((await post(dsn, large(2 << 20).split("\n")[2]!, { endpoint: "store" })).status).toBe(413);
+  const bomb = gzipSync(attached(201 << 20)); // 200 KB that expand to 201 MB
+  expect((await post(dsn, bomb, zipped)).status).toBe(413);
 
+  const event = gzipSync(large(200 << 20));
   const brotli = compress("br", large(20 << 20));
   const statuses = await Promise.all(
     Array.from({ length: 300 }, (_, i) =>
-      (i % 2 ? post(dsn, bomb, { headers: { "Content-Encoding": "gzip" } }) : post(dsn, brotli, { headers: { "Content-Encoding": "br" } })).then(
+      (i % 10 === 0 ? post(dsn, bomb, zipped) : i % 2 ? post(dsn, event, zipped) : post(dsn, brotli, { headers: { "Content-Encoding": "br" } })).then(
         (response) => response.status,
       ),
     ),
   );
   expect(statuses.filter((status) => status !== 413 && status !== 503)).toEqual([]);
-  expect(await server.state()).toBe("running");
   expect(await stored(database)).toEqual([]);
+  // Contents that the server discards need no memory.
+  const files = gzipSync(attached(20 << 20));
+  expect(new Set(await Promise.all(Array.from({ length: 100 }, () => post(dsn, files, zipped).then((response) => response.status))))).toEqual(new Set([200]));
+  expect(await server.state()).toBe("running");
   // The largest event that the limit allows is still accepted.
-  expect((await post(dsn, large((5 << 20) - 200))).status).toBe(200);
+  expect((await post(dsn, large((1 << 20) - 200))).status).toBe(200);
   await docker("rm", "-f", server.container);
 });
 

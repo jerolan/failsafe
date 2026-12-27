@@ -2,6 +2,8 @@ package ingest
 
 import (
 	"bytes"
+	"fmt"
+	"io"
 	"net/http"
 	"net/url"
 	"testing"
@@ -9,38 +11,50 @@ import (
 
 func TestParseEnvelope(t *testing.T) {
 	tests := map[string]struct {
-		body  string
-		items []item
-		fails bool
+		body   string
+		events []string
+		fails  bool
 	}{
 		"no items":                  {body: `{}`},
-		"no final newline":          {body: "{}\n{\"type\":\"event\"}\n{\"a\":1}", items: []item{{"event", []byte(`{"a":1}`)}}},
-		"length contains newlines":  {body: "{}\n{\"type\":\"attachment\",\"length\":3}\na\nb\n{\"type\":\"event\"}\n{}\n", items: []item{{"attachment", []byte("a\nb")}, {"event", []byte("{}")}}},
-		"empty payload":             {body: "{}\n{\"type\":\"attachment\",\"length\":0}\n\n{\"type\":\"event\"}\n{}", items: []item{{"attachment", []byte{}}, {"event", []byte("{}")}}},
-		"length over the end":       {body: "{}\n{\"type\":\"event\",\"length\":9}\n{}\n", items: []item{{"event", nil}}},
-		"negative length":           {body: "{}\n{\"type\":\"event\",\"length\":-1}\n{}\n", items: []item{{"event", nil}}},
-		"unreadable item header":    {body: "{}\n{\"type\":\"event\"}\n{}\nnot json\n{}\n", items: []item{{"event", []byte("{}")}}},
-		"blank lines between items": {body: "{}\n\n{\"type\":\"event\"}\n{}\n\n\n", items: []item{{"event", []byte("{}")}}},
+		"no final newline":          {body: "{}\n{\"type\":\"event\"}\n{\"a\":1}", events: []string{`{"a":1}`}},
+		"length contains newlines":  {body: "{}\n{\"type\":\"attachment\",\"length\":3}\na\nb\n{\"type\":\"event\"}\n{}\n", events: []string{"{}"}},
+		"empty payload":             {body: "{}\n{\"type\":\"attachment\",\"length\":0}\n\n{\"type\":\"event\"}\n{}", events: []string{"{}"}},
+		"length over the end":       {body: "{}\n{\"type\":\"event\",\"length\":9}\n{}\n", events: []string{""}},
+		"negative length":           {body: "{}\n{\"type\":\"event\",\"length\":-1}\n{}\n", events: []string{""}},
+		"unreadable item header":    {body: "{}\n{\"type\":\"event\"}\n{}\nnot json\n{}\n", events: []string{"{}"}},
+		"blank lines between items": {body: "{}\n\n{\"type\":\"event\"}\n{}\n\n\n", events: []string{"{}"}},
 		"empty":                     {body: "", fails: true},
 		"header is not an object":   {body: "[]\n", fails: true},
 		"header is null":            {body: "null\n", fails: true},
 	}
 	for name, test := range tests {
 		t.Run(name, func(t *testing.T) {
-			got, err := parseEnvelope([]byte(test.body))
+			b := textBody([]byte(test.body))
+			_, err := readHeader(b)
 			if (err != nil) != test.fails {
 				t.Fatalf("error = %v", err)
 			}
-			if len(got.Items) != len(test.items) {
-				t.Fatalf("items = %q", got.Items)
+			if test.fails {
+				return
 			}
-			for i, want := range test.items {
-				if got.Items[i].Type != want.Type || !bytes.Equal(got.Items[i].Payload, want.Payload) {
-					t.Errorf("item %d = %q, want %q", i, got.Items[i], want)
-				}
+			got, err := readEvents(b)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if fmt.Sprintf("%q", got) != fmt.Sprintf("%q", test.events) {
+				t.Errorf("events = %q, want %q", got, test.events)
+			}
+			if _, err := b.Peek(1); err != io.EOF {
+				t.Error("the body is not at its end")
 			}
 		})
 	}
+}
+
+func textBody(text []byte) *body {
+	r, _ := http.NewRequest(http.MethodPost, "/", bytes.NewReader(text))
+	b, _ := openBody(r, &claim{memory: &memory{}})
+	return b
 }
 
 func TestPublicKey(t *testing.T) {
@@ -70,16 +84,24 @@ func TestPublicKey(t *testing.T) {
 func FuzzParseEnvelope(f *testing.F) {
 	f.Add([]byte("{\"event_id\":\"a\"}\n{\"type\":\"event\",\"length\":2}\n{}\n{\"type\":\"x\"}\n\n"))
 	f.Fuzz(func(t *testing.T, body []byte) {
-		got, err := parseEnvelope(body)
-		if err != nil {
+		b := textBody(body)
+		if _, err := readHeader(b); err != nil {
 			return
 		}
+		got, err := readEvents(b)
+		if err != nil {
+			t.Fatal(err)
+		}
 		total := 0
-		for _, item := range got.Items {
-			total += len(item.Payload)
+		for _, event := range got {
+			total += len(event)
 		}
 		if total > len(body) {
-			t.Fatalf("payloads have %d bytes, but the body has %d", total, len(body))
+			t.Fatalf("events have %d bytes, but the body has %d", total, len(body))
+		}
+		// Only the read buffer and the events use memory.
+		if used := b.claim.size - firstRead; used < int64(total) || used > int64(4*total) {
+			t.Fatalf("%d bytes are claimed for %d", used, total)
 		}
 	})
 }

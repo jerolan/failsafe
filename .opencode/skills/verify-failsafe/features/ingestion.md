@@ -7,7 +7,7 @@ A developer changes only the DSN of an application. Its next error reaches Fails
 - Receive events of Sentry SDKs and `sentry-cli` at `/api/<project>/envelope/`, and at the older `/api/<project>/store/`.
 - Accept gzip, deflate, Brotli, and Zstandard.
 - Accept events from browser applications on other sites.
-- Reject a wrong key, and a request over 5 MB after decompression.
+- Reject a wrong key, and an event over 1 MB, and a request over 200 MB after decompression. Sentry has the same limits.
 - Answer 503 with `Retry-After` when the server or its database cannot take more.
 - Accept and discard transactions, spans, sessions, logs, attachments, and unknown item types. Keep the error of the same envelope.
 - Show when the first event arrived.
@@ -35,5 +35,5 @@ Automated proof: `cd e2e && npx playwright test ingest telemetry reference`.
 - SDKs do not report a rejected event. Look at the HTTP answer or start the SDK with `debug`.
 - `npm run corpus` records the requests of the SDKs again. Read the diff before you commit it, because the repository is public.
 - One malformed event makes the answer 400, but the valid events of the same request are stored.
-- A discarded item counts toward the 5 MB limit. A large attachment can make the server reject its error with 413.
+- A large attachment does not reject its error, but one that makes the request larger than 200 MB does.
 - An event with the same ID is accepted again but not stored again.

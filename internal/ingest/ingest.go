@@ -42,7 +42,19 @@ func (s *Service) Register(mux *http.ServeMux) {
 	}
 }
 
-type receiver func(ctx context.Context, project int64, body []byte) (any, error)
+// uploadTime is for a large attachment on a slow connection.
+const uploadTime = 5 * time.Minute
+
+// upload has the useful contents of a request.
+type upload struct {
+	project int64
+	id      string
+	events  [][]byte
+}
+
+// receiver reads a request. The project is 0 if its address and its headers
+// have no key.
+type receiver func(r *http.Request, b *body, project int64) (upload, error)
 
 // handle has the rules for both endpoints. Browsers send events from other
 // sites, so all answers allow every origin, and also the errors.
@@ -64,36 +76,41 @@ func (s *Service) handle(receive receiver) http.Handler {
 			return httpapi.Fail(http.StatusMethodNotAllowed, "Use POST")
 		}
 
+		control := http.NewResponseController(w)
+		_ = control.SetReadDeadline(time.Now().Add(uploadTime))
+		_ = control.SetWriteDeadline(time.Now().Add(uploadTime + 45*time.Second))
+
 		// A request with a key gets its answer before the server reads its body.
-		key := publicKey(r.Header, r.URL.Query())
 		var project int64
 		var err error
-		if key != "" {
+		if key := publicKey(r.Header, r.URL.Query()); key != "" {
 			if project, err = s.authorize(r, key); err != nil {
 				return explain(w, err)
 			}
 		}
 		claimed := &claim{memory: &s.memory}
 		defer claimed.release()
-		body, err := readBody(r, claimed)
+		body, err := openBody(r, claimed)
 		if err != nil {
 			return explain(w, err)
 		}
-		// The event is complete. A browser often closes its page now, and the
-		// event must not be lost.
-		r = r.WithContext(context.WithoutCancel(r.Context()))
-		if key == "" {
-			if project, err = s.authorize(r, envelopeKey(body)); err != nil {
-				return explain(w, err)
-			}
+		defer body.close()
+		sent, err := receive(r, body, project)
+		if err != nil {
+			return explain(w, err)
 		}
-		ctx, cancel := context.WithTimeout(r.Context(), 30*time.Second)
+		// The events are complete. A browser often closes its page now, and they
+		// must not be lost.
+		ctx, cancel := context.WithTimeout(context.WithoutCancel(r.Context()), 30*time.Second)
 		defer cancel()
-		result, err := receive(ctx, project, body)
+		id, err := s.save(ctx, sent)
 		if err != nil {
 			return explain(w, err)
 		}
-		return httpapi.Write(w, http.StatusOK, result)
+		if id == "" {
+			return httpapi.Write(w, http.StatusOK, struct{}{})
+		}
+		return httpapi.Write(w, http.StatusOK, map[string]string{"id": id})
 	})
 }
 
@@ -104,7 +121,7 @@ func explain(w http.ResponseWriter, err error) error {
 	case errors.As(err, &known):
 		return err
 	case errors.Is(err, errTooLarge):
-		return httpapi.Fail(http.StatusRequestEntityTooLarge, "The request is larger than 5 MB after decompression")
+		return httpapi.Fail(http.StatusRequestEntityTooLarge, "The event is larger than 1 MB, or the request is larger than 200 MB after decompression")
 	case errors.Is(err, errEncoding):
 		return httpapi.Fail(http.StatusBadRequest, "The request does not match its Content-Encoding")
 	case errors.Is(err, errBusy):
@@ -165,44 +182,51 @@ func publicKey(header http.Header, query url.Values) string {
 	return ""
 }
 
-func (s *Service) envelope(ctx context.Context, project int64, body []byte) (any, error) {
-	parsed, err := parseEnvelope(body)
-	if err != nil {
-		return nil, httpapi.Fail(http.StatusBadRequest, "The envelope header is not valid")
+// envelope reads the current format. An SDK can put its key into the body, and
+// the server checks the key before it reads more.
+func (s *Service) envelope(r *http.Request, b *body, project int64) (upload, error) {
+	first, err := readHeader(b)
+	if errors.Is(err, errEnvelope) {
+		return upload{}, httpapi.Fail(http.StatusBadRequest, "The envelope header is not valid")
 	}
-	id := parsed.EventID
-	var invalid error
-	for _, item := range parsed.Items {
-		if item.Type != "event" {
-			continue
+	if err != nil {
+		return upload{}, err
+	}
+	if project == 0 {
+		if project, err = s.authorize(r, first.Key); err != nil {
+			return upload{}, err
 		}
-		added, err := s.add(ctx, project, item.Payload, parsed.EventID)
+	}
+	events, err := readEvents(b)
+	return upload{project: project, id: first.EventID, events: events}, err
+}
+
+// legacy is the older endpoint. Its body is one event.
+func (s *Service) legacy(_ *http.Request, b *body, project int64) (upload, error) {
+	if project == 0 {
+		return upload{}, errDenied
+	}
+	event, err := b.take(rest, maxEvent)
+	return upload{project: project, events: [][]byte{event}}, err
+}
+
+// save stores the events and returns the ID for the answer.
+func (s *Service) save(ctx context.Context, sent upload) (string, error) {
+	id := sent.id
+	var invalid error
+	for _, event := range sent.events {
+		added, err := s.add(ctx, sent.project, event, sent.id)
 		if errors.Is(err, errEvent) {
-			// The other items can still be good.
+			// The other events can still be good.
 			invalid = err
 			continue
 		}
 		if err != nil {
-			return nil, err
+			return "", err
 		}
 		id = added
 	}
-	if invalid != nil {
-		return nil, invalid
-	}
-	if id == "" {
-		return struct{}{}, nil
-	}
-	return map[string]string{"id": id}, nil
-}
-
-// legacy is the older endpoint. Its body is one event.
-func (s *Service) legacy(ctx context.Context, project int64, body []byte) (any, error) {
-	id, err := s.add(ctx, project, body, "")
-	if err != nil {
-		return nil, err
-	}
-	return map[string]string{"id": id}, nil
+	return id, invalid
 }
 
 func (s *Service) add(ctx context.Context, project int64, payload []byte, envelopeID string) (string, error) {
