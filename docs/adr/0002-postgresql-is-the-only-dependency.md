@@ -8,4 +8,14 @@ Operators bring one PostgreSQL database and nothing else. PostgreSQL also holds 
 
 ## Consequences
 
-The volume target is an assumption until a load test proves it. If the test fails, reopen this decision.
+If a load test at the target volume fails, reopen this decision.
+
+`e2e/load.ts` repeats the test. On 2026-12-27, with the published image of `7ef74ac`, it passed. The host was a virtual machine with 4 CPUs (Ryzen 7 5700G) and 8 GB of memory, which also ran the client. Failsafe had 1 CPU and 512 MB, and PostgreSQL had 1 CPU, 1 GB, and its default settings. The database already had 3 million events with small payloads, the number for 90 days.
+
+| Load | Events per second | p99 to accept an event | p95 to read a page |
+| --- | --- | --- | --- |
+| Average of 1 million per month, 60 s | 0.4 | 110 ms | 23 ms |
+| Peak, 120 s, with a checkpoint | 50 | 41 ms | 18 ms |
+| Burst, 10 s | 500 | 117 ms | 78 ms |
+
+All 12,524 events were accepted, stored, and counted. The limits, set before the test, were a p99 of 1 s for the peak and 5 s for the burst, and a p95 of 1 s for pages. Two earlier runs had a p99 of 1.1 s and 1.2 s in the peak, because PostgreSQL was still writing the 3 million events that the test had just created.

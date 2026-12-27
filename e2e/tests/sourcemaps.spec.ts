@@ -83,7 +83,7 @@ const assemble = async (server: Server, token: string, body: Record<string, unkn
 };
 
 for (const version of cliVersions) {
-  test(`a minified error shows its source code after an upload with sentry-cli ${version}`, async ({ server, page, context }) => {
+  test(`a minified error shows its source code after an upload with sentry-cli ${version}`, { tag: "@check-4" }, async ({ server, page, context }) => {
     const cookie = await logIn(server, context);
     const project = await createProject(server, { cookie });
     const token = await createToken(server, { cookie }, scope);

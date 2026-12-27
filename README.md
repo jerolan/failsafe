@@ -12,6 +12,8 @@ Failsafe is an independent project. It is not affiliated with Sentry or GlitchTi
 
 You need PostgreSQL 16 or later. The database must be empty, and only Failsafe can use it.
 
+One CPU and 512 MB of memory for Failsafe, and one CPU and 1 GB for PostgreSQL, are enough for 1 million events per month with [peaks of 500 events per second](docs/adr/0002-postgresql-is-the-only-dependency.md). Plan 2 to 6 KB of disk for each stored event.
+
 Each commit on `main` that passes the tests publishes an image for `linux/amd64`:
 
 - `ghcr.io/jerolan/failsafe:main` is the latest one.
@@ -54,12 +56,34 @@ On an empty database, Failsafe logs an address that ends in `/setup#<code>`. Ope
 
 ## Upgrade
 
-1. Back up the database, for example with `pg_dump`.
-2. Start the new image with the same settings.
+1. [Back up](#backup) the database.
+2. Start the new image with the same settings. With Docker Compose: `docker compose pull && docker compose up -d`.
 
 Failsafe migrates the database before it is ready, and it keeps your data. You can start several replicas at the same time.
 
 A migration cannot be undone. If an image is older than the database schema, it does not start. To go back past a migration, restore the backup.
+
+## Backup
+
+PostgreSQL holds all data, also the uploaded source maps. Back up the database, and keep your settings. Failsafe can run during the backup.
+
+With Docker Compose:
+
+```sh
+docker compose exec -T postgres pg_dump -U failsafe -Fc failsafe > failsafe.dump
+```
+
+To restore, replace the database while Failsafe is stopped. This deletes the current data:
+
+```sh
+docker compose stop failsafe
+docker compose exec -T postgres dropdb -U failsafe --if-exists failsafe
+docker compose exec -T postgres createdb -U failsafe failsafe
+docker compose exec -T postgres pg_restore -U failsafe -d failsafe --exit-on-error < failsafe.dump
+docker compose up -d
+```
+
+With another PostgreSQL server, use its backups, or the same `pg_dump` and `pg_restore` commands with its address. Restore into an empty database, and use an image that is not older than the backup.
 
 ## Settings
 

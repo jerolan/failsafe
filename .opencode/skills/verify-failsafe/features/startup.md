@@ -6,6 +6,7 @@ An operator starts the image with a PostgreSQL address. Failsafe prepares the da
 
 - Start on an empty database.
 - Migrate an existing database once, also with several replicas.
+- Upgrade from an older published image, and start on a restored backup, with the same data.
 - Refuse a database with tables of another application, and name each wrong setting.
 - Refuse a schema that is newer than the image, and PostgreSQL before version 16.
 - Report health at `/healthz`: 200, or 503 while the database does not answer.
@@ -21,7 +22,9 @@ The operator runs `docker run` or `docker compose up`, then opens `FAILSAFE_URL`
 2. `instance.sh restart`. The log shows `ready` again, and no new `applied migration` line.
 3. Open the URL in the browser. The page loads.
 4. Refusal: `docker run --rm failsafe:dev` stops with exit code 1 and names `DATABASE_URL`.
-5. Automated proof for replicas, upgrades, and foreign tables: `cd e2e && npx playwright test startup`.
+5. Upgrade: `FAILSAFE_IMAGE=ghcr.io/jerolan/failsafe:<older SHA> instance.sh up`, send an event, then `instance.sh up`. The issue, the login, and the DSN still work.
+6. Backup: run the commands of the README in the instance, and compare the issues before and after.
+7. Automated proof for replicas, upgrades, and foreign tables: `cd e2e && npx playwright test startup`.
 
 ## Gotchas
 

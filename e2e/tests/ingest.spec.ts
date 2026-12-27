@@ -124,7 +124,7 @@ test("many oversized requests do not exhaust the memory", async () => {
   await docker("rm", "-f", server.container);
 });
 
-test("a killed server loses no accepted event and repeats none, with two replicas", async ({ server, database }) => {
+test("a killed server loses no accepted event and repeats none, with two replicas", { tag: "@check-7" }, async ({ server, database }) => {
   const second = await Server.start(database);
   const session = await setUp(server);
   const project = await createProject(server, session);

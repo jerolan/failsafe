@@ -1,0 +1,155 @@
+// Load test at the target volume: 1 million events per month, with peaks. It
+// needs about 5 GB of disk and 10 minutes.
+//
+//   FAILSAFE_IMAGE=ghcr.io/jerolan/failsafe:main node load.ts
+//
+// PostgreSQL writes to a real disk with its default settings. Each container
+// gets one CPU: PostgreSQL has 1 GB of memory, and Failsafe has 512 MB. The
+// database starts with 3 million events, the volume of the default retention.
+// Their payloads are small, so the size on disk is measured with new events.
+import { randomBytes } from "node:crypto";
+import { readFile } from "node:fs/promises";
+import { cpus } from "node:os";
+import { setTimeout as sleep } from "node:timers/promises";
+import { corpus, envelope, newId, post, replay } from "./corpus.ts";
+import { createProject, Database, docker, dsnFor, listIssues, Server, setUp, until } from "./harness.ts";
+
+const phases = [
+  { name: "average", rate: 0.4, seconds: 60 }, // 1 million events in 30 days
+  { name: "peak", rate: 50, seconds: 120 },
+  { name: "burst", rate: 500, seconds: 10 },
+  { name: "after the burst", rate: 50, seconds: 30 },
+];
+// The limits, in milliseconds. No event may fail or get lost.
+const limits = { peak: 1000, burst: 5000, page: 1000 };
+const seeded = 3_000_000;
+
+const run = `failsafe-load-${randomBytes(4).toString("hex")}`;
+process.env.E2E_RUN = run;
+process.env.FAILSAFE_IMAGE ??= "failsafe:dev";
+const percentile = (times: number[], part: number) => Math.round(times.toSorted((a, b) => a - b)[Math.ceil(times.length * part) - 1] ?? 0);
+
+async function measure() {
+  const postgres = `${run}-postgres`;
+  await docker(
+    "run", "-d", "--name", postgres, "--network", run, "--label", `failsafe-e2e=${run}`,
+    "--cpus", "1", "--memory", "1g", "--memory-swap", "1g", "-e", "POSTGRES_PASSWORD=postgres", "postgres:18-alpine",
+  );
+  await until("PostgreSQL accepts connections", async () => {
+    await docker("exec", postgres, "pg_isready", "-h", "127.0.0.1", "-U", "postgres");
+    return true;
+  });
+  const database = await Database.create();
+  const server = await Server.start(database, { memory: "512m" });
+  await docker("update", "--cpus", "1", server.container);
+  const session = await setUp(server);
+  const project = await createProject(server, session);
+  const dsn = dsnFor(project, server);
+
+  await post(dsn, envelope(newId(), "Old problem"));
+  await database.sql(`do $$ declare d date; begin
+    for d in select (now() at time zone 'utc')::date - n from generate_series(1, 89) n loop
+      execute format('create table if not exists events_%s partition of events for values from (%L) to (%L)', to_char(d, 'YYYYMMDD'), d, d + 1);
+    end loop; end $$`);
+  await database.sql(`insert into issues (project_id, fingerprint, title, culprit, level, first_seen, last_seen, search)
+    select 1, gen_random_uuid(), 'Old problem ' || n, 'old.py in job_' || n, 'error', now() - interval '89 days', now() - n * interval '10 seconds', 'old problem ' || n || E'\\nold.py in job_' || n
+    from generate_series(1, 5000) n`);
+  await database.sql(`insert into events (day, project_id, event_id, issue_id, received_at, data)
+    select (at at time zone 'utc')::date, 1, gen_random_uuid(), 2 + n % 5000, at, (select data from events limit 1)
+    from (select n, now() - interval '1 day' - n * interval '88 days' / ${seeded} as at from generate_series(1, ${seeded}) n) s`);
+  await database.sql(`update issues set event_count = ${seeded / 5000} where id > 1`);
+  await database.sql(`insert into issue_tags (issue_id, key, value, day)
+    select i.id, k.key, k.key || '-' || (i.id * n % 200), current_date from issues i, (values ('environment'), ('release'), ('server_name'), ('url'), ('user')) k (key), generate_series(1, 5) n
+    on conflict do nothing`);
+  await database.sql("vacuum analyze");
+  await database.sql("checkpoint"); // The seeded data is on disk before the test.
+  const base = Number(await database.sql("select count(*) from events"));
+  const size = () => database.sql("select sum(pg_total_relation_size(inhrelid)) from pg_inherits where inhparent = 'events'::regclass").then(Number);
+  const sizeBefore = await size();
+  console.log(`${cpus().length} CPUs, ${cpus()[0]!.model.trim()}. Stored before: ${base} events, ${await database.sql("select pg_size_pretty(pg_database_size(current_database()))")}`);
+
+  const recorded = (await corpus()).filter(({ name, body }) => /crash|rich/.test(name) && /"exception"/.test(body));
+  const problems: string[] = [];
+  const memory: Record<string, number> = {};
+  let accepted = 0;
+  let phase = "";
+  const pages: Record<string, number[]> = {};
+  let active = true;
+  const reader = (async () => {
+    while (active) {
+      for (const path of ["issues", "issues?sort=events&status=all", "issues?query=problem+environment:environment-7", "issues/2/events/latest", "environments"]) {
+        const start = performance.now();
+        const response = await fetch(`${server.url}/internal/${path}`, { headers: { cookie: session.cookie } });
+        await response.arrayBuffer();
+        if (!response.ok) problems.push(`${path}: ${response.status}`);
+        (pages[phase] ??= []).push(performance.now() - start);
+      }
+      await sleep(500);
+    }
+  })();
+  const watcher = (async () => {
+    while (active) {
+      for (const container of [postgres, server.container]) {
+        // The image of Failsafe has no shell, so the host reads the value.
+        const id = await docker("inspect", "-f", "{{.Id}}", container);
+        const bytes = Number(await readFile(`/sys/fs/cgroup/system.slice/docker-${id}.scope/memory.peak`, "utf8"));
+        memory[container] = Math.max(memory[container] ?? 0, bytes);
+      }
+      await sleep(5000);
+    }
+  })();
+
+  for (const { name, rate, seconds } of phases) {
+    phase = name;
+    const count = Math.round(rate * seconds);
+    // PostgreSQL makes a checkpoint each 5 minutes, so the peak has one too.
+    const checkpoint = name === "peak" ? sleep(60_000).then(() => database.sql("checkpoint")) : undefined;
+    const begin = performance.now() + 100;
+    const times: number[] = [];
+    // Events start on a fixed schedule, also when the server is slow, and the
+    // time counts from the schedule.
+    await Promise.all(Array.from({ length: count }, async (_, i) => {
+      const due = begin + (i * 1000) / rate;
+      await sleep(due - performance.now());
+      const id = newId();
+      const number = i % 200;
+      try {
+        const response = await replay(recorded[i % recorded.length]!, dsn, (text) =>
+          text.replace(/"event_id":\s*"\w+"/g, `"event_id":"${id}"`).replaceAll("Invoice has no lines", `Invoice ${number} has no lines`));
+        await response.arrayBuffer();
+        if (response.status === 200) accepted++;
+        else problems.push(`${name}: ${response.status}`);
+      } catch (error) {
+        problems.push(`${name}: ${error}`);
+      }
+      times.push(performance.now() - due);
+    }));
+    await checkpoint;
+    const took = (performance.now() - begin) / 1000;
+    const result = { "events/s": Math.round((count / took) * 10) / 10, events: count, p50: percentile(times, 0.5), p99: percentile(times, 0.99), max: percentile(times, 1), "pages p95": percentile(pages[name] ?? [], 0.95), "pages max": percentile(pages[name] ?? [], 1) };
+    console.log(name.padEnd(16), JSON.stringify(result));
+    if (result.p99 > (name === "burst" ? limits.burst : limits.peak)) problems.push(`${name}: p99 is ${result.p99} ms`);
+    if (result["pages p95"] > limits.page) problems.push(`${name}: p95 of the pages is ${result["pages p95"]} ms`);
+  }
+  active = false;
+  await Promise.all([reader, watcher]);
+
+  const stored = Number(await database.sql("select count(*) from events")) - base;
+  const counted = (await listIssues(server, session, "status=all")).reduce((sum, issue) => sum + issue.event_count, 0) - base;
+  console.log(`accepted ${accepted}, stored ${stored}, counted ${counted}`);
+  if (stored !== accepted || counted !== accepted) problems.push("events are missing");
+  console.log(`size: ${Math.round((await size() - sizeBefore) / stored / 102.4) / 10} KB for each event`);
+  console.log(`memory at most: Failsafe ${Math.round(memory[server.container]! / 2 ** 20)} MB, PostgreSQL ${Math.round(memory[postgres]! / 2 ** 20)} MB with its file cache`);
+  return problems;
+}
+
+await docker("network", "create", "--subnet", "10.231.251.0/24", "--label", `failsafe-e2e=${run}`, run);
+try {
+  const problems = await measure();
+  console.log(problems.length ? `FAILED\n${[...new Set(problems)].slice(0, 20).join("\n")}` : "PASSED");
+  process.exitCode = problems.length ? 1 : 0;
+} finally {
+  const ids = await docker("ps", "-aq", "--filter", `label=failsafe-e2e=${run}`);
+  if (ids) await docker("rm", "-fv", ...ids.split("\n"));
+  await docker("network", "rm", run);
+}

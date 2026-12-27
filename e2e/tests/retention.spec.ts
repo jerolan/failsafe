@@ -32,7 +32,7 @@ const partitions = async (database: Database) =>
 const nextDays = [0, 1, 2, 3, 4, 5, 6, 7];
 const messages = async (database: Database) => (await database.sql("select i.title from events e join issues i on i.id = e.issue_id order by 1")).split("\n").filter(Boolean);
 
-test("expired events go, and current events stay", async ({ database, context, page }) => {
+test("expired events go, and current events stay", { tag: "@check-8" }, async ({ database, context, page }) => {
   let server = await Server.start(database, { env });
   const cookie = await logIn(server, context);
   const project = await createProject(server, { cookie });

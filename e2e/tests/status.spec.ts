@@ -10,7 +10,7 @@ const titles = (page: Page) => page.getByRole("table").getByRole("row").locator(
 const change = (server: Server, cookie: string, body: unknown) =>
   fetch(`${server.url}/internal/issues`, { method: "PATCH", headers: { cookie, "Content-Type": "application/json" }, body: JSON.stringify(body) });
 
-test("a developer resolves, ignores, and reopens an issue, and sees a regression", async ({ server, context, page }) => {
+test("a developer resolves, ignores, and reopens an issue, and sees a regression", { tag: "@check-5" }, async ({ server, context, page }) => {
   const cookie = await logIn(server, context);
   const dsn = dsnFor(await createProject(server, { cookie }), server);
   await post(dsn, envelope("Payment failed"));

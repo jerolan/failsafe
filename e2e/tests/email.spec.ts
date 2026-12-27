@@ -192,6 +192,32 @@ test("a killed server and other replicas do not lose or repeat an email", async 
   await stop();
 });
 
+test("a new issue sends one email and one webhook", { tag: "@check-6" }, async ({ database }) => {
+  const { smtp, server, stop } = await start(database);
+  const calls: string[] = [];
+  const receiver = createServer(async (request, response) => {
+    let body = "";
+    for await (const chunk of request) body += chunk;
+    calls.push(body);
+    response.end();
+  });
+  await new Promise<void>((resolve) => receiver.listen(0, resolve));
+  const { cookie } = await setUp(server);
+  const project = await createProject(server, { cookie });
+  await addRule(server, cookie, project, [email("ana@example.com"), { kind: "webhook", address: `http://host.docker.internal:${(receiver.address() as AddressInfo).port}/` }]);
+  await post(dsnFor(project, server), envelope("Payment failed"));
+  await until("both messages arrive", async () => smtp.mails.length && calls.length);
+  // An equal error is not a new issue.
+  await post(dsnFor(project, server), envelope("Payment failed"));
+  await sleep(20_000); // The rules are evaluated each 15 seconds.
+  expect((await listIssues(server, { cookie })).map(({ event_count }) => event_count)).toEqual([2]);
+  expect(smtp.mails.map(({ to, mail }) => [to, mail.subject])).toEqual([[["ana@example.com"], "[Shop] Payment failed"]]);
+  expect(calls).toHaveLength(1);
+  expect(calls[0]).toContain("Payment failed");
+  receiver.close();
+  await stop();
+});
+
 test("an email server that does not answer does not stop webhooks", async ({ database }) => {
   test.slow();
   const { smtp, server, stop } = await start(database);

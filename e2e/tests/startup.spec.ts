@@ -4,11 +4,12 @@ import { cp, mkdtemp, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { promisify } from "node:util";
-import { createProject, Database, docker, expect, Server, setUp, startPostgres, test, until } from "../harness.ts";
+import { createProject, Database, docker, dsnFor, expect, listIssues, Server, setUp, startPostgres, test, until } from "../harness.ts";
+import { runSdk } from "../sdks.ts";
 
 const repository = join(import.meta.dirname, "../..");
 
-test("the image starts on an empty database and serves the UI", async ({ server, page }) => {
+test("the image starts on an empty database and serves the UI", { tag: "@check-1" }, async ({ server, page }) => {
   await page.goto(server.url);
   await expect(page.getByRole("heading", { name: "Set up Failsafe" })).toBeVisible();
   expect(await docker("image", "inspect", "-f", "{{.Config.User}}", process.env.FAILSAFE_IMAGE!)).not.toMatch(/^(|0|root)$/);
@@ -46,6 +47,33 @@ test("a newer image migrates once when several replicas start together", async (
     await Promise.all(replicas.map((replica) => replica.kill()));
   } finally {
     await docker("rmi", "-f", next);
+  }
+});
+
+test("an upgrade from the first published image, and a restored backup, keep the data", async ({ database }) => {
+  test.setTimeout(120_000);
+  const old = await Server.start(database, { image: "ghcr.io/jerolan/failsafe:4f9d69685539236cb63a39efd8284f29dd338b2e" });
+  const session = await setUp(old);
+  const project = await createProject(old, session);
+  await runSdk("python", "crash", dsnFor(project, old));
+  await docker("stop", old.container);
+
+  // The commands of the README.
+  const file = `/tmp/${database.name}.dump`;
+  await docker("exec", database.server, "pg_dump", "-U", "postgres", "-Fc", "-f", file, database.name);
+  const restored = await Database.create();
+  await docker("exec", restored.server, "pg_restore", "-U", "postgres", "--no-owner", "--exit-on-error", "-d", restored.name, file);
+
+  for (const current of [database, restored]) {
+    const server = await Server.start(current);
+    // The session, the DSN, and the issue are the same. An equal error joins it.
+    await runSdk("python", "crash", dsnFor(project, server));
+    const issues = await listIssues(server, session);
+    expect(issues.map(({ title, event_count }) => [title, event_count])).toEqual([["ValueError: Invoice has no lines", 2]]);
+    const oldest = await current.sql("select replace(event_id::text, '-', '') from events order by received_at limit 1");
+    const event = await fetch(`${server.url}/internal/issues/${issues[0]!.id}/events/${oldest}`, { headers: { cookie: session.cookie } });
+    expect(await event.text()).toContain("Invoice has no lines");
+    await docker("rm", "-f", server.container);
   }
 });
 

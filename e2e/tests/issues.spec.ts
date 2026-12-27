@@ -2,7 +2,7 @@ import { envelope, newId, post } from "../corpus.ts";
 import { createProject, docker, dsnFor, expect, listIssues, logIn, Server, setUp, test } from "../harness.ts";
 import { runSdk } from "../sdks.ts";
 
-test("errors of a real SDK show as issues with a count and times", async ({ server, database, context, page }) => {
+test("errors of a real SDK show as issues with a count and times", { tag: ["@check-2", "@check-3"] }, async ({ server, database, context, page }) => {
   const cookie = await logIn(server, context);
   await page.goto(server.url);
   await expect(page.getByRole("heading", { name: "Create your first project" })).toBeVisible();
