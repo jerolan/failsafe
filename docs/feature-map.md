@@ -38,7 +38,7 @@ The current behavior of Sentry decides how each feature behaves. Where it differ
 | Resolve, ignore, and reopen issues, and detect regressions | published | [status](../e2e/tests/status.spec.ts) |
 | API tokens for `sentry-cli` | published | [releases](../e2e/tests/releases.spec.ts) |
 | Create releases with `sentry-cli` | published | [releases](../e2e/tests/releases.spec.ts), [reference](../e2e/tests/reference.spec.ts) |
-| Create releases from events, and delete the unused ones | in progress | [releases](../e2e/tests/releases.spec.ts), [retention](../e2e/tests/retention.spec.ts) |
+| Create releases from events, and delete the unused ones | published | [releases](../e2e/tests/releases.spec.ts), [retention](../e2e/tests/retention.spec.ts) |
 | Upload source maps and show original source | published | [source maps](../e2e/tests/sourcemaps.spec.ts), [places](../internal/sourcemaps/sourcemaps_test.go), [reference](../e2e/tests/reference.spec.ts) |
 | Alert rules by webhook | published | [alerts](../e2e/tests/alerts.spec.ts), [addresses](../internal/alerts/network_test.go) |
 | Alert rules by email | published | [email](../e2e/tests/email.spec.ts), [messages](../internal/email/email_test.go), [settings](../internal/config/config_test.go) |

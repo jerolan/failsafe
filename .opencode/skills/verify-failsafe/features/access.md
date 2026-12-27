@@ -26,7 +26,7 @@ Automated proof: `cd e2e && npx playwright test access`.
 ## Gotchas
 
 - After the setup, the log of an earlier start still contains the old code. It does not work anymore.
-- After five failures, the correct password does not work either until the 5 minutes end.
+- After ten attempts, the correct password does not work either until the minute ends.
 - A session ends after 30 days.
 - Correct logins count toward the limit too.
 - Cookies need HTTPS when `FAILSAFE_URL` starts with `https://`.
