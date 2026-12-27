@@ -129,10 +129,8 @@ func (s *Service) setStatus(r *http.Request, ids []int64, status string) error {
 	if err != nil {
 		return err
 	}
-	slices.Sort(ids)
-	ids = slices.Compact(ids)
-	// Events lock issues in the same order. A mixed or stale selection must
-	// not change just the visible subset.
+	// Skip missing and out-of-scope issues. Lock the rest in the same
+	// order as ingestion, even if the client sent the IDs in reverse.
 	tag, err := s.db.Exec(r.Context(), `
 		with selected as materialized (
 			select i.id from issues i join active_projects p on p.id = i.project_id
@@ -141,7 +139,7 @@ func (s *Service) setStatus(r *http.Request, ids []int64, status string) error {
 			order by i.id for no key update of i
 		)
 		update issues i set status = $3, regressed_at = case i.status when $3 then i.regressed_at end
-		from selected where i.id = selected.id and (select count(*) from selected) = cardinality($2)`,
+		from selected where i.id = selected.id`,
 		identity.From(r.Context()).Organization.ID, ids, status, project)
 	if err != nil {
 		return err

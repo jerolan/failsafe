@@ -20,4 +20,6 @@ GET `/api/0/organizations/{org}/issues/{issue}/hashes/` returns up to 50 rows wi
 
 Project deletion stops the move worker between batches. Project cleanup removes the events, then the issues. Deleting either endpoint removes the pending job by foreign key cascade.
 
-Status changes lock selected issues in ID order. A merge, split or deletion waits up to half a second for writers per attempt. Between attempts, writers can continue. After four lock timeouts or deadlocks the server returns 409 and asks you to try again. No change from a failed attempt is committed.
+Status changes skip missing issues and IDs outside the organization or requested project. Failsafe locks the remaining issues in ID order. If none can be changed, Failsafe returns 404; Sentry returns 204. Merge and delete require every selected ID to be available and in scope.
+
+A merge, split or deletion waits up to half a second for writers per attempt. Between attempts, writers can continue. After four lock timeouts or deadlocks the server returns 409 and asks you to try again. No change from a failed attempt is committed.
