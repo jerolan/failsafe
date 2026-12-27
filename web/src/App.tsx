@@ -11,6 +11,7 @@ import { Login } from "./pages/Login";
 import { NewProject } from "./pages/NewProject";
 import { NotFound } from "./pages/NotFound";
 import { ProjectPage } from "./pages/ProjectPage";
+import { ProjectSettings } from "./pages/ProjectSettings";
 import { Projects } from "./pages/Projects";
 import { Releases } from "./pages/Releases";
 import { Setup } from "./pages/Setup";
@@ -57,6 +58,8 @@ export function App() {
         <Route path="/projects" element={<Projects />} />
         <Route path="/projects/new" element={<NewProject />} />
         <Route path="/projects/:slug" element={<ProjectPage />} />
+        <Route path="/projects/:slug/settings" element={<ProjectSettings />} />
+        <Route path="/projects/:slug/settings/keys" element={<ProjectSettings keys />} />
         <Route path="/alerts" element={<Alerts />} />
         <Route path="/alerts/:rule" element={<AlertRulePage />} />
         <Route path="/releases" element={<Releases />} />

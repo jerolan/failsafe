@@ -91,9 +91,11 @@ func public(release Release) any {
 const selectReleases = `
 	select r.id, r.version, r.ref, r.created_at, r.released_at, (
 		select coalesce(json_agg(json_build_object('name', p.name, 'slug', p.slug) order by lower(p.name), p.id), '[]')
-		from release_projects rp join projects p on p.id = rp.project_id where rp.release_id = r.id
+		from release_projects rp join active_projects p on p.id = rp.project_id where rp.release_id = r.id
 	)
-	from releases r where r.organization_id = $1 `
+	from releases r where r.organization_id = $1 and exists (
+		select from release_projects rp join active_projects p on p.id = rp.project_id where rp.release_id = r.id
+	) `
 
 const inProjects = "exists (select from release_projects rp where rp.release_id = r.id and rp.project_id = any($2)) "
 

@@ -150,7 +150,7 @@ func (s *Service) authorize(r *http.Request, text string) (int64, error) {
 		return 0, errDenied
 	}
 	var valid bool
-	if err := s.db.QueryRow(r.Context(), "select exists (select from project_keys where public_key = $1 and project_id = $2)", key, project).Scan(&valid); err != nil {
+	if err := s.db.QueryRow(r.Context(), "select exists (select from project_keys k join active_projects p on p.id = k.project_id where public_key = $1 and project_id = $2)", key, project).Scan(&valid); err != nil {
 		return 0, err
 	}
 	if !valid {

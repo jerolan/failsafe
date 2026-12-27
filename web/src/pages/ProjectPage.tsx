@@ -25,6 +25,7 @@ export function ProjectPage() {
     <>
       <div className="page-header">
         <h1>{project.data.name}</h1>
+        <Link to={`/projects/${slug}/settings`}>Project settings</Link>
         <select aria-label="Project" value={slug} onChange={(event) => navigate(`/projects/${event.target.value}`)}>
           {(all.data ?? [project.data]).map(({ slug, name }, _, list) => (
             <option key={slug} value={slug}>
@@ -34,7 +35,9 @@ export function ProjectPage() {
         </select>
       </div>
       <FirstEvent at={project.data.first_event_at} />
-      <Instructions key={slug} project={project.data} />
+      {project.data.dsn ? <Instructions key={slug} project={project.data} /> : (
+        <p>No active DSN. <Link to={`/projects/${slug}/settings/keys`}>Manage client keys</Link></p>
+      )}
     </>
   );
 }

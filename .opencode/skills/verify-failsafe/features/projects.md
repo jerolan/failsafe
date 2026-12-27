@@ -29,3 +29,9 @@ Automated proof: `cd e2e && npx playwright test projects`.
 - The DSN uses `FAILSAFE_URL`, not the address in the browser. Set it correctly before you copy a DSN.
 - The copy button needs HTTPS or localhost. Elsewhere it asks to copy by hand.
 - "Platform" on the project page changes the steps that you read, not the project.
+
+## Project settings
+
+1. Open **Project settings → General**. Edit **Project name**, **Slug**, and **Platform**. Save and reload. Send an event to the original DSN.
+2. Open **Client Keys (DSN)**, fill **New key name**, and select **Add key**. Send to both DSNs. Disable one: only that DSN returns 403. Enable it and check 200, then delete it and check 403 again.
+3. Return to **General**. Type the project name to enable **Delete project**. After deletion, verify the project is absent and its DSNs return 403.

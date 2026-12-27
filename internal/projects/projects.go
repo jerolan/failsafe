@@ -10,7 +10,6 @@ import (
 	"slices"
 	"strings"
 	"time"
-	"unicode/utf8"
 
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgconn"
@@ -48,6 +47,7 @@ type Project struct {
 
 // Register adds the routes of the private API.
 func (s *Service) Register(mux *http.ServeMux) {
+	s.settings(mux, nil)
 	mux.Handle("GET /internal/projects", httpapi.Handler(s.list))
 	mux.Handle("POST /internal/projects", httpapi.Handler(s.create))
 	mux.Handle("GET /internal/projects/{slug}", httpapi.Handler(s.get))
@@ -55,14 +55,16 @@ func (s *Service) Register(mux *http.ServeMux) {
 
 const selectProject = `
 	select p.id, p.name, p.slug, p.platform, p.created_at, p.first_event_at,
-		(select replace(k.public_key::text, '-', '') from project_keys k where k.project_id = p.id order by k.id limit 1)
-	from projects p where p.organization_id = $1`
+		coalesce((select replace(k.public_key::text, '-', '') from project_keys k where k.project_id = p.id and k.public_key is not null order by k.id limit 1), '')
+	from active_projects p where p.organization_id = $1`
 
 func (s *Service) scan(row pgx.CollectableRow) (Project, error) {
 	var p Project
 	var key string
 	err := row.Scan(&p.ID, &p.Name, &p.Slug, &p.Platform, &p.CreatedAt, &p.FirstEventAt, &key)
-	p.DSN = s.dsn(p.ID, key)
+	if key != "" {
+		p.DSN = s.dsn(p.ID, key)
+	}
 	return p, err
 }
 
@@ -114,14 +116,14 @@ func (s *Service) create(w http.ResponseWriter, r *http.Request) error {
 		return err
 	}
 	name := strings.TrimSpace(input.Name)
-	if name == "" || utf8.RuneCountInString(name) > 100 {
+	if !validName(name) {
 		return httpapi.Invalid("name", "Enter a project name of up to 100 characters")
 	}
 	if !slices.Contains(Platforms, input.Platform) {
 		return httpapi.Invalid("platform", "Choose a platform from the list")
 	}
 	base := httpapi.Slug(name)
-	if base == "" || base == "new" { // The UI uses /projects/new.
+	if base == "" || reserved(base) { // The UI uses /projects/new.
 		base = strings.TrimPrefix(base+"-project", "-")
 	}
 

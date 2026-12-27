@@ -14,6 +14,7 @@ import (
 
 // RegisterPublic adds the routes of the Sentry API.
 func (s *Service) RegisterPublic(mux *http.ServeMux, identities *identity.Service) {
+	s.settings(mux, identities)
 	identities.Public(mux, "GET /api/0/organizations/{org}/projects/", identity.ReadProjects, s.listPublic)
 	identities.Public(mux, "GET /api/0/projects/{org}/{project}/", identity.ReadProjects, s.getPublic)
 }
@@ -29,7 +30,7 @@ func Resolve(ctx context.Context, db *pgxpool.Pool, organizationID int64, names 
 	}
 	rows, err := db.Query(ctx, `
 		select p.id from unnest($2::text[]) as wanted (name), lateral (
-			select id from projects where organization_id = $1 and (slug = wanted.name or id::text = wanted.name)
+			select id from active_projects where organization_id = $1 and (slug = wanted.name or id::text = wanted.name)
 			order by slug = wanted.name desc limit 1
 		) p`, organizationID, known)
 	if err != nil {

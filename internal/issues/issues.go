@@ -59,7 +59,7 @@ func (s *Service) Register(mux *http.ServeMux) {
 // same time.
 const selectIssues = `
 	select i.id, i.title, i.culprit, i.level, i.status, p.id, p.name, p.slug, i.event_count, i.first_seen, i.last_seen, i.regressed_at
-	from issues i join projects p on p.id = i.project_id
+	from issues i join active_projects p on p.id = i.project_id
 	where p.organization_id = $1 and i.event_count > 0 `
 
 func scan(row pgx.CollectableRow) (i Issue, err error) {
@@ -114,7 +114,7 @@ func (s *Service) change(w http.ResponseWriter, r *http.Request) error {
 	// Events lock issues in the same order, so they do not block each other.
 	tag, err := s.db.Exec(r.Context(), `
 		with selected as (
-			select i.id from issues i join projects p on p.id = i.project_id
+			select i.id from issues i join active_projects p on p.id = i.project_id
 			where p.organization_id = $1 and i.id = any($2)
 			order by i.id for no key update of i
 		)
@@ -231,7 +231,7 @@ func (s *Service) page(r *http.Request, after, before string) (Page, error) {
 // environments returns the names that events of the organization had.
 func (s *Service) environments(w http.ResponseWriter, r *http.Request) error {
 	rows, err := s.db.Query(r.Context(), `
-		select distinct t.value from issue_tags t join issues i on i.id = t.issue_id join projects p on p.id = i.project_id
+		select distinct t.value from issue_tags t join issues i on i.id = t.issue_id join active_projects p on p.id = i.project_id
 		where t.key = 'environment' and p.organization_id = $1 order by 1 limit 1000`, identity.From(r.Context()).Organization.ID)
 	if err != nil {
 		return err

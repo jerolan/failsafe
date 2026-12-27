@@ -334,3 +334,27 @@ test("upgrade the published image with its data", async ({ database, page }) => 
   }
   expect(after.reduce((total, i) => total + i.event_count, 0)).toBe(13);
 });
+
+test("deleting a project removes private releases and maps but keeps shared releases", async ({ server, database }) => {
+  const { session, token } = await prepare(server);
+  const other = await createProject(server, session, "go", "Worker");
+  const headers = { cookie: session.cookie };
+  const folder = await buildMinifiedApp();
+  await run("2", server, token, "sourcemaps", "upload", "--release", "private", folder);
+  expect(Number(await database.sql("select count(*) from source_names where release_id is not null"))).toBeGreaterThan(0);
+  expect((await api(server, token, "releases/", { method: "POST", body: JSON.stringify({ version: "shared", projects: ["shop", other.slug] }) })).status).toBe(201);
+  const rule = { project: "shop", name: "Errors", quantity: 1, minutes: 1, recipients: [{ kind: "webhook", address: "https://example.com/hook" }] };
+  const rules = `${server.url}/internal/alert-rules`;
+  expect((await fetch(rules, { headers, method: "POST", body: JSON.stringify(rule) })).status).toBe(201);
+  const remove = (name: string) => fetch(`${server.url}/internal/projects/shop`, { headers, method: "DELETE", body: JSON.stringify({ name }) });
+  expect((await remove("Wrong")).status).toBe(400);
+  expect((await remove("Shop")).status).toBe(204);
+  expect(await (await fetch(rules, { headers })).json()).toEqual([]);
+  expect((await api(server, token, "releases/private/")).status).toBe(404);
+  expect(await (await api(server, token, "releases/")).json()).toMatchObject([{ version: "shared", projects: [{ slug: other.slug }] }]);
+  await until("the deleted project is gone", async () => (await database.sql("select count(*) from projects")) === "1");
+  for (const table of ["alert_rules", "alert_recipients", "source_names", "source_files"]) {
+    expect(await database.sql(`select count(*) from ${table}`), table).toBe("0");
+  }
+  expect(await database.sql("select version from releases")).toBe("shared");
+});

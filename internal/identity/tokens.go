@@ -22,10 +22,12 @@ import (
 const (
 	ReadOrganization = "org:read"
 	ReadProjects     = "project:read"
+	WriteProjects    = "project:write"
+	AdminProjects    = "project:admin"
 	ManageReleases   = "project:releases"
 )
 
-var scopes = []string{ReadOrganization, ReadProjects, ManageReleases}
+var scopes = []string{ReadOrganization, ReadProjects, ManageReleases, WriteProjects, AdminProjects}
 
 // Token lets a program use the public API for its user.
 type Token struct {
@@ -143,7 +145,7 @@ func (s *Service) Public(mux *http.ServeMux, route, scope string, next httpapi.H
 		if err != nil {
 			return err
 		}
-		if scope != "" && !slices.Contains(granted, scope) {
+		if scope != "" && !slices.Contains(granted, scope) && !higherProjectScope(granted, scope) {
 			return httpapi.Fail(http.StatusForbidden, fmt.Sprintf("The API token does not have the scope %s", scope))
 		}
 		if id == nil {
@@ -219,4 +221,9 @@ func (s *Service) getOrganization(w http.ResponseWriter, r *http.Request) error 
 		return err
 	}
 	return httpapi.Write(w, http.StatusOK, organization)
+}
+
+func higherProjectScope(granted []string, scope string) bool {
+	return (scope == ReadProjects && slices.Contains(granted, WriteProjects)) ||
+		((scope == ReadProjects || scope == WriteProjects) && slices.Contains(granted, AdminProjects))
 }
