@@ -64,3 +64,29 @@ func text32(id pgtype.UUID) string {
 	}
 	return hex.EncodeToString(id.Bytes[:])
 }
+
+// StoredTags reads a pre-upgrade event without a separate search index.
+func StoredTags(data []byte) ([]Field, error) {
+	plain, err := decoder.DecodeAll(data, nil)
+	if err != nil {
+		return nil, err
+	}
+	p, err := Read(plain)
+	if err != nil {
+		return nil, err
+	}
+	return p.SearchTags(), nil
+}
+
+// StoredDetail reads one row of the event list.
+func StoredDetail(data, originals []byte) (Detail, error) {
+	plain, err := decoder.DecodeAll(data, nil)
+	if err != nil {
+		return Detail{}, err
+	}
+	places, err := decoder.DecodeAll(originals, nil)
+	if err != nil {
+		return Detail{}, err
+	}
+	return ReadDetail(plain, places)
+}
