@@ -1,0 +1,7592 @@
+[
+  {
+    "name": "python value",
+    "events": [
+      {
+        "platform": "python",
+        "exception": {
+          "values": [
+            {
+              "type": "Fault",
+              "value": "late",
+              "stacktrace": {
+                "frames": [
+                  {
+                    "filename": "/shop/orders.py",
+                    "function": "charge",
+                    "in_app": true,
+                    "context_line": "submit(order)",
+                    "lineno": 8
+                  },
+                  {
+                    "filename": "queue.py",
+                    "function": "dispatch",
+                    "in_app": false
+                  }
+                ]
+              }
+            }
+          ]
+        }
+      },
+      {
+        "platform": "python",
+        "exception": {
+          "values": [
+            {
+              "type": "Fault",
+              "value": "urgent",
+              "stacktrace": {
+                "frames": [
+                  {
+                    "filename": "/shop/orders.py",
+                    "function": "charge",
+                    "in_app": true,
+                    "context_line": "submit(order)",
+                    "lineno": 8
+                  },
+                  {
+                    "filename": "queue.py",
+                    "function": "dispatch",
+                    "in_app": false
+                  }
+                ]
+              }
+            }
+          ]
+        }
+      }
+    ],
+    "same": true,
+    "answers": [
+      {
+        "title": "Fault: late",
+        "culprit": "/shop/orders.py in charge",
+        "variants": [
+          "app",
+          "system"
+        ]
+      },
+      {
+        "title": "Fault: urgent",
+        "culprit": "/shop/orders.py in charge",
+        "variants": [
+          "app",
+          "system"
+        ]
+      }
+    ]
+  },
+  {
+    "name": "python transaction",
+    "events": [
+      {
+        "platform": "python",
+        "exception": {
+          "values": [
+            {
+              "type": "Fault",
+              "value": "late",
+              "stacktrace": {
+                "frames": [
+                  {
+                    "filename": "/shop/orders.py",
+                    "function": "charge",
+                    "in_app": true,
+                    "context_line": "submit(order)",
+                    "lineno": 8
+                  },
+                  {
+                    "filename": "queue.py",
+                    "function": "dispatch",
+                    "in_app": false
+                  }
+                ]
+              }
+            }
+          ]
+        }
+      },
+      {
+        "platform": "python",
+        "exception": {
+          "values": [
+            {
+              "type": "Fault",
+              "value": "late",
+              "stacktrace": {
+                "frames": [
+                  {
+                    "filename": "/shop/orders.py",
+                    "function": "charge",
+                    "in_app": true,
+                    "context_line": "submit(order)",
+                    "lineno": 8
+                  },
+                  {
+                    "filename": "queue.py",
+                    "function": "dispatch",
+                    "in_app": false
+                  }
+                ]
+              }
+            }
+          ]
+        },
+        "transaction": "POST /cart"
+      }
+    ],
+    "same": true,
+    "answers": [
+      {
+        "title": "Fault: late",
+        "culprit": "/shop/orders.py in charge",
+        "variants": [
+          "app",
+          "system"
+        ]
+      },
+      {
+        "title": "Fault: late",
+        "culprit": "POST /cart",
+        "variants": [
+          "app",
+          "system"
+        ]
+      }
+    ]
+  },
+  {
+    "name": "python line",
+    "events": [
+      {
+        "platform": "python",
+        "exception": {
+          "values": [
+            {
+              "type": "Fault",
+              "value": "late",
+              "stacktrace": {
+                "frames": [
+                  {
+                    "filename": "/shop/orders.py",
+                    "function": "charge",
+                    "in_app": true,
+                    "context_line": "submit(order)",
+                    "lineno": 8
+                  },
+                  {
+                    "filename": "queue.py",
+                    "function": "dispatch",
+                    "in_app": false
+                  }
+                ]
+              }
+            }
+          ]
+        }
+      },
+      {
+        "platform": "python",
+        "exception": {
+          "values": [
+            {
+              "type": "Fault",
+              "value": "late",
+              "stacktrace": {
+                "frames": [
+                  {
+                    "filename": "/shop/orders.py",
+                    "function": "charge",
+                    "in_app": true,
+                    "context_line": "submit(order)",
+                    "lineno": 12
+                  },
+                  {
+                    "filename": "queue.py",
+                    "function": "dispatch",
+                    "in_app": false
+                  }
+                ]
+              }
+            }
+          ]
+        }
+      }
+    ],
+    "same": true,
+    "answers": [
+      {
+        "title": "Fault: late",
+        "culprit": "/shop/orders.py in charge",
+        "variants": [
+          "app",
+          "system"
+        ]
+      },
+      {
+        "title": "Fault: late",
+        "culprit": "/shop/orders.py in charge",
+        "variants": [
+          "app",
+          "system"
+        ]
+      }
+    ]
+  },
+  {
+    "name": "python code",
+    "events": [
+      {
+        "platform": "python",
+        "exception": {
+          "values": [
+            {
+              "type": "Fault",
+              "value": "late",
+              "stacktrace": {
+                "frames": [
+                  {
+                    "filename": "/shop/orders.py",
+                    "function": "charge",
+                    "in_app": true,
+                    "context_line": "submit(order)",
+                    "lineno": 8
+                  },
+                  {
+                    "filename": "queue.py",
+                    "function": "dispatch",
+                    "in_app": false
+                  }
+                ]
+              }
+            }
+          ]
+        }
+      },
+      {
+        "platform": "python",
+        "exception": {
+          "values": [
+            {
+              "type": "Fault",
+              "value": "late",
+              "stacktrace": {
+                "frames": [
+                  {
+                    "filename": "/shop/orders.py",
+                    "function": "charge",
+                    "in_app": true,
+                    "context_line": "cancel(order)",
+                    "lineno": 8
+                  },
+                  {
+                    "filename": "queue.py",
+                    "function": "dispatch",
+                    "in_app": false
+                  }
+                ]
+              }
+            }
+          ]
+        }
+      }
+    ],
+    "same": false,
+    "answers": [
+      {
+        "title": "Fault: late",
+        "culprit": "/shop/orders.py in charge",
+        "variants": [
+          "app",
+          "system"
+        ]
+      },
+      {
+        "title": "Fault: late",
+        "culprit": "/shop/orders.py in charge",
+        "variants": [
+          "app",
+          "system"
+        ]
+      }
+    ]
+  },
+  {
+    "name": "python type",
+    "events": [
+      {
+        "platform": "python",
+        "exception": {
+          "values": [
+            {
+              "type": "Fault",
+              "value": "late",
+              "stacktrace": {
+                "frames": [
+                  {
+                    "filename": "/shop/orders.py",
+                    "function": "charge",
+                    "in_app": true,
+                    "context_line": "submit(order)",
+                    "lineno": 8
+                  },
+                  {
+                    "filename": "queue.py",
+                    "function": "dispatch",
+                    "in_app": false
+                  }
+                ]
+              }
+            }
+          ]
+        }
+      },
+      {
+        "platform": "python",
+        "exception": {
+          "values": [
+            {
+              "type": "Abort",
+              "value": "late",
+              "stacktrace": {
+                "frames": [
+                  {
+                    "filename": "/shop/orders.py",
+                    "function": "charge",
+                    "in_app": true,
+                    "context_line": "submit(order)",
+                    "lineno": 8
+                  },
+                  {
+                    "filename": "queue.py",
+                    "function": "dispatch",
+                    "in_app": false
+                  }
+                ]
+              }
+            }
+          ]
+        }
+      }
+    ],
+    "same": false,
+    "answers": [
+      {
+        "title": "Fault: late",
+        "culprit": "/shop/orders.py in charge",
+        "variants": [
+          "app",
+          "system"
+        ]
+      },
+      {
+        "title": "Abort: late",
+        "culprit": "/shop/orders.py in charge",
+        "variants": [
+          "app",
+          "system"
+        ]
+      }
+    ]
+  },
+  {
+    "name": "python caller",
+    "events": [
+      {
+        "platform": "python",
+        "exception": {
+          "values": [
+            {
+              "type": "Fault",
+              "value": "late",
+              "stacktrace": {
+                "frames": [
+                  {
+                    "filename": "/shop/orders.py",
+                    "function": "charge",
+                    "in_app": true,
+                    "context_line": "submit(order)",
+                    "lineno": 8
+                  },
+                  {
+                    "filename": "queue.py",
+                    "function": "dispatch",
+                    "in_app": false
+                  }
+                ]
+              }
+            }
+          ]
+        }
+      },
+      {
+        "platform": "python",
+        "exception": {
+          "values": [
+            {
+              "type": "Fault",
+              "value": "late",
+              "stacktrace": {
+                "frames": [
+                  {
+                    "filename": "/shop/orders.py",
+                    "function": "refund",
+                    "in_app": true,
+                    "context_line": "submit(order)",
+                    "lineno": 8
+                  },
+                  {
+                    "filename": "queue.py",
+                    "function": "dispatch",
+                    "in_app": false
+                  }
+                ]
+              }
+            }
+          ]
+        }
+      }
+    ],
+    "same": false,
+    "answers": [
+      {
+        "title": "Fault: late",
+        "culprit": "/shop/orders.py in charge",
+        "variants": [
+          "app",
+          "system"
+        ]
+      },
+      {
+        "title": "Fault: late",
+        "culprit": "/shop/orders.py in refund",
+        "variants": [
+          "app",
+          "system"
+        ]
+      }
+    ]
+  },
+  {
+    "name": "python library",
+    "events": [
+      {
+        "platform": "python",
+        "exception": {
+          "values": [
+            {
+              "type": "Fault",
+              "value": "late",
+              "stacktrace": {
+                "frames": [
+                  {
+                    "filename": "/shop/orders.py",
+                    "function": "charge",
+                    "in_app": true,
+                    "context_line": "submit(order)",
+                    "lineno": 8
+                  },
+                  {
+                    "filename": "queue.py",
+                    "function": "dispatch",
+                    "in_app": false
+                  }
+                ]
+              }
+            }
+          ]
+        }
+      },
+      {
+        "platform": "python",
+        "exception": {
+          "values": [
+            {
+              "type": "Fault",
+              "value": "late",
+              "stacktrace": {
+                "frames": [
+                  {
+                    "filename": "/shop/orders.py",
+                    "function": "charge",
+                    "in_app": true,
+                    "context_line": "submit(order)",
+                    "lineno": 8
+                  },
+                  {
+                    "filename": "queue.py",
+                    "function": "invoke",
+                    "in_app": false
+                  }
+                ]
+              }
+            }
+          ]
+        }
+      }
+    ],
+    "same": true,
+    "answers": [
+      {
+        "title": "Fault: late",
+        "culprit": "/shop/orders.py in charge",
+        "variants": [
+          "app",
+          "system"
+        ]
+      },
+      {
+        "title": "Fault: late",
+        "culprit": "/shop/orders.py in charge",
+        "variants": [
+          "app",
+          "system"
+        ]
+      }
+    ]
+  },
+  {
+    "name": "python classification",
+    "events": [
+      {
+        "platform": "python",
+        "exception": {
+          "values": [
+            {
+              "type": "Fault",
+              "value": "late",
+              "stacktrace": {
+                "frames": [
+                  {
+                    "filename": "/shop/orders.py",
+                    "function": "charge",
+                    "in_app": true,
+                    "context_line": "submit(order)",
+                    "lineno": 8
+                  },
+                  {
+                    "filename": "queue.py",
+                    "function": "dispatch",
+                    "in_app": false
+                  }
+                ]
+              }
+            }
+          ]
+        }
+      },
+      {
+        "platform": "python",
+        "exception": {
+          "values": [
+            {
+              "type": "Fault",
+              "value": "late",
+              "stacktrace": {
+                "frames": [
+                  {
+                    "filename": "/shop/orders.py",
+                    "function": "charge",
+                    "in_app": true,
+                    "context_line": "submit(order)",
+                    "lineno": 8
+                  },
+                  {
+                    "filename": "queue.py",
+                    "function": "dispatch",
+                    "in_app": true
+                  }
+                ]
+              }
+            }
+          ]
+        }
+      }
+    ],
+    "same": true,
+    "answers": [
+      {
+        "title": "Fault: late",
+        "culprit": "/shop/orders.py in charge",
+        "variants": [
+          "app",
+          "system"
+        ]
+      },
+      {
+        "title": "Fault: late",
+        "culprit": "queue.py in dispatch",
+        "variants": [
+          "app"
+        ]
+      }
+    ]
+  },
+  {
+    "name": "python recursion",
+    "events": [
+      {
+        "platform": "python",
+        "exception": {
+          "values": [
+            {
+              "type": "Fault",
+              "value": "late",
+              "stacktrace": {
+                "frames": [
+                  {
+                    "filename": "/shop/orders.py",
+                    "function": "charge",
+                    "in_app": true,
+                    "context_line": "submit(order)",
+                    "lineno": 8
+                  },
+                  {
+                    "filename": "queue.py",
+                    "function": "dispatch",
+                    "in_app": false
+                  }
+                ]
+              }
+            }
+          ]
+        }
+      },
+      {
+        "platform": "python",
+        "exception": {
+          "values": [
+            {
+              "type": "Fault",
+              "value": "late",
+              "stacktrace": {
+                "frames": [
+                  {
+                    "filename": "/shop/orders.py",
+                    "function": "charge",
+                    "in_app": true,
+                    "context_line": "submit(order)",
+                    "lineno": 8
+                  },
+                  {
+                    "filename": "/shop/orders.py",
+                    "function": "charge",
+                    "in_app": true,
+                    "context_line": "submit(order)",
+                    "lineno": 8
+                  },
+                  {
+                    "filename": "queue.py",
+                    "function": "dispatch",
+                    "in_app": false
+                  }
+                ]
+              }
+            }
+          ]
+        }
+      }
+    ],
+    "same": true,
+    "answers": [
+      {
+        "title": "Fault: late",
+        "culprit": "/shop/orders.py in charge",
+        "variants": [
+          "app",
+          "system"
+        ]
+      },
+      {
+        "title": "Fault: late",
+        "culprit": "/shop/orders.py in charge",
+        "variants": [
+          "app",
+          "system"
+        ]
+      }
+    ]
+  },
+  {
+    "name": "python system",
+    "events": [
+      {
+        "platform": "python",
+        "exception": {
+          "values": [
+            {
+              "type": "Fault",
+              "value": "late",
+              "stacktrace": {
+                "frames": [
+                  {
+                    "filename": "/shop/orders.py",
+                    "function": "charge",
+                    "in_app": true,
+                    "context_line": "submit(order)",
+                    "lineno": 8
+                  },
+                  {
+                    "filename": "queue.py",
+                    "function": "dispatch",
+                    "in_app": false
+                  }
+                ]
+              }
+            }
+          ]
+        }
+      },
+      {
+        "platform": "python",
+        "exception": {
+          "values": [
+            {
+              "type": "Fault",
+              "value": "late",
+              "stacktrace": {
+                "frames": [
+                  {
+                    "filename": "/shop/orders.py",
+                    "function": "charge",
+                    "in_app": false,
+                    "context_line": "submit(order)",
+                    "lineno": 8
+                  },
+                  {
+                    "filename": "queue.py",
+                    "function": "dispatch",
+                    "in_app": false
+                  }
+                ]
+              }
+            }
+          ]
+        }
+      }
+    ],
+    "same": true,
+    "answers": [
+      {
+        "title": "Fault: late",
+        "culprit": "/shop/orders.py in charge",
+        "variants": [
+          "app",
+          "system"
+        ]
+      },
+      {
+        "title": "Fault: late",
+        "culprit": "queue.py in dispatch",
+        "variants": [
+          "system"
+        ]
+      }
+    ]
+  },
+  {
+    "name": "javascript value",
+    "events": [
+      {
+        "platform": "javascript",
+        "exception": {
+          "values": [
+            {
+              "type": "Fault",
+              "value": "late",
+              "stacktrace": {
+                "frames": [
+                  {
+                    "filename": "/shop/orders.js",
+                    "function": "charge",
+                    "in_app": true,
+                    "context_line": "submit(order)",
+                    "lineno": 8
+                  },
+                  {
+                    "filename": "queue.js",
+                    "function": "dispatch",
+                    "in_app": false
+                  }
+                ]
+              }
+            }
+          ]
+        }
+      },
+      {
+        "platform": "javascript",
+        "exception": {
+          "values": [
+            {
+              "type": "Fault",
+              "value": "urgent",
+              "stacktrace": {
+                "frames": [
+                  {
+                    "filename": "/shop/orders.js",
+                    "function": "charge",
+                    "in_app": true,
+                    "context_line": "submit(order)",
+                    "lineno": 8
+                  },
+                  {
+                    "filename": "queue.js",
+                    "function": "dispatch",
+                    "in_app": false
+                  }
+                ]
+              }
+            }
+          ]
+        }
+      }
+    ],
+    "same": true,
+    "answers": [
+      {
+        "title": "Fault: late",
+        "culprit": "charge(/shop/orders.js)",
+        "variants": [
+          "app",
+          "system"
+        ]
+      },
+      {
+        "title": "Fault: urgent",
+        "culprit": "charge(/shop/orders.js)",
+        "variants": [
+          "app",
+          "system"
+        ]
+      }
+    ]
+  },
+  {
+    "name": "javascript transaction",
+    "events": [
+      {
+        "platform": "javascript",
+        "exception": {
+          "values": [
+            {
+              "type": "Fault",
+              "value": "late",
+              "stacktrace": {
+                "frames": [
+                  {
+                    "filename": "/shop/orders.js",
+                    "function": "charge",
+                    "in_app": true,
+                    "context_line": "submit(order)",
+                    "lineno": 8
+                  },
+                  {
+                    "filename": "queue.js",
+                    "function": "dispatch",
+                    "in_app": false
+                  }
+                ]
+              }
+            }
+          ]
+        }
+      },
+      {
+        "platform": "javascript",
+        "exception": {
+          "values": [
+            {
+              "type": "Fault",
+              "value": "late",
+              "stacktrace": {
+                "frames": [
+                  {
+                    "filename": "/shop/orders.js",
+                    "function": "charge",
+                    "in_app": true,
+                    "context_line": "submit(order)",
+                    "lineno": 8
+                  },
+                  {
+                    "filename": "queue.js",
+                    "function": "dispatch",
+                    "in_app": false
+                  }
+                ]
+              }
+            }
+          ]
+        },
+        "transaction": "POST /cart"
+      }
+    ],
+    "same": true,
+    "answers": [
+      {
+        "title": "Fault: late",
+        "culprit": "charge(/shop/orders.js)",
+        "variants": [
+          "app",
+          "system"
+        ]
+      },
+      {
+        "title": "Fault: late",
+        "culprit": "POST /cart",
+        "variants": [
+          "app",
+          "system"
+        ]
+      }
+    ]
+  },
+  {
+    "name": "javascript line",
+    "events": [
+      {
+        "platform": "javascript",
+        "exception": {
+          "values": [
+            {
+              "type": "Fault",
+              "value": "late",
+              "stacktrace": {
+                "frames": [
+                  {
+                    "filename": "/shop/orders.js",
+                    "function": "charge",
+                    "in_app": true,
+                    "context_line": "submit(order)",
+                    "lineno": 8
+                  },
+                  {
+                    "filename": "queue.js",
+                    "function": "dispatch",
+                    "in_app": false
+                  }
+                ]
+              }
+            }
+          ]
+        }
+      },
+      {
+        "platform": "javascript",
+        "exception": {
+          "values": [
+            {
+              "type": "Fault",
+              "value": "late",
+              "stacktrace": {
+                "frames": [
+                  {
+                    "filename": "/shop/orders.js",
+                    "function": "charge",
+                    "in_app": true,
+                    "context_line": "submit(order)",
+                    "lineno": 12
+                  },
+                  {
+                    "filename": "queue.js",
+                    "function": "dispatch",
+                    "in_app": false
+                  }
+                ]
+              }
+            }
+          ]
+        }
+      }
+    ],
+    "same": true,
+    "answers": [
+      {
+        "title": "Fault: late",
+        "culprit": "charge(/shop/orders.js)",
+        "variants": [
+          "app",
+          "system"
+        ]
+      },
+      {
+        "title": "Fault: late",
+        "culprit": "charge(/shop/orders.js)",
+        "variants": [
+          "app",
+          "system"
+        ]
+      }
+    ]
+  },
+  {
+    "name": "javascript code",
+    "events": [
+      {
+        "platform": "javascript",
+        "exception": {
+          "values": [
+            {
+              "type": "Fault",
+              "value": "late",
+              "stacktrace": {
+                "frames": [
+                  {
+                    "filename": "/shop/orders.js",
+                    "function": "charge",
+                    "in_app": true,
+                    "context_line": "submit(order)",
+                    "lineno": 8
+                  },
+                  {
+                    "filename": "queue.js",
+                    "function": "dispatch",
+                    "in_app": false
+                  }
+                ]
+              }
+            }
+          ]
+        }
+      },
+      {
+        "platform": "javascript",
+        "exception": {
+          "values": [
+            {
+              "type": "Fault",
+              "value": "late",
+              "stacktrace": {
+                "frames": [
+                  {
+                    "filename": "/shop/orders.js",
+                    "function": "charge",
+                    "in_app": true,
+                    "context_line": "cancel(order)",
+                    "lineno": 8
+                  },
+                  {
+                    "filename": "queue.js",
+                    "function": "dispatch",
+                    "in_app": false
+                  }
+                ]
+              }
+            }
+          ]
+        }
+      }
+    ],
+    "same": false,
+    "answers": [
+      {
+        "title": "Fault: late",
+        "culprit": "charge(/shop/orders.js)",
+        "variants": [
+          "app",
+          "system"
+        ]
+      },
+      {
+        "title": "Fault: late",
+        "culprit": "charge(/shop/orders.js)",
+        "variants": [
+          "app",
+          "system"
+        ]
+      }
+    ]
+  },
+  {
+    "name": "javascript type",
+    "events": [
+      {
+        "platform": "javascript",
+        "exception": {
+          "values": [
+            {
+              "type": "Fault",
+              "value": "late",
+              "stacktrace": {
+                "frames": [
+                  {
+                    "filename": "/shop/orders.js",
+                    "function": "charge",
+                    "in_app": true,
+                    "context_line": "submit(order)",
+                    "lineno": 8
+                  },
+                  {
+                    "filename": "queue.js",
+                    "function": "dispatch",
+                    "in_app": false
+                  }
+                ]
+              }
+            }
+          ]
+        }
+      },
+      {
+        "platform": "javascript",
+        "exception": {
+          "values": [
+            {
+              "type": "Abort",
+              "value": "late",
+              "stacktrace": {
+                "frames": [
+                  {
+                    "filename": "/shop/orders.js",
+                    "function": "charge",
+                    "in_app": true,
+                    "context_line": "submit(order)",
+                    "lineno": 8
+                  },
+                  {
+                    "filename": "queue.js",
+                    "function": "dispatch",
+                    "in_app": false
+                  }
+                ]
+              }
+            }
+          ]
+        }
+      }
+    ],
+    "same": false,
+    "answers": [
+      {
+        "title": "Fault: late",
+        "culprit": "charge(/shop/orders.js)",
+        "variants": [
+          "app",
+          "system"
+        ]
+      },
+      {
+        "title": "Abort: late",
+        "culprit": "charge(/shop/orders.js)",
+        "variants": [
+          "app",
+          "system"
+        ]
+      }
+    ]
+  },
+  {
+    "name": "javascript caller",
+    "events": [
+      {
+        "platform": "javascript",
+        "exception": {
+          "values": [
+            {
+              "type": "Fault",
+              "value": "late",
+              "stacktrace": {
+                "frames": [
+                  {
+                    "filename": "/shop/orders.js",
+                    "function": "charge",
+                    "in_app": true,
+                    "context_line": "submit(order)",
+                    "lineno": 8
+                  },
+                  {
+                    "filename": "queue.js",
+                    "function": "dispatch",
+                    "in_app": false
+                  }
+                ]
+              }
+            }
+          ]
+        }
+      },
+      {
+        "platform": "javascript",
+        "exception": {
+          "values": [
+            {
+              "type": "Fault",
+              "value": "late",
+              "stacktrace": {
+                "frames": [
+                  {
+                    "filename": "/shop/orders.js",
+                    "function": "refund",
+                    "in_app": true,
+                    "context_line": "submit(order)",
+                    "lineno": 8
+                  },
+                  {
+                    "filename": "queue.js",
+                    "function": "dispatch",
+                    "in_app": false
+                  }
+                ]
+              }
+            }
+          ]
+        }
+      }
+    ],
+    "same": false,
+    "answers": [
+      {
+        "title": "Fault: late",
+        "culprit": "charge(/shop/orders.js)",
+        "variants": [
+          "app",
+          "system"
+        ]
+      },
+      {
+        "title": "Fault: late",
+        "culprit": "refund(/shop/orders.js)",
+        "variants": [
+          "app",
+          "system"
+        ]
+      }
+    ]
+  },
+  {
+    "name": "javascript library",
+    "events": [
+      {
+        "platform": "javascript",
+        "exception": {
+          "values": [
+            {
+              "type": "Fault",
+              "value": "late",
+              "stacktrace": {
+                "frames": [
+                  {
+                    "filename": "/shop/orders.js",
+                    "function": "charge",
+                    "in_app": true,
+                    "context_line": "submit(order)",
+                    "lineno": 8
+                  },
+                  {
+                    "filename": "queue.js",
+                    "function": "dispatch",
+                    "in_app": false
+                  }
+                ]
+              }
+            }
+          ]
+        }
+      },
+      {
+        "platform": "javascript",
+        "exception": {
+          "values": [
+            {
+              "type": "Fault",
+              "value": "late",
+              "stacktrace": {
+                "frames": [
+                  {
+                    "filename": "/shop/orders.js",
+                    "function": "charge",
+                    "in_app": true,
+                    "context_line": "submit(order)",
+                    "lineno": 8
+                  },
+                  {
+                    "filename": "queue.js",
+                    "function": "invoke",
+                    "in_app": false
+                  }
+                ]
+              }
+            }
+          ]
+        }
+      }
+    ],
+    "same": true,
+    "answers": [
+      {
+        "title": "Fault: late",
+        "culprit": "charge(/shop/orders.js)",
+        "variants": [
+          "app",
+          "system"
+        ]
+      },
+      {
+        "title": "Fault: late",
+        "culprit": "charge(/shop/orders.js)",
+        "variants": [
+          "app",
+          "system"
+        ]
+      }
+    ]
+  },
+  {
+    "name": "javascript classification",
+    "events": [
+      {
+        "platform": "javascript",
+        "exception": {
+          "values": [
+            {
+              "type": "Fault",
+              "value": "late",
+              "stacktrace": {
+                "frames": [
+                  {
+                    "filename": "/shop/orders.js",
+                    "function": "charge",
+                    "in_app": true,
+                    "context_line": "submit(order)",
+                    "lineno": 8
+                  },
+                  {
+                    "filename": "queue.js",
+                    "function": "dispatch",
+                    "in_app": false
+                  }
+                ]
+              }
+            }
+          ]
+        }
+      },
+      {
+        "platform": "javascript",
+        "exception": {
+          "values": [
+            {
+              "type": "Fault",
+              "value": "late",
+              "stacktrace": {
+                "frames": [
+                  {
+                    "filename": "/shop/orders.js",
+                    "function": "charge",
+                    "in_app": true,
+                    "context_line": "submit(order)",
+                    "lineno": 8
+                  },
+                  {
+                    "filename": "queue.js",
+                    "function": "dispatch",
+                    "in_app": true
+                  }
+                ]
+              }
+            }
+          ]
+        }
+      }
+    ],
+    "same": true,
+    "answers": [
+      {
+        "title": "Fault: late",
+        "culprit": "charge(/shop/orders.js)",
+        "variants": [
+          "app",
+          "system"
+        ]
+      },
+      {
+        "title": "Fault: late",
+        "culprit": "dispatch(queue.js)",
+        "variants": [
+          "app"
+        ]
+      }
+    ]
+  },
+  {
+    "name": "javascript recursion",
+    "events": [
+      {
+        "platform": "javascript",
+        "exception": {
+          "values": [
+            {
+              "type": "Fault",
+              "value": "late",
+              "stacktrace": {
+                "frames": [
+                  {
+                    "filename": "/shop/orders.js",
+                    "function": "charge",
+                    "in_app": true,
+                    "context_line": "submit(order)",
+                    "lineno": 8
+                  },
+                  {
+                    "filename": "queue.js",
+                    "function": "dispatch",
+                    "in_app": false
+                  }
+                ]
+              }
+            }
+          ]
+        }
+      },
+      {
+        "platform": "javascript",
+        "exception": {
+          "values": [
+            {
+              "type": "Fault",
+              "value": "late",
+              "stacktrace": {
+                "frames": [
+                  {
+                    "filename": "/shop/orders.js",
+                    "function": "charge",
+                    "in_app": true,
+                    "context_line": "submit(order)",
+                    "lineno": 8
+                  },
+                  {
+                    "filename": "/shop/orders.js",
+                    "function": "charge",
+                    "in_app": true,
+                    "context_line": "submit(order)",
+                    "lineno": 8
+                  },
+                  {
+                    "filename": "queue.js",
+                    "function": "dispatch",
+                    "in_app": false
+                  }
+                ]
+              }
+            }
+          ]
+        }
+      }
+    ],
+    "same": true,
+    "answers": [
+      {
+        "title": "Fault: late",
+        "culprit": "charge(/shop/orders.js)",
+        "variants": [
+          "app",
+          "system"
+        ]
+      },
+      {
+        "title": "Fault: late",
+        "culprit": "charge(/shop/orders.js)",
+        "variants": [
+          "app",
+          "system"
+        ]
+      }
+    ]
+  },
+  {
+    "name": "javascript system",
+    "events": [
+      {
+        "platform": "javascript",
+        "exception": {
+          "values": [
+            {
+              "type": "Fault",
+              "value": "late",
+              "stacktrace": {
+                "frames": [
+                  {
+                    "filename": "/shop/orders.js",
+                    "function": "charge",
+                    "in_app": true,
+                    "context_line": "submit(order)",
+                    "lineno": 8
+                  },
+                  {
+                    "filename": "queue.js",
+                    "function": "dispatch",
+                    "in_app": false
+                  }
+                ]
+              }
+            }
+          ]
+        }
+      },
+      {
+        "platform": "javascript",
+        "exception": {
+          "values": [
+            {
+              "type": "Fault",
+              "value": "late",
+              "stacktrace": {
+                "frames": [
+                  {
+                    "filename": "/shop/orders.js",
+                    "function": "charge",
+                    "in_app": false,
+                    "context_line": "submit(order)",
+                    "lineno": 8
+                  },
+                  {
+                    "filename": "queue.js",
+                    "function": "dispatch",
+                    "in_app": false
+                  }
+                ]
+              }
+            }
+          ]
+        }
+      }
+    ],
+    "same": true,
+    "answers": [
+      {
+        "title": "Fault: late",
+        "culprit": "charge(/shop/orders.js)",
+        "variants": [
+          "app",
+          "system"
+        ]
+      },
+      {
+        "title": "Fault: late",
+        "culprit": "dispatch(queue.js)",
+        "variants": [
+          "system"
+        ]
+      }
+    ]
+  },
+  {
+    "name": "node value",
+    "events": [
+      {
+        "platform": "node",
+        "exception": {
+          "values": [
+            {
+              "type": "Fault",
+              "value": "late",
+              "stacktrace": {
+                "frames": [
+                  {
+                    "filename": "/shop/orders.js",
+                    "function": "charge",
+                    "in_app": true,
+                    "context_line": "submit(order)",
+                    "lineno": 8
+                  },
+                  {
+                    "filename": "queue.js",
+                    "function": "dispatch",
+                    "in_app": false
+                  }
+                ]
+              }
+            }
+          ]
+        }
+      },
+      {
+        "platform": "node",
+        "exception": {
+          "values": [
+            {
+              "type": "Fault",
+              "value": "urgent",
+              "stacktrace": {
+                "frames": [
+                  {
+                    "filename": "/shop/orders.js",
+                    "function": "charge",
+                    "in_app": true,
+                    "context_line": "submit(order)",
+                    "lineno": 8
+                  },
+                  {
+                    "filename": "queue.js",
+                    "function": "dispatch",
+                    "in_app": false
+                  }
+                ]
+              }
+            }
+          ]
+        }
+      }
+    ],
+    "same": true,
+    "answers": [
+      {
+        "title": "Fault: late",
+        "culprit": "charge(/shop/orders.js)",
+        "variants": [
+          "app",
+          "system"
+        ]
+      },
+      {
+        "title": "Fault: urgent",
+        "culprit": "charge(/shop/orders.js)",
+        "variants": [
+          "app",
+          "system"
+        ]
+      }
+    ]
+  },
+  {
+    "name": "node transaction",
+    "events": [
+      {
+        "platform": "node",
+        "exception": {
+          "values": [
+            {
+              "type": "Fault",
+              "value": "late",
+              "stacktrace": {
+                "frames": [
+                  {
+                    "filename": "/shop/orders.js",
+                    "function": "charge",
+                    "in_app": true,
+                    "context_line": "submit(order)",
+                    "lineno": 8
+                  },
+                  {
+                    "filename": "queue.js",
+                    "function": "dispatch",
+                    "in_app": false
+                  }
+                ]
+              }
+            }
+          ]
+        }
+      },
+      {
+        "platform": "node",
+        "exception": {
+          "values": [
+            {
+              "type": "Fault",
+              "value": "late",
+              "stacktrace": {
+                "frames": [
+                  {
+                    "filename": "/shop/orders.js",
+                    "function": "charge",
+                    "in_app": true,
+                    "context_line": "submit(order)",
+                    "lineno": 8
+                  },
+                  {
+                    "filename": "queue.js",
+                    "function": "dispatch",
+                    "in_app": false
+                  }
+                ]
+              }
+            }
+          ]
+        },
+        "transaction": "POST /cart"
+      }
+    ],
+    "same": true,
+    "answers": [
+      {
+        "title": "Fault: late",
+        "culprit": "charge(/shop/orders.js)",
+        "variants": [
+          "app",
+          "system"
+        ]
+      },
+      {
+        "title": "Fault: late",
+        "culprit": "POST /cart",
+        "variants": [
+          "app",
+          "system"
+        ]
+      }
+    ]
+  },
+  {
+    "name": "node line",
+    "events": [
+      {
+        "platform": "node",
+        "exception": {
+          "values": [
+            {
+              "type": "Fault",
+              "value": "late",
+              "stacktrace": {
+                "frames": [
+                  {
+                    "filename": "/shop/orders.js",
+                    "function": "charge",
+                    "in_app": true,
+                    "context_line": "submit(order)",
+                    "lineno": 8
+                  },
+                  {
+                    "filename": "queue.js",
+                    "function": "dispatch",
+                    "in_app": false
+                  }
+                ]
+              }
+            }
+          ]
+        }
+      },
+      {
+        "platform": "node",
+        "exception": {
+          "values": [
+            {
+              "type": "Fault",
+              "value": "late",
+              "stacktrace": {
+                "frames": [
+                  {
+                    "filename": "/shop/orders.js",
+                    "function": "charge",
+                    "in_app": true,
+                    "context_line": "submit(order)",
+                    "lineno": 12
+                  },
+                  {
+                    "filename": "queue.js",
+                    "function": "dispatch",
+                    "in_app": false
+                  }
+                ]
+              }
+            }
+          ]
+        }
+      }
+    ],
+    "same": true,
+    "answers": [
+      {
+        "title": "Fault: late",
+        "culprit": "charge(/shop/orders.js)",
+        "variants": [
+          "app",
+          "system"
+        ]
+      },
+      {
+        "title": "Fault: late",
+        "culprit": "charge(/shop/orders.js)",
+        "variants": [
+          "app",
+          "system"
+        ]
+      }
+    ]
+  },
+  {
+    "name": "node code",
+    "events": [
+      {
+        "platform": "node",
+        "exception": {
+          "values": [
+            {
+              "type": "Fault",
+              "value": "late",
+              "stacktrace": {
+                "frames": [
+                  {
+                    "filename": "/shop/orders.js",
+                    "function": "charge",
+                    "in_app": true,
+                    "context_line": "submit(order)",
+                    "lineno": 8
+                  },
+                  {
+                    "filename": "queue.js",
+                    "function": "dispatch",
+                    "in_app": false
+                  }
+                ]
+              }
+            }
+          ]
+        }
+      },
+      {
+        "platform": "node",
+        "exception": {
+          "values": [
+            {
+              "type": "Fault",
+              "value": "late",
+              "stacktrace": {
+                "frames": [
+                  {
+                    "filename": "/shop/orders.js",
+                    "function": "charge",
+                    "in_app": true,
+                    "context_line": "cancel(order)",
+                    "lineno": 8
+                  },
+                  {
+                    "filename": "queue.js",
+                    "function": "dispatch",
+                    "in_app": false
+                  }
+                ]
+              }
+            }
+          ]
+        }
+      }
+    ],
+    "same": false,
+    "answers": [
+      {
+        "title": "Fault: late",
+        "culprit": "charge(/shop/orders.js)",
+        "variants": [
+          "app",
+          "system"
+        ]
+      },
+      {
+        "title": "Fault: late",
+        "culprit": "charge(/shop/orders.js)",
+        "variants": [
+          "app",
+          "system"
+        ]
+      }
+    ]
+  },
+  {
+    "name": "node type",
+    "events": [
+      {
+        "platform": "node",
+        "exception": {
+          "values": [
+            {
+              "type": "Fault",
+              "value": "late",
+              "stacktrace": {
+                "frames": [
+                  {
+                    "filename": "/shop/orders.js",
+                    "function": "charge",
+                    "in_app": true,
+                    "context_line": "submit(order)",
+                    "lineno": 8
+                  },
+                  {
+                    "filename": "queue.js",
+                    "function": "dispatch",
+                    "in_app": false
+                  }
+                ]
+              }
+            }
+          ]
+        }
+      },
+      {
+        "platform": "node",
+        "exception": {
+          "values": [
+            {
+              "type": "Abort",
+              "value": "late",
+              "stacktrace": {
+                "frames": [
+                  {
+                    "filename": "/shop/orders.js",
+                    "function": "charge",
+                    "in_app": true,
+                    "context_line": "submit(order)",
+                    "lineno": 8
+                  },
+                  {
+                    "filename": "queue.js",
+                    "function": "dispatch",
+                    "in_app": false
+                  }
+                ]
+              }
+            }
+          ]
+        }
+      }
+    ],
+    "same": false,
+    "answers": [
+      {
+        "title": "Fault: late",
+        "culprit": "charge(/shop/orders.js)",
+        "variants": [
+          "app",
+          "system"
+        ]
+      },
+      {
+        "title": "Abort: late",
+        "culprit": "charge(/shop/orders.js)",
+        "variants": [
+          "app",
+          "system"
+        ]
+      }
+    ]
+  },
+  {
+    "name": "node caller",
+    "events": [
+      {
+        "platform": "node",
+        "exception": {
+          "values": [
+            {
+              "type": "Fault",
+              "value": "late",
+              "stacktrace": {
+                "frames": [
+                  {
+                    "filename": "/shop/orders.js",
+                    "function": "charge",
+                    "in_app": true,
+                    "context_line": "submit(order)",
+                    "lineno": 8
+                  },
+                  {
+                    "filename": "queue.js",
+                    "function": "dispatch",
+                    "in_app": false
+                  }
+                ]
+              }
+            }
+          ]
+        }
+      },
+      {
+        "platform": "node",
+        "exception": {
+          "values": [
+            {
+              "type": "Fault",
+              "value": "late",
+              "stacktrace": {
+                "frames": [
+                  {
+                    "filename": "/shop/orders.js",
+                    "function": "refund",
+                    "in_app": true,
+                    "context_line": "submit(order)",
+                    "lineno": 8
+                  },
+                  {
+                    "filename": "queue.js",
+                    "function": "dispatch",
+                    "in_app": false
+                  }
+                ]
+              }
+            }
+          ]
+        }
+      }
+    ],
+    "same": false,
+    "answers": [
+      {
+        "title": "Fault: late",
+        "culprit": "charge(/shop/orders.js)",
+        "variants": [
+          "app",
+          "system"
+        ]
+      },
+      {
+        "title": "Fault: late",
+        "culprit": "refund(/shop/orders.js)",
+        "variants": [
+          "app",
+          "system"
+        ]
+      }
+    ]
+  },
+  {
+    "name": "node library",
+    "events": [
+      {
+        "platform": "node",
+        "exception": {
+          "values": [
+            {
+              "type": "Fault",
+              "value": "late",
+              "stacktrace": {
+                "frames": [
+                  {
+                    "filename": "/shop/orders.js",
+                    "function": "charge",
+                    "in_app": true,
+                    "context_line": "submit(order)",
+                    "lineno": 8
+                  },
+                  {
+                    "filename": "queue.js",
+                    "function": "dispatch",
+                    "in_app": false
+                  }
+                ]
+              }
+            }
+          ]
+        }
+      },
+      {
+        "platform": "node",
+        "exception": {
+          "values": [
+            {
+              "type": "Fault",
+              "value": "late",
+              "stacktrace": {
+                "frames": [
+                  {
+                    "filename": "/shop/orders.js",
+                    "function": "charge",
+                    "in_app": true,
+                    "context_line": "submit(order)",
+                    "lineno": 8
+                  },
+                  {
+                    "filename": "queue.js",
+                    "function": "invoke",
+                    "in_app": false
+                  }
+                ]
+              }
+            }
+          ]
+        }
+      }
+    ],
+    "same": true,
+    "answers": [
+      {
+        "title": "Fault: late",
+        "culprit": "charge(/shop/orders.js)",
+        "variants": [
+          "app",
+          "system"
+        ]
+      },
+      {
+        "title": "Fault: late",
+        "culprit": "charge(/shop/orders.js)",
+        "variants": [
+          "app",
+          "system"
+        ]
+      }
+    ]
+  },
+  {
+    "name": "node classification",
+    "events": [
+      {
+        "platform": "node",
+        "exception": {
+          "values": [
+            {
+              "type": "Fault",
+              "value": "late",
+              "stacktrace": {
+                "frames": [
+                  {
+                    "filename": "/shop/orders.js",
+                    "function": "charge",
+                    "in_app": true,
+                    "context_line": "submit(order)",
+                    "lineno": 8
+                  },
+                  {
+                    "filename": "queue.js",
+                    "function": "dispatch",
+                    "in_app": false
+                  }
+                ]
+              }
+            }
+          ]
+        }
+      },
+      {
+        "platform": "node",
+        "exception": {
+          "values": [
+            {
+              "type": "Fault",
+              "value": "late",
+              "stacktrace": {
+                "frames": [
+                  {
+                    "filename": "/shop/orders.js",
+                    "function": "charge",
+                    "in_app": true,
+                    "context_line": "submit(order)",
+                    "lineno": 8
+                  },
+                  {
+                    "filename": "queue.js",
+                    "function": "dispatch",
+                    "in_app": true
+                  }
+                ]
+              }
+            }
+          ]
+        }
+      }
+    ],
+    "same": true,
+    "answers": [
+      {
+        "title": "Fault: late",
+        "culprit": "charge(/shop/orders.js)",
+        "variants": [
+          "app",
+          "system"
+        ]
+      },
+      {
+        "title": "Fault: late",
+        "culprit": "dispatch(queue.js)",
+        "variants": [
+          "app"
+        ]
+      }
+    ]
+  },
+  {
+    "name": "node recursion",
+    "events": [
+      {
+        "platform": "node",
+        "exception": {
+          "values": [
+            {
+              "type": "Fault",
+              "value": "late",
+              "stacktrace": {
+                "frames": [
+                  {
+                    "filename": "/shop/orders.js",
+                    "function": "charge",
+                    "in_app": true,
+                    "context_line": "submit(order)",
+                    "lineno": 8
+                  },
+                  {
+                    "filename": "queue.js",
+                    "function": "dispatch",
+                    "in_app": false
+                  }
+                ]
+              }
+            }
+          ]
+        }
+      },
+      {
+        "platform": "node",
+        "exception": {
+          "values": [
+            {
+              "type": "Fault",
+              "value": "late",
+              "stacktrace": {
+                "frames": [
+                  {
+                    "filename": "/shop/orders.js",
+                    "function": "charge",
+                    "in_app": true,
+                    "context_line": "submit(order)",
+                    "lineno": 8
+                  },
+                  {
+                    "filename": "/shop/orders.js",
+                    "function": "charge",
+                    "in_app": true,
+                    "context_line": "submit(order)",
+                    "lineno": 8
+                  },
+                  {
+                    "filename": "queue.js",
+                    "function": "dispatch",
+                    "in_app": false
+                  }
+                ]
+              }
+            }
+          ]
+        }
+      }
+    ],
+    "same": true,
+    "answers": [
+      {
+        "title": "Fault: late",
+        "culprit": "charge(/shop/orders.js)",
+        "variants": [
+          "app",
+          "system"
+        ]
+      },
+      {
+        "title": "Fault: late",
+        "culprit": "charge(/shop/orders.js)",
+        "variants": [
+          "app",
+          "system"
+        ]
+      }
+    ]
+  },
+  {
+    "name": "node system",
+    "events": [
+      {
+        "platform": "node",
+        "exception": {
+          "values": [
+            {
+              "type": "Fault",
+              "value": "late",
+              "stacktrace": {
+                "frames": [
+                  {
+                    "filename": "/shop/orders.js",
+                    "function": "charge",
+                    "in_app": true,
+                    "context_line": "submit(order)",
+                    "lineno": 8
+                  },
+                  {
+                    "filename": "queue.js",
+                    "function": "dispatch",
+                    "in_app": false
+                  }
+                ]
+              }
+            }
+          ]
+        }
+      },
+      {
+        "platform": "node",
+        "exception": {
+          "values": [
+            {
+              "type": "Fault",
+              "value": "late",
+              "stacktrace": {
+                "frames": [
+                  {
+                    "filename": "/shop/orders.js",
+                    "function": "charge",
+                    "in_app": false,
+                    "context_line": "submit(order)",
+                    "lineno": 8
+                  },
+                  {
+                    "filename": "queue.js",
+                    "function": "dispatch",
+                    "in_app": false
+                  }
+                ]
+              }
+            }
+          ]
+        }
+      }
+    ],
+    "same": true,
+    "answers": [
+      {
+        "title": "Fault: late",
+        "culprit": "charge(/shop/orders.js)",
+        "variants": [
+          "app",
+          "system"
+        ]
+      },
+      {
+        "title": "Fault: late",
+        "culprit": "dispatch(queue.js)",
+        "variants": [
+          "system"
+        ]
+      }
+    ]
+  },
+  {
+    "name": "go value",
+    "events": [
+      {
+        "platform": "go",
+        "exception": {
+          "values": [
+            {
+              "type": "Fault",
+              "value": "late",
+              "stacktrace": {
+                "frames": [
+                  {
+                    "filename": "/shop/orders.go",
+                    "function": "charge",
+                    "in_app": true,
+                    "context_line": "submit(order)",
+                    "lineno": 8
+                  },
+                  {
+                    "filename": "queue.go",
+                    "function": "dispatch",
+                    "in_app": false
+                  }
+                ]
+              }
+            }
+          ]
+        }
+      },
+      {
+        "platform": "go",
+        "exception": {
+          "values": [
+            {
+              "type": "Fault",
+              "value": "urgent",
+              "stacktrace": {
+                "frames": [
+                  {
+                    "filename": "/shop/orders.go",
+                    "function": "charge",
+                    "in_app": true,
+                    "context_line": "submit(order)",
+                    "lineno": 8
+                  },
+                  {
+                    "filename": "queue.go",
+                    "function": "dispatch",
+                    "in_app": false
+                  }
+                ]
+              }
+            }
+          ]
+        }
+      }
+    ],
+    "same": true,
+    "answers": [
+      {
+        "title": "Fault: late",
+        "culprit": "/shop/orders.go in charge",
+        "variants": [
+          "app",
+          "system"
+        ]
+      },
+      {
+        "title": "Fault: urgent",
+        "culprit": "/shop/orders.go in charge",
+        "variants": [
+          "app",
+          "system"
+        ]
+      }
+    ]
+  },
+  {
+    "name": "go transaction",
+    "events": [
+      {
+        "platform": "go",
+        "exception": {
+          "values": [
+            {
+              "type": "Fault",
+              "value": "late",
+              "stacktrace": {
+                "frames": [
+                  {
+                    "filename": "/shop/orders.go",
+                    "function": "charge",
+                    "in_app": true,
+                    "context_line": "submit(order)",
+                    "lineno": 8
+                  },
+                  {
+                    "filename": "queue.go",
+                    "function": "dispatch",
+                    "in_app": false
+                  }
+                ]
+              }
+            }
+          ]
+        }
+      },
+      {
+        "platform": "go",
+        "exception": {
+          "values": [
+            {
+              "type": "Fault",
+              "value": "late",
+              "stacktrace": {
+                "frames": [
+                  {
+                    "filename": "/shop/orders.go",
+                    "function": "charge",
+                    "in_app": true,
+                    "context_line": "submit(order)",
+                    "lineno": 8
+                  },
+                  {
+                    "filename": "queue.go",
+                    "function": "dispatch",
+                    "in_app": false
+                  }
+                ]
+              }
+            }
+          ]
+        },
+        "transaction": "POST /cart"
+      }
+    ],
+    "same": true,
+    "answers": [
+      {
+        "title": "Fault: late",
+        "culprit": "/shop/orders.go in charge",
+        "variants": [
+          "app",
+          "system"
+        ]
+      },
+      {
+        "title": "Fault: late",
+        "culprit": "POST /cart",
+        "variants": [
+          "app",
+          "system"
+        ]
+      }
+    ]
+  },
+  {
+    "name": "go line",
+    "events": [
+      {
+        "platform": "go",
+        "exception": {
+          "values": [
+            {
+              "type": "Fault",
+              "value": "late",
+              "stacktrace": {
+                "frames": [
+                  {
+                    "filename": "/shop/orders.go",
+                    "function": "charge",
+                    "in_app": true,
+                    "context_line": "submit(order)",
+                    "lineno": 8
+                  },
+                  {
+                    "filename": "queue.go",
+                    "function": "dispatch",
+                    "in_app": false
+                  }
+                ]
+              }
+            }
+          ]
+        }
+      },
+      {
+        "platform": "go",
+        "exception": {
+          "values": [
+            {
+              "type": "Fault",
+              "value": "late",
+              "stacktrace": {
+                "frames": [
+                  {
+                    "filename": "/shop/orders.go",
+                    "function": "charge",
+                    "in_app": true,
+                    "context_line": "submit(order)",
+                    "lineno": 12
+                  },
+                  {
+                    "filename": "queue.go",
+                    "function": "dispatch",
+                    "in_app": false
+                  }
+                ]
+              }
+            }
+          ]
+        }
+      }
+    ],
+    "same": true,
+    "answers": [
+      {
+        "title": "Fault: late",
+        "culprit": "/shop/orders.go in charge",
+        "variants": [
+          "app",
+          "system"
+        ]
+      },
+      {
+        "title": "Fault: late",
+        "culprit": "/shop/orders.go in charge",
+        "variants": [
+          "app",
+          "system"
+        ]
+      }
+    ]
+  },
+  {
+    "name": "go code",
+    "events": [
+      {
+        "platform": "go",
+        "exception": {
+          "values": [
+            {
+              "type": "Fault",
+              "value": "late",
+              "stacktrace": {
+                "frames": [
+                  {
+                    "filename": "/shop/orders.go",
+                    "function": "charge",
+                    "in_app": true,
+                    "context_line": "submit(order)",
+                    "lineno": 8
+                  },
+                  {
+                    "filename": "queue.go",
+                    "function": "dispatch",
+                    "in_app": false
+                  }
+                ]
+              }
+            }
+          ]
+        }
+      },
+      {
+        "platform": "go",
+        "exception": {
+          "values": [
+            {
+              "type": "Fault",
+              "value": "late",
+              "stacktrace": {
+                "frames": [
+                  {
+                    "filename": "/shop/orders.go",
+                    "function": "charge",
+                    "in_app": true,
+                    "context_line": "cancel(order)",
+                    "lineno": 8
+                  },
+                  {
+                    "filename": "queue.go",
+                    "function": "dispatch",
+                    "in_app": false
+                  }
+                ]
+              }
+            }
+          ]
+        }
+      }
+    ],
+    "same": true,
+    "answers": [
+      {
+        "title": "Fault: late",
+        "culprit": "/shop/orders.go in charge",
+        "variants": [
+          "app",
+          "system"
+        ]
+      },
+      {
+        "title": "Fault: late",
+        "culprit": "/shop/orders.go in charge",
+        "variants": [
+          "app",
+          "system"
+        ]
+      }
+    ]
+  },
+  {
+    "name": "go type",
+    "events": [
+      {
+        "platform": "go",
+        "exception": {
+          "values": [
+            {
+              "type": "Fault",
+              "value": "late",
+              "stacktrace": {
+                "frames": [
+                  {
+                    "filename": "/shop/orders.go",
+                    "function": "charge",
+                    "in_app": true,
+                    "context_line": "submit(order)",
+                    "lineno": 8
+                  },
+                  {
+                    "filename": "queue.go",
+                    "function": "dispatch",
+                    "in_app": false
+                  }
+                ]
+              }
+            }
+          ]
+        }
+      },
+      {
+        "platform": "go",
+        "exception": {
+          "values": [
+            {
+              "type": "Abort",
+              "value": "late",
+              "stacktrace": {
+                "frames": [
+                  {
+                    "filename": "/shop/orders.go",
+                    "function": "charge",
+                    "in_app": true,
+                    "context_line": "submit(order)",
+                    "lineno": 8
+                  },
+                  {
+                    "filename": "queue.go",
+                    "function": "dispatch",
+                    "in_app": false
+                  }
+                ]
+              }
+            }
+          ]
+        }
+      }
+    ],
+    "same": false,
+    "answers": [
+      {
+        "title": "Fault: late",
+        "culprit": "/shop/orders.go in charge",
+        "variants": [
+          "app",
+          "system"
+        ]
+      },
+      {
+        "title": "Abort: late",
+        "culprit": "/shop/orders.go in charge",
+        "variants": [
+          "app",
+          "system"
+        ]
+      }
+    ]
+  },
+  {
+    "name": "go caller",
+    "events": [
+      {
+        "platform": "go",
+        "exception": {
+          "values": [
+            {
+              "type": "Fault",
+              "value": "late",
+              "stacktrace": {
+                "frames": [
+                  {
+                    "filename": "/shop/orders.go",
+                    "function": "charge",
+                    "in_app": true,
+                    "context_line": "submit(order)",
+                    "lineno": 8
+                  },
+                  {
+                    "filename": "queue.go",
+                    "function": "dispatch",
+                    "in_app": false
+                  }
+                ]
+              }
+            }
+          ]
+        }
+      },
+      {
+        "platform": "go",
+        "exception": {
+          "values": [
+            {
+              "type": "Fault",
+              "value": "late",
+              "stacktrace": {
+                "frames": [
+                  {
+                    "filename": "/shop/orders.go",
+                    "function": "refund",
+                    "in_app": true,
+                    "context_line": "submit(order)",
+                    "lineno": 8
+                  },
+                  {
+                    "filename": "queue.go",
+                    "function": "dispatch",
+                    "in_app": false
+                  }
+                ]
+              }
+            }
+          ]
+        }
+      }
+    ],
+    "same": false,
+    "answers": [
+      {
+        "title": "Fault: late",
+        "culprit": "/shop/orders.go in charge",
+        "variants": [
+          "app",
+          "system"
+        ]
+      },
+      {
+        "title": "Fault: late",
+        "culprit": "/shop/orders.go in refund",
+        "variants": [
+          "app",
+          "system"
+        ]
+      }
+    ]
+  },
+  {
+    "name": "go library",
+    "events": [
+      {
+        "platform": "go",
+        "exception": {
+          "values": [
+            {
+              "type": "Fault",
+              "value": "late",
+              "stacktrace": {
+                "frames": [
+                  {
+                    "filename": "/shop/orders.go",
+                    "function": "charge",
+                    "in_app": true,
+                    "context_line": "submit(order)",
+                    "lineno": 8
+                  },
+                  {
+                    "filename": "queue.go",
+                    "function": "dispatch",
+                    "in_app": false
+                  }
+                ]
+              }
+            }
+          ]
+        }
+      },
+      {
+        "platform": "go",
+        "exception": {
+          "values": [
+            {
+              "type": "Fault",
+              "value": "late",
+              "stacktrace": {
+                "frames": [
+                  {
+                    "filename": "/shop/orders.go",
+                    "function": "charge",
+                    "in_app": true,
+                    "context_line": "submit(order)",
+                    "lineno": 8
+                  },
+                  {
+                    "filename": "queue.go",
+                    "function": "invoke",
+                    "in_app": false
+                  }
+                ]
+              }
+            }
+          ]
+        }
+      }
+    ],
+    "same": true,
+    "answers": [
+      {
+        "title": "Fault: late",
+        "culprit": "/shop/orders.go in charge",
+        "variants": [
+          "app",
+          "system"
+        ]
+      },
+      {
+        "title": "Fault: late",
+        "culprit": "/shop/orders.go in charge",
+        "variants": [
+          "app",
+          "system"
+        ]
+      }
+    ]
+  },
+  {
+    "name": "go classification",
+    "events": [
+      {
+        "platform": "go",
+        "exception": {
+          "values": [
+            {
+              "type": "Fault",
+              "value": "late",
+              "stacktrace": {
+                "frames": [
+                  {
+                    "filename": "/shop/orders.go",
+                    "function": "charge",
+                    "in_app": true,
+                    "context_line": "submit(order)",
+                    "lineno": 8
+                  },
+                  {
+                    "filename": "queue.go",
+                    "function": "dispatch",
+                    "in_app": false
+                  }
+                ]
+              }
+            }
+          ]
+        }
+      },
+      {
+        "platform": "go",
+        "exception": {
+          "values": [
+            {
+              "type": "Fault",
+              "value": "late",
+              "stacktrace": {
+                "frames": [
+                  {
+                    "filename": "/shop/orders.go",
+                    "function": "charge",
+                    "in_app": true,
+                    "context_line": "submit(order)",
+                    "lineno": 8
+                  },
+                  {
+                    "filename": "queue.go",
+                    "function": "dispatch",
+                    "in_app": true
+                  }
+                ]
+              }
+            }
+          ]
+        }
+      }
+    ],
+    "same": true,
+    "answers": [
+      {
+        "title": "Fault: late",
+        "culprit": "/shop/orders.go in charge",
+        "variants": [
+          "app",
+          "system"
+        ]
+      },
+      {
+        "title": "Fault: late",
+        "culprit": "queue.go in dispatch",
+        "variants": [
+          "app"
+        ]
+      }
+    ]
+  },
+  {
+    "name": "go recursion",
+    "events": [
+      {
+        "platform": "go",
+        "exception": {
+          "values": [
+            {
+              "type": "Fault",
+              "value": "late",
+              "stacktrace": {
+                "frames": [
+                  {
+                    "filename": "/shop/orders.go",
+                    "function": "charge",
+                    "in_app": true,
+                    "context_line": "submit(order)",
+                    "lineno": 8
+                  },
+                  {
+                    "filename": "queue.go",
+                    "function": "dispatch",
+                    "in_app": false
+                  }
+                ]
+              }
+            }
+          ]
+        }
+      },
+      {
+        "platform": "go",
+        "exception": {
+          "values": [
+            {
+              "type": "Fault",
+              "value": "late",
+              "stacktrace": {
+                "frames": [
+                  {
+                    "filename": "/shop/orders.go",
+                    "function": "charge",
+                    "in_app": true,
+                    "context_line": "submit(order)",
+                    "lineno": 8
+                  },
+                  {
+                    "filename": "/shop/orders.go",
+                    "function": "charge",
+                    "in_app": true,
+                    "context_line": "submit(order)",
+                    "lineno": 8
+                  },
+                  {
+                    "filename": "queue.go",
+                    "function": "dispatch",
+                    "in_app": false
+                  }
+                ]
+              }
+            }
+          ]
+        }
+      }
+    ],
+    "same": true,
+    "answers": [
+      {
+        "title": "Fault: late",
+        "culprit": "/shop/orders.go in charge",
+        "variants": [
+          "app",
+          "system"
+        ]
+      },
+      {
+        "title": "Fault: late",
+        "culprit": "/shop/orders.go in charge",
+        "variants": [
+          "app",
+          "system"
+        ]
+      }
+    ]
+  },
+  {
+    "name": "go system",
+    "events": [
+      {
+        "platform": "go",
+        "exception": {
+          "values": [
+            {
+              "type": "Fault",
+              "value": "late",
+              "stacktrace": {
+                "frames": [
+                  {
+                    "filename": "/shop/orders.go",
+                    "function": "charge",
+                    "in_app": true,
+                    "context_line": "submit(order)",
+                    "lineno": 8
+                  },
+                  {
+                    "filename": "queue.go",
+                    "function": "dispatch",
+                    "in_app": false
+                  }
+                ]
+              }
+            }
+          ]
+        }
+      },
+      {
+        "platform": "go",
+        "exception": {
+          "values": [
+            {
+              "type": "Fault",
+              "value": "late",
+              "stacktrace": {
+                "frames": [
+                  {
+                    "filename": "/shop/orders.go",
+                    "function": "charge",
+                    "in_app": false,
+                    "context_line": "submit(order)",
+                    "lineno": 8
+                  },
+                  {
+                    "filename": "queue.go",
+                    "function": "dispatch",
+                    "in_app": false
+                  }
+                ]
+              }
+            }
+          ]
+        }
+      }
+    ],
+    "same": true,
+    "answers": [
+      {
+        "title": "Fault: late",
+        "culprit": "/shop/orders.go in charge",
+        "variants": [
+          "app",
+          "system"
+        ]
+      },
+      {
+        "title": "Fault: late",
+        "culprit": "queue.go in dispatch",
+        "variants": [
+          "system"
+        ]
+      }
+    ]
+  },
+  {
+    "name": "java value",
+    "events": [
+      {
+        "platform": "java",
+        "exception": {
+          "values": [
+            {
+              "type": "Fault",
+              "value": "late",
+              "stacktrace": {
+                "frames": [
+                  {
+                    "filename": "/shop/orders.java",
+                    "function": "charge",
+                    "in_app": true,
+                    "context_line": "submit(order)",
+                    "lineno": 8
+                  },
+                  {
+                    "filename": "queue.java",
+                    "function": "dispatch",
+                    "in_app": false
+                  }
+                ]
+              }
+            }
+          ]
+        }
+      },
+      {
+        "platform": "java",
+        "exception": {
+          "values": [
+            {
+              "type": "Fault",
+              "value": "urgent",
+              "stacktrace": {
+                "frames": [
+                  {
+                    "filename": "/shop/orders.java",
+                    "function": "charge",
+                    "in_app": true,
+                    "context_line": "submit(order)",
+                    "lineno": 8
+                  },
+                  {
+                    "filename": "queue.java",
+                    "function": "dispatch",
+                    "in_app": false
+                  }
+                ]
+              }
+            }
+          ]
+        }
+      }
+    ],
+    "same": true,
+    "answers": [
+      {
+        "title": "Fault: late",
+        "culprit": "/shop/orders.java in charge",
+        "variants": [
+          "app",
+          "system"
+        ]
+      },
+      {
+        "title": "Fault: urgent",
+        "culprit": "/shop/orders.java in charge",
+        "variants": [
+          "app",
+          "system"
+        ]
+      }
+    ]
+  },
+  {
+    "name": "java transaction",
+    "events": [
+      {
+        "platform": "java",
+        "exception": {
+          "values": [
+            {
+              "type": "Fault",
+              "value": "late",
+              "stacktrace": {
+                "frames": [
+                  {
+                    "filename": "/shop/orders.java",
+                    "function": "charge",
+                    "in_app": true,
+                    "context_line": "submit(order)",
+                    "lineno": 8
+                  },
+                  {
+                    "filename": "queue.java",
+                    "function": "dispatch",
+                    "in_app": false
+                  }
+                ]
+              }
+            }
+          ]
+        }
+      },
+      {
+        "platform": "java",
+        "exception": {
+          "values": [
+            {
+              "type": "Fault",
+              "value": "late",
+              "stacktrace": {
+                "frames": [
+                  {
+                    "filename": "/shop/orders.java",
+                    "function": "charge",
+                    "in_app": true,
+                    "context_line": "submit(order)",
+                    "lineno": 8
+                  },
+                  {
+                    "filename": "queue.java",
+                    "function": "dispatch",
+                    "in_app": false
+                  }
+                ]
+              }
+            }
+          ]
+        },
+        "transaction": "POST /cart"
+      }
+    ],
+    "same": true,
+    "answers": [
+      {
+        "title": "Fault: late",
+        "culprit": "/shop/orders.java in charge",
+        "variants": [
+          "app",
+          "system"
+        ]
+      },
+      {
+        "title": "Fault: late",
+        "culprit": "POST /cart",
+        "variants": [
+          "app",
+          "system"
+        ]
+      }
+    ]
+  },
+  {
+    "name": "java line",
+    "events": [
+      {
+        "platform": "java",
+        "exception": {
+          "values": [
+            {
+              "type": "Fault",
+              "value": "late",
+              "stacktrace": {
+                "frames": [
+                  {
+                    "filename": "/shop/orders.java",
+                    "function": "charge",
+                    "in_app": true,
+                    "context_line": "submit(order)",
+                    "lineno": 8
+                  },
+                  {
+                    "filename": "queue.java",
+                    "function": "dispatch",
+                    "in_app": false
+                  }
+                ]
+              }
+            }
+          ]
+        }
+      },
+      {
+        "platform": "java",
+        "exception": {
+          "values": [
+            {
+              "type": "Fault",
+              "value": "late",
+              "stacktrace": {
+                "frames": [
+                  {
+                    "filename": "/shop/orders.java",
+                    "function": "charge",
+                    "in_app": true,
+                    "context_line": "submit(order)",
+                    "lineno": 12
+                  },
+                  {
+                    "filename": "queue.java",
+                    "function": "dispatch",
+                    "in_app": false
+                  }
+                ]
+              }
+            }
+          ]
+        }
+      }
+    ],
+    "same": true,
+    "answers": [
+      {
+        "title": "Fault: late",
+        "culprit": "/shop/orders.java in charge",
+        "variants": [
+          "app",
+          "system"
+        ]
+      },
+      {
+        "title": "Fault: late",
+        "culprit": "/shop/orders.java in charge",
+        "variants": [
+          "app",
+          "system"
+        ]
+      }
+    ]
+  },
+  {
+    "name": "java code",
+    "events": [
+      {
+        "platform": "java",
+        "exception": {
+          "values": [
+            {
+              "type": "Fault",
+              "value": "late",
+              "stacktrace": {
+                "frames": [
+                  {
+                    "filename": "/shop/orders.java",
+                    "function": "charge",
+                    "in_app": true,
+                    "context_line": "submit(order)",
+                    "lineno": 8
+                  },
+                  {
+                    "filename": "queue.java",
+                    "function": "dispatch",
+                    "in_app": false
+                  }
+                ]
+              }
+            }
+          ]
+        }
+      },
+      {
+        "platform": "java",
+        "exception": {
+          "values": [
+            {
+              "type": "Fault",
+              "value": "late",
+              "stacktrace": {
+                "frames": [
+                  {
+                    "filename": "/shop/orders.java",
+                    "function": "charge",
+                    "in_app": true,
+                    "context_line": "cancel(order)",
+                    "lineno": 8
+                  },
+                  {
+                    "filename": "queue.java",
+                    "function": "dispatch",
+                    "in_app": false
+                  }
+                ]
+              }
+            }
+          ]
+        }
+      }
+    ],
+    "same": true,
+    "answers": [
+      {
+        "title": "Fault: late",
+        "culprit": "/shop/orders.java in charge",
+        "variants": [
+          "app",
+          "system"
+        ]
+      },
+      {
+        "title": "Fault: late",
+        "culprit": "/shop/orders.java in charge",
+        "variants": [
+          "app",
+          "system"
+        ]
+      }
+    ]
+  },
+  {
+    "name": "java type",
+    "events": [
+      {
+        "platform": "java",
+        "exception": {
+          "values": [
+            {
+              "type": "Fault",
+              "value": "late",
+              "stacktrace": {
+                "frames": [
+                  {
+                    "filename": "/shop/orders.java",
+                    "function": "charge",
+                    "in_app": true,
+                    "context_line": "submit(order)",
+                    "lineno": 8
+                  },
+                  {
+                    "filename": "queue.java",
+                    "function": "dispatch",
+                    "in_app": false
+                  }
+                ]
+              }
+            }
+          ]
+        }
+      },
+      {
+        "platform": "java",
+        "exception": {
+          "values": [
+            {
+              "type": "Abort",
+              "value": "late",
+              "stacktrace": {
+                "frames": [
+                  {
+                    "filename": "/shop/orders.java",
+                    "function": "charge",
+                    "in_app": true,
+                    "context_line": "submit(order)",
+                    "lineno": 8
+                  },
+                  {
+                    "filename": "queue.java",
+                    "function": "dispatch",
+                    "in_app": false
+                  }
+                ]
+              }
+            }
+          ]
+        }
+      }
+    ],
+    "same": false,
+    "answers": [
+      {
+        "title": "Fault: late",
+        "culprit": "/shop/orders.java in charge",
+        "variants": [
+          "app",
+          "system"
+        ]
+      },
+      {
+        "title": "Abort: late",
+        "culprit": "/shop/orders.java in charge",
+        "variants": [
+          "app",
+          "system"
+        ]
+      }
+    ]
+  },
+  {
+    "name": "java caller",
+    "events": [
+      {
+        "platform": "java",
+        "exception": {
+          "values": [
+            {
+              "type": "Fault",
+              "value": "late",
+              "stacktrace": {
+                "frames": [
+                  {
+                    "filename": "/shop/orders.java",
+                    "function": "charge",
+                    "in_app": true,
+                    "context_line": "submit(order)",
+                    "lineno": 8
+                  },
+                  {
+                    "filename": "queue.java",
+                    "function": "dispatch",
+                    "in_app": false
+                  }
+                ]
+              }
+            }
+          ]
+        }
+      },
+      {
+        "platform": "java",
+        "exception": {
+          "values": [
+            {
+              "type": "Fault",
+              "value": "late",
+              "stacktrace": {
+                "frames": [
+                  {
+                    "filename": "/shop/orders.java",
+                    "function": "refund",
+                    "in_app": true,
+                    "context_line": "submit(order)",
+                    "lineno": 8
+                  },
+                  {
+                    "filename": "queue.java",
+                    "function": "dispatch",
+                    "in_app": false
+                  }
+                ]
+              }
+            }
+          ]
+        }
+      }
+    ],
+    "same": false,
+    "answers": [
+      {
+        "title": "Fault: late",
+        "culprit": "/shop/orders.java in charge",
+        "variants": [
+          "app",
+          "system"
+        ]
+      },
+      {
+        "title": "Fault: late",
+        "culprit": "/shop/orders.java in refund",
+        "variants": [
+          "app",
+          "system"
+        ]
+      }
+    ]
+  },
+  {
+    "name": "java library",
+    "events": [
+      {
+        "platform": "java",
+        "exception": {
+          "values": [
+            {
+              "type": "Fault",
+              "value": "late",
+              "stacktrace": {
+                "frames": [
+                  {
+                    "filename": "/shop/orders.java",
+                    "function": "charge",
+                    "in_app": true,
+                    "context_line": "submit(order)",
+                    "lineno": 8
+                  },
+                  {
+                    "filename": "queue.java",
+                    "function": "dispatch",
+                    "in_app": false
+                  }
+                ]
+              }
+            }
+          ]
+        }
+      },
+      {
+        "platform": "java",
+        "exception": {
+          "values": [
+            {
+              "type": "Fault",
+              "value": "late",
+              "stacktrace": {
+                "frames": [
+                  {
+                    "filename": "/shop/orders.java",
+                    "function": "charge",
+                    "in_app": true,
+                    "context_line": "submit(order)",
+                    "lineno": 8
+                  },
+                  {
+                    "filename": "queue.java",
+                    "function": "invoke",
+                    "in_app": false
+                  }
+                ]
+              }
+            }
+          ]
+        }
+      }
+    ],
+    "same": true,
+    "answers": [
+      {
+        "title": "Fault: late",
+        "culprit": "/shop/orders.java in charge",
+        "variants": [
+          "app",
+          "system"
+        ]
+      },
+      {
+        "title": "Fault: late",
+        "culprit": "/shop/orders.java in charge",
+        "variants": [
+          "app",
+          "system"
+        ]
+      }
+    ]
+  },
+  {
+    "name": "java classification",
+    "events": [
+      {
+        "platform": "java",
+        "exception": {
+          "values": [
+            {
+              "type": "Fault",
+              "value": "late",
+              "stacktrace": {
+                "frames": [
+                  {
+                    "filename": "/shop/orders.java",
+                    "function": "charge",
+                    "in_app": true,
+                    "context_line": "submit(order)",
+                    "lineno": 8
+                  },
+                  {
+                    "filename": "queue.java",
+                    "function": "dispatch",
+                    "in_app": false
+                  }
+                ]
+              }
+            }
+          ]
+        }
+      },
+      {
+        "platform": "java",
+        "exception": {
+          "values": [
+            {
+              "type": "Fault",
+              "value": "late",
+              "stacktrace": {
+                "frames": [
+                  {
+                    "filename": "/shop/orders.java",
+                    "function": "charge",
+                    "in_app": true,
+                    "context_line": "submit(order)",
+                    "lineno": 8
+                  },
+                  {
+                    "filename": "queue.java",
+                    "function": "dispatch",
+                    "in_app": true
+                  }
+                ]
+              }
+            }
+          ]
+        }
+      }
+    ],
+    "same": true,
+    "answers": [
+      {
+        "title": "Fault: late",
+        "culprit": "/shop/orders.java in charge",
+        "variants": [
+          "app",
+          "system"
+        ]
+      },
+      {
+        "title": "Fault: late",
+        "culprit": "queue.java in dispatch",
+        "variants": [
+          "app"
+        ]
+      }
+    ]
+  },
+  {
+    "name": "java recursion",
+    "events": [
+      {
+        "platform": "java",
+        "exception": {
+          "values": [
+            {
+              "type": "Fault",
+              "value": "late",
+              "stacktrace": {
+                "frames": [
+                  {
+                    "filename": "/shop/orders.java",
+                    "function": "charge",
+                    "in_app": true,
+                    "context_line": "submit(order)",
+                    "lineno": 8
+                  },
+                  {
+                    "filename": "queue.java",
+                    "function": "dispatch",
+                    "in_app": false
+                  }
+                ]
+              }
+            }
+          ]
+        }
+      },
+      {
+        "platform": "java",
+        "exception": {
+          "values": [
+            {
+              "type": "Fault",
+              "value": "late",
+              "stacktrace": {
+                "frames": [
+                  {
+                    "filename": "/shop/orders.java",
+                    "function": "charge",
+                    "in_app": true,
+                    "context_line": "submit(order)",
+                    "lineno": 8
+                  },
+                  {
+                    "filename": "/shop/orders.java",
+                    "function": "charge",
+                    "in_app": true,
+                    "context_line": "submit(order)",
+                    "lineno": 8
+                  },
+                  {
+                    "filename": "queue.java",
+                    "function": "dispatch",
+                    "in_app": false
+                  }
+                ]
+              }
+            }
+          ]
+        }
+      }
+    ],
+    "same": true,
+    "answers": [
+      {
+        "title": "Fault: late",
+        "culprit": "/shop/orders.java in charge",
+        "variants": [
+          "app",
+          "system"
+        ]
+      },
+      {
+        "title": "Fault: late",
+        "culprit": "/shop/orders.java in charge",
+        "variants": [
+          "app",
+          "system"
+        ]
+      }
+    ]
+  },
+  {
+    "name": "java system",
+    "events": [
+      {
+        "platform": "java",
+        "exception": {
+          "values": [
+            {
+              "type": "Fault",
+              "value": "late",
+              "stacktrace": {
+                "frames": [
+                  {
+                    "filename": "/shop/orders.java",
+                    "function": "charge",
+                    "in_app": true,
+                    "context_line": "submit(order)",
+                    "lineno": 8
+                  },
+                  {
+                    "filename": "queue.java",
+                    "function": "dispatch",
+                    "in_app": false
+                  }
+                ]
+              }
+            }
+          ]
+        }
+      },
+      {
+        "platform": "java",
+        "exception": {
+          "values": [
+            {
+              "type": "Fault",
+              "value": "late",
+              "stacktrace": {
+                "frames": [
+                  {
+                    "filename": "/shop/orders.java",
+                    "function": "charge",
+                    "in_app": false,
+                    "context_line": "submit(order)",
+                    "lineno": 8
+                  },
+                  {
+                    "filename": "queue.java",
+                    "function": "dispatch",
+                    "in_app": false
+                  }
+                ]
+              }
+            }
+          ]
+        }
+      }
+    ],
+    "same": true,
+    "answers": [
+      {
+        "title": "Fault: late",
+        "culprit": "/shop/orders.java in charge",
+        "variants": [
+          "app",
+          "system"
+        ]
+      },
+      {
+        "title": "Fault: late",
+        "culprit": "queue.java in dispatch",
+        "variants": [
+          "system"
+        ]
+      }
+    ]
+  },
+  {
+    "name": "ruby value",
+    "events": [
+      {
+        "platform": "ruby",
+        "exception": {
+          "values": [
+            {
+              "type": "Fault",
+              "value": "late",
+              "stacktrace": {
+                "frames": [
+                  {
+                    "filename": "/shop/orders.rb",
+                    "function": "charge",
+                    "in_app": true,
+                    "context_line": "submit(order)",
+                    "lineno": 8
+                  },
+                  {
+                    "filename": "queue.rb",
+                    "function": "dispatch",
+                    "in_app": false
+                  }
+                ]
+              }
+            }
+          ]
+        }
+      },
+      {
+        "platform": "ruby",
+        "exception": {
+          "values": [
+            {
+              "type": "Fault",
+              "value": "urgent",
+              "stacktrace": {
+                "frames": [
+                  {
+                    "filename": "/shop/orders.rb",
+                    "function": "charge",
+                    "in_app": true,
+                    "context_line": "submit(order)",
+                    "lineno": 8
+                  },
+                  {
+                    "filename": "queue.rb",
+                    "function": "dispatch",
+                    "in_app": false
+                  }
+                ]
+              }
+            }
+          ]
+        }
+      }
+    ],
+    "same": true,
+    "answers": [
+      {
+        "title": "Fault: late",
+        "culprit": "/shop/orders.rb in charge",
+        "variants": [
+          "app",
+          "system"
+        ]
+      },
+      {
+        "title": "Fault: urgent",
+        "culprit": "/shop/orders.rb in charge",
+        "variants": [
+          "app",
+          "system"
+        ]
+      }
+    ]
+  },
+  {
+    "name": "ruby transaction",
+    "events": [
+      {
+        "platform": "ruby",
+        "exception": {
+          "values": [
+            {
+              "type": "Fault",
+              "value": "late",
+              "stacktrace": {
+                "frames": [
+                  {
+                    "filename": "/shop/orders.rb",
+                    "function": "charge",
+                    "in_app": true,
+                    "context_line": "submit(order)",
+                    "lineno": 8
+                  },
+                  {
+                    "filename": "queue.rb",
+                    "function": "dispatch",
+                    "in_app": false
+                  }
+                ]
+              }
+            }
+          ]
+        }
+      },
+      {
+        "platform": "ruby",
+        "exception": {
+          "values": [
+            {
+              "type": "Fault",
+              "value": "late",
+              "stacktrace": {
+                "frames": [
+                  {
+                    "filename": "/shop/orders.rb",
+                    "function": "charge",
+                    "in_app": true,
+                    "context_line": "submit(order)",
+                    "lineno": 8
+                  },
+                  {
+                    "filename": "queue.rb",
+                    "function": "dispatch",
+                    "in_app": false
+                  }
+                ]
+              }
+            }
+          ]
+        },
+        "transaction": "POST /cart"
+      }
+    ],
+    "same": true,
+    "answers": [
+      {
+        "title": "Fault: late",
+        "culprit": "/shop/orders.rb in charge",
+        "variants": [
+          "app",
+          "system"
+        ]
+      },
+      {
+        "title": "Fault: late",
+        "culprit": "POST /cart",
+        "variants": [
+          "app",
+          "system"
+        ]
+      }
+    ]
+  },
+  {
+    "name": "ruby line",
+    "events": [
+      {
+        "platform": "ruby",
+        "exception": {
+          "values": [
+            {
+              "type": "Fault",
+              "value": "late",
+              "stacktrace": {
+                "frames": [
+                  {
+                    "filename": "/shop/orders.rb",
+                    "function": "charge",
+                    "in_app": true,
+                    "context_line": "submit(order)",
+                    "lineno": 8
+                  },
+                  {
+                    "filename": "queue.rb",
+                    "function": "dispatch",
+                    "in_app": false
+                  }
+                ]
+              }
+            }
+          ]
+        }
+      },
+      {
+        "platform": "ruby",
+        "exception": {
+          "values": [
+            {
+              "type": "Fault",
+              "value": "late",
+              "stacktrace": {
+                "frames": [
+                  {
+                    "filename": "/shop/orders.rb",
+                    "function": "charge",
+                    "in_app": true,
+                    "context_line": "submit(order)",
+                    "lineno": 12
+                  },
+                  {
+                    "filename": "queue.rb",
+                    "function": "dispatch",
+                    "in_app": false
+                  }
+                ]
+              }
+            }
+          ]
+        }
+      }
+    ],
+    "same": true,
+    "answers": [
+      {
+        "title": "Fault: late",
+        "culprit": "/shop/orders.rb in charge",
+        "variants": [
+          "app",
+          "system"
+        ]
+      },
+      {
+        "title": "Fault: late",
+        "culprit": "/shop/orders.rb in charge",
+        "variants": [
+          "app",
+          "system"
+        ]
+      }
+    ]
+  },
+  {
+    "name": "ruby code",
+    "events": [
+      {
+        "platform": "ruby",
+        "exception": {
+          "values": [
+            {
+              "type": "Fault",
+              "value": "late",
+              "stacktrace": {
+                "frames": [
+                  {
+                    "filename": "/shop/orders.rb",
+                    "function": "charge",
+                    "in_app": true,
+                    "context_line": "submit(order)",
+                    "lineno": 8
+                  },
+                  {
+                    "filename": "queue.rb",
+                    "function": "dispatch",
+                    "in_app": false
+                  }
+                ]
+              }
+            }
+          ]
+        }
+      },
+      {
+        "platform": "ruby",
+        "exception": {
+          "values": [
+            {
+              "type": "Fault",
+              "value": "late",
+              "stacktrace": {
+                "frames": [
+                  {
+                    "filename": "/shop/orders.rb",
+                    "function": "charge",
+                    "in_app": true,
+                    "context_line": "cancel(order)",
+                    "lineno": 8
+                  },
+                  {
+                    "filename": "queue.rb",
+                    "function": "dispatch",
+                    "in_app": false
+                  }
+                ]
+              }
+            }
+          ]
+        }
+      }
+    ],
+    "same": false,
+    "answers": [
+      {
+        "title": "Fault: late",
+        "culprit": "/shop/orders.rb in charge",
+        "variants": [
+          "app",
+          "system"
+        ]
+      },
+      {
+        "title": "Fault: late",
+        "culprit": "/shop/orders.rb in charge",
+        "variants": [
+          "app",
+          "system"
+        ]
+      }
+    ]
+  },
+  {
+    "name": "ruby type",
+    "events": [
+      {
+        "platform": "ruby",
+        "exception": {
+          "values": [
+            {
+              "type": "Fault",
+              "value": "late",
+              "stacktrace": {
+                "frames": [
+                  {
+                    "filename": "/shop/orders.rb",
+                    "function": "charge",
+                    "in_app": true,
+                    "context_line": "submit(order)",
+                    "lineno": 8
+                  },
+                  {
+                    "filename": "queue.rb",
+                    "function": "dispatch",
+                    "in_app": false
+                  }
+                ]
+              }
+            }
+          ]
+        }
+      },
+      {
+        "platform": "ruby",
+        "exception": {
+          "values": [
+            {
+              "type": "Abort",
+              "value": "late",
+              "stacktrace": {
+                "frames": [
+                  {
+                    "filename": "/shop/orders.rb",
+                    "function": "charge",
+                    "in_app": true,
+                    "context_line": "submit(order)",
+                    "lineno": 8
+                  },
+                  {
+                    "filename": "queue.rb",
+                    "function": "dispatch",
+                    "in_app": false
+                  }
+                ]
+              }
+            }
+          ]
+        }
+      }
+    ],
+    "same": false,
+    "answers": [
+      {
+        "title": "Fault: late",
+        "culprit": "/shop/orders.rb in charge",
+        "variants": [
+          "app",
+          "system"
+        ]
+      },
+      {
+        "title": "Abort: late",
+        "culprit": "/shop/orders.rb in charge",
+        "variants": [
+          "app",
+          "system"
+        ]
+      }
+    ]
+  },
+  {
+    "name": "ruby caller",
+    "events": [
+      {
+        "platform": "ruby",
+        "exception": {
+          "values": [
+            {
+              "type": "Fault",
+              "value": "late",
+              "stacktrace": {
+                "frames": [
+                  {
+                    "filename": "/shop/orders.rb",
+                    "function": "charge",
+                    "in_app": true,
+                    "context_line": "submit(order)",
+                    "lineno": 8
+                  },
+                  {
+                    "filename": "queue.rb",
+                    "function": "dispatch",
+                    "in_app": false
+                  }
+                ]
+              }
+            }
+          ]
+        }
+      },
+      {
+        "platform": "ruby",
+        "exception": {
+          "values": [
+            {
+              "type": "Fault",
+              "value": "late",
+              "stacktrace": {
+                "frames": [
+                  {
+                    "filename": "/shop/orders.rb",
+                    "function": "refund",
+                    "in_app": true,
+                    "context_line": "submit(order)",
+                    "lineno": 8
+                  },
+                  {
+                    "filename": "queue.rb",
+                    "function": "dispatch",
+                    "in_app": false
+                  }
+                ]
+              }
+            }
+          ]
+        }
+      }
+    ],
+    "same": false,
+    "answers": [
+      {
+        "title": "Fault: late",
+        "culprit": "/shop/orders.rb in charge",
+        "variants": [
+          "app",
+          "system"
+        ]
+      },
+      {
+        "title": "Fault: late",
+        "culprit": "/shop/orders.rb in refund",
+        "variants": [
+          "app",
+          "system"
+        ]
+      }
+    ]
+  },
+  {
+    "name": "ruby library",
+    "events": [
+      {
+        "platform": "ruby",
+        "exception": {
+          "values": [
+            {
+              "type": "Fault",
+              "value": "late",
+              "stacktrace": {
+                "frames": [
+                  {
+                    "filename": "/shop/orders.rb",
+                    "function": "charge",
+                    "in_app": true,
+                    "context_line": "submit(order)",
+                    "lineno": 8
+                  },
+                  {
+                    "filename": "queue.rb",
+                    "function": "dispatch",
+                    "in_app": false
+                  }
+                ]
+              }
+            }
+          ]
+        }
+      },
+      {
+        "platform": "ruby",
+        "exception": {
+          "values": [
+            {
+              "type": "Fault",
+              "value": "late",
+              "stacktrace": {
+                "frames": [
+                  {
+                    "filename": "/shop/orders.rb",
+                    "function": "charge",
+                    "in_app": true,
+                    "context_line": "submit(order)",
+                    "lineno": 8
+                  },
+                  {
+                    "filename": "queue.rb",
+                    "function": "invoke",
+                    "in_app": false
+                  }
+                ]
+              }
+            }
+          ]
+        }
+      }
+    ],
+    "same": true,
+    "answers": [
+      {
+        "title": "Fault: late",
+        "culprit": "/shop/orders.rb in charge",
+        "variants": [
+          "app",
+          "system"
+        ]
+      },
+      {
+        "title": "Fault: late",
+        "culprit": "/shop/orders.rb in charge",
+        "variants": [
+          "app",
+          "system"
+        ]
+      }
+    ]
+  },
+  {
+    "name": "ruby classification",
+    "events": [
+      {
+        "platform": "ruby",
+        "exception": {
+          "values": [
+            {
+              "type": "Fault",
+              "value": "late",
+              "stacktrace": {
+                "frames": [
+                  {
+                    "filename": "/shop/orders.rb",
+                    "function": "charge",
+                    "in_app": true,
+                    "context_line": "submit(order)",
+                    "lineno": 8
+                  },
+                  {
+                    "filename": "queue.rb",
+                    "function": "dispatch",
+                    "in_app": false
+                  }
+                ]
+              }
+            }
+          ]
+        }
+      },
+      {
+        "platform": "ruby",
+        "exception": {
+          "values": [
+            {
+              "type": "Fault",
+              "value": "late",
+              "stacktrace": {
+                "frames": [
+                  {
+                    "filename": "/shop/orders.rb",
+                    "function": "charge",
+                    "in_app": true,
+                    "context_line": "submit(order)",
+                    "lineno": 8
+                  },
+                  {
+                    "filename": "queue.rb",
+                    "function": "dispatch",
+                    "in_app": true
+                  }
+                ]
+              }
+            }
+          ]
+        }
+      }
+    ],
+    "same": true,
+    "answers": [
+      {
+        "title": "Fault: late",
+        "culprit": "/shop/orders.rb in charge",
+        "variants": [
+          "app",
+          "system"
+        ]
+      },
+      {
+        "title": "Fault: late",
+        "culprit": "queue.rb in dispatch",
+        "variants": [
+          "app"
+        ]
+      }
+    ]
+  },
+  {
+    "name": "ruby recursion",
+    "events": [
+      {
+        "platform": "ruby",
+        "exception": {
+          "values": [
+            {
+              "type": "Fault",
+              "value": "late",
+              "stacktrace": {
+                "frames": [
+                  {
+                    "filename": "/shop/orders.rb",
+                    "function": "charge",
+                    "in_app": true,
+                    "context_line": "submit(order)",
+                    "lineno": 8
+                  },
+                  {
+                    "filename": "queue.rb",
+                    "function": "dispatch",
+                    "in_app": false
+                  }
+                ]
+              }
+            }
+          ]
+        }
+      },
+      {
+        "platform": "ruby",
+        "exception": {
+          "values": [
+            {
+              "type": "Fault",
+              "value": "late",
+              "stacktrace": {
+                "frames": [
+                  {
+                    "filename": "/shop/orders.rb",
+                    "function": "charge",
+                    "in_app": true,
+                    "context_line": "submit(order)",
+                    "lineno": 8
+                  },
+                  {
+                    "filename": "/shop/orders.rb",
+                    "function": "charge",
+                    "in_app": true,
+                    "context_line": "submit(order)",
+                    "lineno": 8
+                  },
+                  {
+                    "filename": "queue.rb",
+                    "function": "dispatch",
+                    "in_app": false
+                  }
+                ]
+              }
+            }
+          ]
+        }
+      }
+    ],
+    "same": true,
+    "answers": [
+      {
+        "title": "Fault: late",
+        "culprit": "/shop/orders.rb in charge",
+        "variants": [
+          "app",
+          "system"
+        ]
+      },
+      {
+        "title": "Fault: late",
+        "culprit": "/shop/orders.rb in charge",
+        "variants": [
+          "app",
+          "system"
+        ]
+      }
+    ]
+  },
+  {
+    "name": "ruby system",
+    "events": [
+      {
+        "platform": "ruby",
+        "exception": {
+          "values": [
+            {
+              "type": "Fault",
+              "value": "late",
+              "stacktrace": {
+                "frames": [
+                  {
+                    "filename": "/shop/orders.rb",
+                    "function": "charge",
+                    "in_app": true,
+                    "context_line": "submit(order)",
+                    "lineno": 8
+                  },
+                  {
+                    "filename": "queue.rb",
+                    "function": "dispatch",
+                    "in_app": false
+                  }
+                ]
+              }
+            }
+          ]
+        }
+      },
+      {
+        "platform": "ruby",
+        "exception": {
+          "values": [
+            {
+              "type": "Fault",
+              "value": "late",
+              "stacktrace": {
+                "frames": [
+                  {
+                    "filename": "/shop/orders.rb",
+                    "function": "charge",
+                    "in_app": false,
+                    "context_line": "submit(order)",
+                    "lineno": 8
+                  },
+                  {
+                    "filename": "queue.rb",
+                    "function": "dispatch",
+                    "in_app": false
+                  }
+                ]
+              }
+            }
+          ]
+        }
+      }
+    ],
+    "same": true,
+    "answers": [
+      {
+        "title": "Fault: late",
+        "culprit": "/shop/orders.rb in charge",
+        "variants": [
+          "app",
+          "system"
+        ]
+      },
+      {
+        "title": "Fault: late",
+        "culprit": "queue.rb in dispatch",
+        "variants": [
+          "system"
+        ]
+      }
+    ]
+  },
+  {
+    "name": "php value",
+    "events": [
+      {
+        "platform": "php",
+        "exception": {
+          "values": [
+            {
+              "type": "Fault",
+              "value": "late",
+              "stacktrace": {
+                "frames": [
+                  {
+                    "filename": "/shop/orders.php",
+                    "function": "charge",
+                    "in_app": true,
+                    "context_line": "submit(order)",
+                    "lineno": 8
+                  },
+                  {
+                    "filename": "queue.php",
+                    "function": "dispatch",
+                    "in_app": false
+                  }
+                ]
+              }
+            }
+          ]
+        }
+      },
+      {
+        "platform": "php",
+        "exception": {
+          "values": [
+            {
+              "type": "Fault",
+              "value": "urgent",
+              "stacktrace": {
+                "frames": [
+                  {
+                    "filename": "/shop/orders.php",
+                    "function": "charge",
+                    "in_app": true,
+                    "context_line": "submit(order)",
+                    "lineno": 8
+                  },
+                  {
+                    "filename": "queue.php",
+                    "function": "dispatch",
+                    "in_app": false
+                  }
+                ]
+              }
+            }
+          ]
+        }
+      }
+    ],
+    "same": true,
+    "answers": [
+      {
+        "title": "Fault: late",
+        "culprit": "/shop/orders.php in charge",
+        "variants": [
+          "app",
+          "system"
+        ]
+      },
+      {
+        "title": "Fault: urgent",
+        "culprit": "/shop/orders.php in charge",
+        "variants": [
+          "app",
+          "system"
+        ]
+      }
+    ]
+  },
+  {
+    "name": "php transaction",
+    "events": [
+      {
+        "platform": "php",
+        "exception": {
+          "values": [
+            {
+              "type": "Fault",
+              "value": "late",
+              "stacktrace": {
+                "frames": [
+                  {
+                    "filename": "/shop/orders.php",
+                    "function": "charge",
+                    "in_app": true,
+                    "context_line": "submit(order)",
+                    "lineno": 8
+                  },
+                  {
+                    "filename": "queue.php",
+                    "function": "dispatch",
+                    "in_app": false
+                  }
+                ]
+              }
+            }
+          ]
+        }
+      },
+      {
+        "platform": "php",
+        "exception": {
+          "values": [
+            {
+              "type": "Fault",
+              "value": "late",
+              "stacktrace": {
+                "frames": [
+                  {
+                    "filename": "/shop/orders.php",
+                    "function": "charge",
+                    "in_app": true,
+                    "context_line": "submit(order)",
+                    "lineno": 8
+                  },
+                  {
+                    "filename": "queue.php",
+                    "function": "dispatch",
+                    "in_app": false
+                  }
+                ]
+              }
+            }
+          ]
+        },
+        "transaction": "POST /cart"
+      }
+    ],
+    "same": true,
+    "answers": [
+      {
+        "title": "Fault: late",
+        "culprit": "/shop/orders.php in charge",
+        "variants": [
+          "app",
+          "system"
+        ]
+      },
+      {
+        "title": "Fault: late",
+        "culprit": "POST /cart",
+        "variants": [
+          "app",
+          "system"
+        ]
+      }
+    ]
+  },
+  {
+    "name": "php line",
+    "events": [
+      {
+        "platform": "php",
+        "exception": {
+          "values": [
+            {
+              "type": "Fault",
+              "value": "late",
+              "stacktrace": {
+                "frames": [
+                  {
+                    "filename": "/shop/orders.php",
+                    "function": "charge",
+                    "in_app": true,
+                    "context_line": "submit(order)",
+                    "lineno": 8
+                  },
+                  {
+                    "filename": "queue.php",
+                    "function": "dispatch",
+                    "in_app": false
+                  }
+                ]
+              }
+            }
+          ]
+        }
+      },
+      {
+        "platform": "php",
+        "exception": {
+          "values": [
+            {
+              "type": "Fault",
+              "value": "late",
+              "stacktrace": {
+                "frames": [
+                  {
+                    "filename": "/shop/orders.php",
+                    "function": "charge",
+                    "in_app": true,
+                    "context_line": "submit(order)",
+                    "lineno": 12
+                  },
+                  {
+                    "filename": "queue.php",
+                    "function": "dispatch",
+                    "in_app": false
+                  }
+                ]
+              }
+            }
+          ]
+        }
+      }
+    ],
+    "same": true,
+    "answers": [
+      {
+        "title": "Fault: late",
+        "culprit": "/shop/orders.php in charge",
+        "variants": [
+          "app",
+          "system"
+        ]
+      },
+      {
+        "title": "Fault: late",
+        "culprit": "/shop/orders.php in charge",
+        "variants": [
+          "app",
+          "system"
+        ]
+      }
+    ]
+  },
+  {
+    "name": "php code",
+    "events": [
+      {
+        "platform": "php",
+        "exception": {
+          "values": [
+            {
+              "type": "Fault",
+              "value": "late",
+              "stacktrace": {
+                "frames": [
+                  {
+                    "filename": "/shop/orders.php",
+                    "function": "charge",
+                    "in_app": true,
+                    "context_line": "submit(order)",
+                    "lineno": 8
+                  },
+                  {
+                    "filename": "queue.php",
+                    "function": "dispatch",
+                    "in_app": false
+                  }
+                ]
+              }
+            }
+          ]
+        }
+      },
+      {
+        "platform": "php",
+        "exception": {
+          "values": [
+            {
+              "type": "Fault",
+              "value": "late",
+              "stacktrace": {
+                "frames": [
+                  {
+                    "filename": "/shop/orders.php",
+                    "function": "charge",
+                    "in_app": true,
+                    "context_line": "cancel(order)",
+                    "lineno": 8
+                  },
+                  {
+                    "filename": "queue.php",
+                    "function": "dispatch",
+                    "in_app": false
+                  }
+                ]
+              }
+            }
+          ]
+        }
+      }
+    ],
+    "same": false,
+    "answers": [
+      {
+        "title": "Fault: late",
+        "culprit": "/shop/orders.php in charge",
+        "variants": [
+          "app",
+          "system"
+        ]
+      },
+      {
+        "title": "Fault: late",
+        "culprit": "/shop/orders.php in charge",
+        "variants": [
+          "app",
+          "system"
+        ]
+      }
+    ]
+  },
+  {
+    "name": "php type",
+    "events": [
+      {
+        "platform": "php",
+        "exception": {
+          "values": [
+            {
+              "type": "Fault",
+              "value": "late",
+              "stacktrace": {
+                "frames": [
+                  {
+                    "filename": "/shop/orders.php",
+                    "function": "charge",
+                    "in_app": true,
+                    "context_line": "submit(order)",
+                    "lineno": 8
+                  },
+                  {
+                    "filename": "queue.php",
+                    "function": "dispatch",
+                    "in_app": false
+                  }
+                ]
+              }
+            }
+          ]
+        }
+      },
+      {
+        "platform": "php",
+        "exception": {
+          "values": [
+            {
+              "type": "Abort",
+              "value": "late",
+              "stacktrace": {
+                "frames": [
+                  {
+                    "filename": "/shop/orders.php",
+                    "function": "charge",
+                    "in_app": true,
+                    "context_line": "submit(order)",
+                    "lineno": 8
+                  },
+                  {
+                    "filename": "queue.php",
+                    "function": "dispatch",
+                    "in_app": false
+                  }
+                ]
+              }
+            }
+          ]
+        }
+      }
+    ],
+    "same": false,
+    "answers": [
+      {
+        "title": "Fault: late",
+        "culprit": "/shop/orders.php in charge",
+        "variants": [
+          "app",
+          "system"
+        ]
+      },
+      {
+        "title": "Abort: late",
+        "culprit": "/shop/orders.php in charge",
+        "variants": [
+          "app",
+          "system"
+        ]
+      }
+    ]
+  },
+  {
+    "name": "php caller",
+    "events": [
+      {
+        "platform": "php",
+        "exception": {
+          "values": [
+            {
+              "type": "Fault",
+              "value": "late",
+              "stacktrace": {
+                "frames": [
+                  {
+                    "filename": "/shop/orders.php",
+                    "function": "charge",
+                    "in_app": true,
+                    "context_line": "submit(order)",
+                    "lineno": 8
+                  },
+                  {
+                    "filename": "queue.php",
+                    "function": "dispatch",
+                    "in_app": false
+                  }
+                ]
+              }
+            }
+          ]
+        }
+      },
+      {
+        "platform": "php",
+        "exception": {
+          "values": [
+            {
+              "type": "Fault",
+              "value": "late",
+              "stacktrace": {
+                "frames": [
+                  {
+                    "filename": "/shop/orders.php",
+                    "function": "refund",
+                    "in_app": true,
+                    "context_line": "submit(order)",
+                    "lineno": 8
+                  },
+                  {
+                    "filename": "queue.php",
+                    "function": "dispatch",
+                    "in_app": false
+                  }
+                ]
+              }
+            }
+          ]
+        }
+      }
+    ],
+    "same": false,
+    "answers": [
+      {
+        "title": "Fault: late",
+        "culprit": "/shop/orders.php in charge",
+        "variants": [
+          "app",
+          "system"
+        ]
+      },
+      {
+        "title": "Fault: late",
+        "culprit": "/shop/orders.php in refund",
+        "variants": [
+          "app",
+          "system"
+        ]
+      }
+    ]
+  },
+  {
+    "name": "php library",
+    "events": [
+      {
+        "platform": "php",
+        "exception": {
+          "values": [
+            {
+              "type": "Fault",
+              "value": "late",
+              "stacktrace": {
+                "frames": [
+                  {
+                    "filename": "/shop/orders.php",
+                    "function": "charge",
+                    "in_app": true,
+                    "context_line": "submit(order)",
+                    "lineno": 8
+                  },
+                  {
+                    "filename": "queue.php",
+                    "function": "dispatch",
+                    "in_app": false
+                  }
+                ]
+              }
+            }
+          ]
+        }
+      },
+      {
+        "platform": "php",
+        "exception": {
+          "values": [
+            {
+              "type": "Fault",
+              "value": "late",
+              "stacktrace": {
+                "frames": [
+                  {
+                    "filename": "/shop/orders.php",
+                    "function": "charge",
+                    "in_app": true,
+                    "context_line": "submit(order)",
+                    "lineno": 8
+                  },
+                  {
+                    "filename": "queue.php",
+                    "function": "invoke",
+                    "in_app": false
+                  }
+                ]
+              }
+            }
+          ]
+        }
+      }
+    ],
+    "same": true,
+    "answers": [
+      {
+        "title": "Fault: late",
+        "culprit": "/shop/orders.php in charge",
+        "variants": [
+          "app",
+          "system"
+        ]
+      },
+      {
+        "title": "Fault: late",
+        "culprit": "/shop/orders.php in charge",
+        "variants": [
+          "app",
+          "system"
+        ]
+      }
+    ]
+  },
+  {
+    "name": "php classification",
+    "events": [
+      {
+        "platform": "php",
+        "exception": {
+          "values": [
+            {
+              "type": "Fault",
+              "value": "late",
+              "stacktrace": {
+                "frames": [
+                  {
+                    "filename": "/shop/orders.php",
+                    "function": "charge",
+                    "in_app": true,
+                    "context_line": "submit(order)",
+                    "lineno": 8
+                  },
+                  {
+                    "filename": "queue.php",
+                    "function": "dispatch",
+                    "in_app": false
+                  }
+                ]
+              }
+            }
+          ]
+        }
+      },
+      {
+        "platform": "php",
+        "exception": {
+          "values": [
+            {
+              "type": "Fault",
+              "value": "late",
+              "stacktrace": {
+                "frames": [
+                  {
+                    "filename": "/shop/orders.php",
+                    "function": "charge",
+                    "in_app": true,
+                    "context_line": "submit(order)",
+                    "lineno": 8
+                  },
+                  {
+                    "filename": "queue.php",
+                    "function": "dispatch",
+                    "in_app": true
+                  }
+                ]
+              }
+            }
+          ]
+        }
+      }
+    ],
+    "same": true,
+    "answers": [
+      {
+        "title": "Fault: late",
+        "culprit": "/shop/orders.php in charge",
+        "variants": [
+          "app",
+          "system"
+        ]
+      },
+      {
+        "title": "Fault: late",
+        "culprit": "queue.php in dispatch",
+        "variants": [
+          "app"
+        ]
+      }
+    ]
+  },
+  {
+    "name": "php recursion",
+    "events": [
+      {
+        "platform": "php",
+        "exception": {
+          "values": [
+            {
+              "type": "Fault",
+              "value": "late",
+              "stacktrace": {
+                "frames": [
+                  {
+                    "filename": "/shop/orders.php",
+                    "function": "charge",
+                    "in_app": true,
+                    "context_line": "submit(order)",
+                    "lineno": 8
+                  },
+                  {
+                    "filename": "queue.php",
+                    "function": "dispatch",
+                    "in_app": false
+                  }
+                ]
+              }
+            }
+          ]
+        }
+      },
+      {
+        "platform": "php",
+        "exception": {
+          "values": [
+            {
+              "type": "Fault",
+              "value": "late",
+              "stacktrace": {
+                "frames": [
+                  {
+                    "filename": "/shop/orders.php",
+                    "function": "charge",
+                    "in_app": true,
+                    "context_line": "submit(order)",
+                    "lineno": 8
+                  },
+                  {
+                    "filename": "/shop/orders.php",
+                    "function": "charge",
+                    "in_app": true,
+                    "context_line": "submit(order)",
+                    "lineno": 8
+                  },
+                  {
+                    "filename": "queue.php",
+                    "function": "dispatch",
+                    "in_app": false
+                  }
+                ]
+              }
+            }
+          ]
+        }
+      }
+    ],
+    "same": true,
+    "answers": [
+      {
+        "title": "Fault: late",
+        "culprit": "/shop/orders.php in charge",
+        "variants": [
+          "app",
+          "system"
+        ]
+      },
+      {
+        "title": "Fault: late",
+        "culprit": "/shop/orders.php in charge",
+        "variants": [
+          "app",
+          "system"
+        ]
+      }
+    ]
+  },
+  {
+    "name": "php system",
+    "events": [
+      {
+        "platform": "php",
+        "exception": {
+          "values": [
+            {
+              "type": "Fault",
+              "value": "late",
+              "stacktrace": {
+                "frames": [
+                  {
+                    "filename": "/shop/orders.php",
+                    "function": "charge",
+                    "in_app": true,
+                    "context_line": "submit(order)",
+                    "lineno": 8
+                  },
+                  {
+                    "filename": "queue.php",
+                    "function": "dispatch",
+                    "in_app": false
+                  }
+                ]
+              }
+            }
+          ]
+        }
+      },
+      {
+        "platform": "php",
+        "exception": {
+          "values": [
+            {
+              "type": "Fault",
+              "value": "late",
+              "stacktrace": {
+                "frames": [
+                  {
+                    "filename": "/shop/orders.php",
+                    "function": "charge",
+                    "in_app": false,
+                    "context_line": "submit(order)",
+                    "lineno": 8
+                  },
+                  {
+                    "filename": "queue.php",
+                    "function": "dispatch",
+                    "in_app": false
+                  }
+                ]
+              }
+            }
+          ]
+        }
+      }
+    ],
+    "same": true,
+    "answers": [
+      {
+        "title": "Fault: late",
+        "culprit": "/shop/orders.php in charge",
+        "variants": [
+          "app",
+          "system"
+        ]
+      },
+      {
+        "title": "Fault: late",
+        "culprit": "queue.php in dispatch",
+        "variants": [
+          "system"
+        ]
+      }
+    ]
+  },
+  {
+    "name": "csharp value",
+    "events": [
+      {
+        "platform": "csharp",
+        "exception": {
+          "values": [
+            {
+              "type": "Fault",
+              "value": "late",
+              "stacktrace": {
+                "frames": [
+                  {
+                    "filename": "/shop/orders.cs",
+                    "function": "charge",
+                    "in_app": true,
+                    "context_line": "submit(order)",
+                    "lineno": 8
+                  },
+                  {
+                    "filename": "queue.cs",
+                    "function": "dispatch",
+                    "in_app": false
+                  }
+                ]
+              }
+            }
+          ]
+        }
+      },
+      {
+        "platform": "csharp",
+        "exception": {
+          "values": [
+            {
+              "type": "Fault",
+              "value": "urgent",
+              "stacktrace": {
+                "frames": [
+                  {
+                    "filename": "/shop/orders.cs",
+                    "function": "charge",
+                    "in_app": true,
+                    "context_line": "submit(order)",
+                    "lineno": 8
+                  },
+                  {
+                    "filename": "queue.cs",
+                    "function": "dispatch",
+                    "in_app": false
+                  }
+                ]
+              }
+            }
+          ]
+        }
+      }
+    ],
+    "same": true,
+    "answers": [
+      {
+        "title": "Fault: late",
+        "culprit": "/shop/orders.cs in charge",
+        "variants": [
+          "app",
+          "system"
+        ]
+      },
+      {
+        "title": "Fault: urgent",
+        "culprit": "/shop/orders.cs in charge",
+        "variants": [
+          "app",
+          "system"
+        ]
+      }
+    ]
+  },
+  {
+    "name": "csharp transaction",
+    "events": [
+      {
+        "platform": "csharp",
+        "exception": {
+          "values": [
+            {
+              "type": "Fault",
+              "value": "late",
+              "stacktrace": {
+                "frames": [
+                  {
+                    "filename": "/shop/orders.cs",
+                    "function": "charge",
+                    "in_app": true,
+                    "context_line": "submit(order)",
+                    "lineno": 8
+                  },
+                  {
+                    "filename": "queue.cs",
+                    "function": "dispatch",
+                    "in_app": false
+                  }
+                ]
+              }
+            }
+          ]
+        }
+      },
+      {
+        "platform": "csharp",
+        "exception": {
+          "values": [
+            {
+              "type": "Fault",
+              "value": "late",
+              "stacktrace": {
+                "frames": [
+                  {
+                    "filename": "/shop/orders.cs",
+                    "function": "charge",
+                    "in_app": true,
+                    "context_line": "submit(order)",
+                    "lineno": 8
+                  },
+                  {
+                    "filename": "queue.cs",
+                    "function": "dispatch",
+                    "in_app": false
+                  }
+                ]
+              }
+            }
+          ]
+        },
+        "transaction": "POST /cart"
+      }
+    ],
+    "same": true,
+    "answers": [
+      {
+        "title": "Fault: late",
+        "culprit": "/shop/orders.cs in charge",
+        "variants": [
+          "app",
+          "system"
+        ]
+      },
+      {
+        "title": "Fault: late",
+        "culprit": "POST /cart",
+        "variants": [
+          "app",
+          "system"
+        ]
+      }
+    ]
+  },
+  {
+    "name": "csharp line",
+    "events": [
+      {
+        "platform": "csharp",
+        "exception": {
+          "values": [
+            {
+              "type": "Fault",
+              "value": "late",
+              "stacktrace": {
+                "frames": [
+                  {
+                    "filename": "/shop/orders.cs",
+                    "function": "charge",
+                    "in_app": true,
+                    "context_line": "submit(order)",
+                    "lineno": 8
+                  },
+                  {
+                    "filename": "queue.cs",
+                    "function": "dispatch",
+                    "in_app": false
+                  }
+                ]
+              }
+            }
+          ]
+        }
+      },
+      {
+        "platform": "csharp",
+        "exception": {
+          "values": [
+            {
+              "type": "Fault",
+              "value": "late",
+              "stacktrace": {
+                "frames": [
+                  {
+                    "filename": "/shop/orders.cs",
+                    "function": "charge",
+                    "in_app": true,
+                    "context_line": "submit(order)",
+                    "lineno": 12
+                  },
+                  {
+                    "filename": "queue.cs",
+                    "function": "dispatch",
+                    "in_app": false
+                  }
+                ]
+              }
+            }
+          ]
+        }
+      }
+    ],
+    "same": true,
+    "answers": [
+      {
+        "title": "Fault: late",
+        "culprit": "/shop/orders.cs in charge",
+        "variants": [
+          "app",
+          "system"
+        ]
+      },
+      {
+        "title": "Fault: late",
+        "culprit": "/shop/orders.cs in charge",
+        "variants": [
+          "app",
+          "system"
+        ]
+      }
+    ]
+  },
+  {
+    "name": "csharp code",
+    "events": [
+      {
+        "platform": "csharp",
+        "exception": {
+          "values": [
+            {
+              "type": "Fault",
+              "value": "late",
+              "stacktrace": {
+                "frames": [
+                  {
+                    "filename": "/shop/orders.cs",
+                    "function": "charge",
+                    "in_app": true,
+                    "context_line": "submit(order)",
+                    "lineno": 8
+                  },
+                  {
+                    "filename": "queue.cs",
+                    "function": "dispatch",
+                    "in_app": false
+                  }
+                ]
+              }
+            }
+          ]
+        }
+      },
+      {
+        "platform": "csharp",
+        "exception": {
+          "values": [
+            {
+              "type": "Fault",
+              "value": "late",
+              "stacktrace": {
+                "frames": [
+                  {
+                    "filename": "/shop/orders.cs",
+                    "function": "charge",
+                    "in_app": true,
+                    "context_line": "cancel(order)",
+                    "lineno": 8
+                  },
+                  {
+                    "filename": "queue.cs",
+                    "function": "dispatch",
+                    "in_app": false
+                  }
+                ]
+              }
+            }
+          ]
+        }
+      }
+    ],
+    "same": true,
+    "answers": [
+      {
+        "title": "Fault: late",
+        "culprit": "/shop/orders.cs in charge",
+        "variants": [
+          "app",
+          "system"
+        ]
+      },
+      {
+        "title": "Fault: late",
+        "culprit": "/shop/orders.cs in charge",
+        "variants": [
+          "app",
+          "system"
+        ]
+      }
+    ]
+  },
+  {
+    "name": "csharp type",
+    "events": [
+      {
+        "platform": "csharp",
+        "exception": {
+          "values": [
+            {
+              "type": "Fault",
+              "value": "late",
+              "stacktrace": {
+                "frames": [
+                  {
+                    "filename": "/shop/orders.cs",
+                    "function": "charge",
+                    "in_app": true,
+                    "context_line": "submit(order)",
+                    "lineno": 8
+                  },
+                  {
+                    "filename": "queue.cs",
+                    "function": "dispatch",
+                    "in_app": false
+                  }
+                ]
+              }
+            }
+          ]
+        }
+      },
+      {
+        "platform": "csharp",
+        "exception": {
+          "values": [
+            {
+              "type": "Abort",
+              "value": "late",
+              "stacktrace": {
+                "frames": [
+                  {
+                    "filename": "/shop/orders.cs",
+                    "function": "charge",
+                    "in_app": true,
+                    "context_line": "submit(order)",
+                    "lineno": 8
+                  },
+                  {
+                    "filename": "queue.cs",
+                    "function": "dispatch",
+                    "in_app": false
+                  }
+                ]
+              }
+            }
+          ]
+        }
+      }
+    ],
+    "same": false,
+    "answers": [
+      {
+        "title": "Fault: late",
+        "culprit": "/shop/orders.cs in charge",
+        "variants": [
+          "app",
+          "system"
+        ]
+      },
+      {
+        "title": "Abort: late",
+        "culprit": "/shop/orders.cs in charge",
+        "variants": [
+          "app",
+          "system"
+        ]
+      }
+    ]
+  },
+  {
+    "name": "csharp caller",
+    "events": [
+      {
+        "platform": "csharp",
+        "exception": {
+          "values": [
+            {
+              "type": "Fault",
+              "value": "late",
+              "stacktrace": {
+                "frames": [
+                  {
+                    "filename": "/shop/orders.cs",
+                    "function": "charge",
+                    "in_app": true,
+                    "context_line": "submit(order)",
+                    "lineno": 8
+                  },
+                  {
+                    "filename": "queue.cs",
+                    "function": "dispatch",
+                    "in_app": false
+                  }
+                ]
+              }
+            }
+          ]
+        }
+      },
+      {
+        "platform": "csharp",
+        "exception": {
+          "values": [
+            {
+              "type": "Fault",
+              "value": "late",
+              "stacktrace": {
+                "frames": [
+                  {
+                    "filename": "/shop/orders.cs",
+                    "function": "refund",
+                    "in_app": true,
+                    "context_line": "submit(order)",
+                    "lineno": 8
+                  },
+                  {
+                    "filename": "queue.cs",
+                    "function": "dispatch",
+                    "in_app": false
+                  }
+                ]
+              }
+            }
+          ]
+        }
+      }
+    ],
+    "same": false,
+    "answers": [
+      {
+        "title": "Fault: late",
+        "culprit": "/shop/orders.cs in charge",
+        "variants": [
+          "app",
+          "system"
+        ]
+      },
+      {
+        "title": "Fault: late",
+        "culprit": "/shop/orders.cs in refund",
+        "variants": [
+          "app",
+          "system"
+        ]
+      }
+    ]
+  },
+  {
+    "name": "csharp library",
+    "events": [
+      {
+        "platform": "csharp",
+        "exception": {
+          "values": [
+            {
+              "type": "Fault",
+              "value": "late",
+              "stacktrace": {
+                "frames": [
+                  {
+                    "filename": "/shop/orders.cs",
+                    "function": "charge",
+                    "in_app": true,
+                    "context_line": "submit(order)",
+                    "lineno": 8
+                  },
+                  {
+                    "filename": "queue.cs",
+                    "function": "dispatch",
+                    "in_app": false
+                  }
+                ]
+              }
+            }
+          ]
+        }
+      },
+      {
+        "platform": "csharp",
+        "exception": {
+          "values": [
+            {
+              "type": "Fault",
+              "value": "late",
+              "stacktrace": {
+                "frames": [
+                  {
+                    "filename": "/shop/orders.cs",
+                    "function": "charge",
+                    "in_app": true,
+                    "context_line": "submit(order)",
+                    "lineno": 8
+                  },
+                  {
+                    "filename": "queue.cs",
+                    "function": "invoke",
+                    "in_app": false
+                  }
+                ]
+              }
+            }
+          ]
+        }
+      }
+    ],
+    "same": true,
+    "answers": [
+      {
+        "title": "Fault: late",
+        "culprit": "/shop/orders.cs in charge",
+        "variants": [
+          "app",
+          "system"
+        ]
+      },
+      {
+        "title": "Fault: late",
+        "culprit": "/shop/orders.cs in charge",
+        "variants": [
+          "app",
+          "system"
+        ]
+      }
+    ]
+  },
+  {
+    "name": "csharp classification",
+    "events": [
+      {
+        "platform": "csharp",
+        "exception": {
+          "values": [
+            {
+              "type": "Fault",
+              "value": "late",
+              "stacktrace": {
+                "frames": [
+                  {
+                    "filename": "/shop/orders.cs",
+                    "function": "charge",
+                    "in_app": true,
+                    "context_line": "submit(order)",
+                    "lineno": 8
+                  },
+                  {
+                    "filename": "queue.cs",
+                    "function": "dispatch",
+                    "in_app": false
+                  }
+                ]
+              }
+            }
+          ]
+        }
+      },
+      {
+        "platform": "csharp",
+        "exception": {
+          "values": [
+            {
+              "type": "Fault",
+              "value": "late",
+              "stacktrace": {
+                "frames": [
+                  {
+                    "filename": "/shop/orders.cs",
+                    "function": "charge",
+                    "in_app": true,
+                    "context_line": "submit(order)",
+                    "lineno": 8
+                  },
+                  {
+                    "filename": "queue.cs",
+                    "function": "dispatch",
+                    "in_app": true
+                  }
+                ]
+              }
+            }
+          ]
+        }
+      }
+    ],
+    "same": true,
+    "answers": [
+      {
+        "title": "Fault: late",
+        "culprit": "/shop/orders.cs in charge",
+        "variants": [
+          "app",
+          "system"
+        ]
+      },
+      {
+        "title": "Fault: late",
+        "culprit": "queue.cs in dispatch",
+        "variants": [
+          "app"
+        ]
+      }
+    ]
+  },
+  {
+    "name": "csharp recursion",
+    "events": [
+      {
+        "platform": "csharp",
+        "exception": {
+          "values": [
+            {
+              "type": "Fault",
+              "value": "late",
+              "stacktrace": {
+                "frames": [
+                  {
+                    "filename": "/shop/orders.cs",
+                    "function": "charge",
+                    "in_app": true,
+                    "context_line": "submit(order)",
+                    "lineno": 8
+                  },
+                  {
+                    "filename": "queue.cs",
+                    "function": "dispatch",
+                    "in_app": false
+                  }
+                ]
+              }
+            }
+          ]
+        }
+      },
+      {
+        "platform": "csharp",
+        "exception": {
+          "values": [
+            {
+              "type": "Fault",
+              "value": "late",
+              "stacktrace": {
+                "frames": [
+                  {
+                    "filename": "/shop/orders.cs",
+                    "function": "charge",
+                    "in_app": true,
+                    "context_line": "submit(order)",
+                    "lineno": 8
+                  },
+                  {
+                    "filename": "/shop/orders.cs",
+                    "function": "charge",
+                    "in_app": true,
+                    "context_line": "submit(order)",
+                    "lineno": 8
+                  },
+                  {
+                    "filename": "queue.cs",
+                    "function": "dispatch",
+                    "in_app": false
+                  }
+                ]
+              }
+            }
+          ]
+        }
+      }
+    ],
+    "same": true,
+    "answers": [
+      {
+        "title": "Fault: late",
+        "culprit": "/shop/orders.cs in charge",
+        "variants": [
+          "app",
+          "system"
+        ]
+      },
+      {
+        "title": "Fault: late",
+        "culprit": "/shop/orders.cs in charge",
+        "variants": [
+          "app",
+          "system"
+        ]
+      }
+    ]
+  },
+  {
+    "name": "csharp system",
+    "events": [
+      {
+        "platform": "csharp",
+        "exception": {
+          "values": [
+            {
+              "type": "Fault",
+              "value": "late",
+              "stacktrace": {
+                "frames": [
+                  {
+                    "filename": "/shop/orders.cs",
+                    "function": "charge",
+                    "in_app": true,
+                    "context_line": "submit(order)",
+                    "lineno": 8
+                  },
+                  {
+                    "filename": "queue.cs",
+                    "function": "dispatch",
+                    "in_app": false
+                  }
+                ]
+              }
+            }
+          ]
+        }
+      },
+      {
+        "platform": "csharp",
+        "exception": {
+          "values": [
+            {
+              "type": "Fault",
+              "value": "late",
+              "stacktrace": {
+                "frames": [
+                  {
+                    "filename": "/shop/orders.cs",
+                    "function": "charge",
+                    "in_app": false,
+                    "context_line": "submit(order)",
+                    "lineno": 8
+                  },
+                  {
+                    "filename": "queue.cs",
+                    "function": "dispatch",
+                    "in_app": false
+                  }
+                ]
+              }
+            }
+          ]
+        }
+      }
+    ],
+    "same": true,
+    "answers": [
+      {
+        "title": "Fault: late",
+        "culprit": "/shop/orders.cs in charge",
+        "variants": [
+          "app",
+          "system"
+        ]
+      },
+      {
+        "title": "Fault: late",
+        "culprit": "queue.cs in dispatch",
+        "variants": [
+          "system"
+        ]
+      }
+    ]
+  },
+  {
+    "name": "number",
+    "events": [
+      {
+        "message": "Failed: 34"
+      },
+      {
+        "message": "Failed: 19"
+      }
+    ],
+    "same": true,
+    "answers": [
+      {
+        "title": "Failed: 34",
+        "culprit": "",
+        "variants": [
+          "default"
+        ]
+      },
+      {
+        "title": "Failed: 19",
+        "culprit": "",
+        "variants": [
+          "default"
+        ]
+      }
+    ]
+  },
+  {
+    "name": "price",
+    "events": [
+      {
+        "message": "Failed: 12.50"
+      },
+      {
+        "message": "Failed: 4.01"
+      }
+    ],
+    "same": true,
+    "answers": [
+      {
+        "title": "Failed: 12.50",
+        "culprit": "",
+        "variants": [
+          "default"
+        ]
+      },
+      {
+        "title": "Failed: 4.01",
+        "culprit": "",
+        "variants": [
+          "default"
+        ]
+      }
+    ]
+  },
+  {
+    "name": "ip",
+    "events": [
+      {
+        "message": "Failed: 10.2.3.4"
+      },
+      {
+        "message": "Failed: 172.16.0.1"
+      }
+    ],
+    "same": true,
+    "answers": [
+      {
+        "title": "Failed: 10.2.3.4",
+        "culprit": "",
+        "variants": [
+          "default"
+        ]
+      },
+      {
+        "title": "Failed: 172.16.0.1",
+        "culprit": "",
+        "variants": [
+          "default"
+        ]
+      }
+    ]
+  },
+  {
+    "name": "ipv6",
+    "events": [
+      {
+        "message": "Failed: 2001:db8::1"
+      },
+      {
+        "message": "Failed: fe80::af"
+      }
+    ],
+    "same": true,
+    "answers": [
+      {
+        "title": "Failed: 2001:db8::1",
+        "culprit": "",
+        "variants": [
+          "default"
+        ]
+      },
+      {
+        "title": "Failed: fe80::af",
+        "culprit": "",
+        "variants": [
+          "default"
+        ]
+      }
+    ]
+  },
+  {
+    "name": "email",
+    "events": [
+      {
+        "message": "Failed: a@example.org"
+      },
+      {
+        "message": "Failed: ops@shop.com"
+      }
+    ],
+    "same": true,
+    "answers": [
+      {
+        "title": "Failed: a@example.org",
+        "culprit": "",
+        "variants": [
+          "default"
+        ]
+      },
+      {
+        "title": "Failed: ops@shop.com",
+        "culprit": "",
+        "variants": [
+          "default"
+        ]
+      }
+    ]
+  },
+  {
+    "name": "url",
+    "events": [
+      {
+        "message": "Failed: https://foo.io/path"
+      },
+      {
+        "message": "Failed: http://example.org/other"
+      }
+    ],
+    "same": true,
+    "answers": [
+      {
+        "title": "Failed: https://foo.io/path",
+        "culprit": "",
+        "variants": [
+          "default"
+        ]
+      },
+      {
+        "title": "Failed: http://example.org/other",
+        "culprit": "",
+        "variants": [
+          "default"
+        ]
+      }
+    ]
+  },
+  {
+    "name": "host",
+    "events": [
+      {
+        "message": "Failed: one.example.org"
+      },
+      {
+        "message": "Failed: two.example.com"
+      }
+    ],
+    "same": true,
+    "answers": [
+      {
+        "title": "Failed: one.example.org",
+        "culprit": "",
+        "variants": [
+          "default"
+        ]
+      },
+      {
+        "title": "Failed: two.example.com",
+        "culprit": "",
+        "variants": [
+          "default"
+        ]
+      }
+    ]
+  },
+  {
+    "name": "date",
+    "events": [
+      {
+        "message": "Failed: 2025-09-15"
+      },
+      {
+        "message": "Failed: 2024-01-01"
+      }
+    ],
+    "same": true,
+    "answers": [
+      {
+        "title": "Failed: 2025-09-15",
+        "culprit": "",
+        "variants": [
+          "default"
+        ]
+      },
+      {
+        "title": "Failed: 2024-01-01",
+        "culprit": "",
+        "variants": [
+          "default"
+        ]
+      }
+    ]
+  },
+  {
+    "name": "uuid",
+    "events": [
+      {
+        "message": "Failed: f07bad52-5f17-4dc7-a03a-372bc6c49d55"
+      },
+      {
+        "message": "Failed: ed8300af-8b61-484a-b0bc-e6b1000ffb20"
+      }
+    ],
+    "same": true,
+    "answers": [
+      {
+        "title": "Failed: f07bad52-5f17-4dc7-a03a-372bc6c49d55",
+        "culprit": "",
+        "variants": [
+          "default"
+        ]
+      },
+      {
+        "title": "Failed: ed8300af-8b61-484a-b0bc-e6b1000ffb20",
+        "culprit": "",
+        "variants": [
+          "default"
+        ]
+      }
+    ]
+  },
+  {
+    "name": "mac",
+    "events": [
+      {
+        "message": "Failed: 00:1a:22:33:44:55"
+      },
+      {
+        "message": "Failed: aa:bb:cc:dd:ee:ff"
+      }
+    ],
+    "same": true,
+    "answers": [
+      {
+        "title": "Failed: 00:1a:22:33:44:55",
+        "culprit": "",
+        "variants": [
+          "default"
+        ]
+      },
+      {
+        "title": "Failed: aa:bb:cc:dd:ee:ff",
+        "culprit": "",
+        "variants": [
+          "default"
+        ]
+      }
+    ]
+  },
+  {
+    "name": "duration",
+    "events": [
+      {
+        "message": "Failed: 300ms"
+      },
+      {
+        "message": "Failed: 8s"
+      }
+    ],
+    "same": true,
+    "answers": [
+      {
+        "title": "Failed: 300ms",
+        "culprit": "",
+        "variants": [
+          "default"
+        ]
+      },
+      {
+        "title": "Failed: 8s",
+        "culprit": "",
+        "variants": [
+          "default"
+        ]
+      }
+    ]
+  },
+  {
+    "name": "pointer",
+    "events": [
+      {
+        "message": "Failed: 0x721aaa"
+      },
+      {
+        "message": "Failed: 0xabc123"
+      }
+    ],
+    "same": true,
+    "answers": [
+      {
+        "title": "Failed: 0x721aaa",
+        "culprit": "",
+        "variants": [
+          "default"
+        ]
+      },
+      {
+        "title": "Failed: 0xabc123",
+        "culprit": "",
+        "variants": [
+          "default"
+        ]
+      }
+    ]
+  },
+  {
+    "name": "words",
+    "events": [
+      {
+        "message": "Failed: apple"
+      },
+      {
+        "message": "Failed: banana"
+      }
+    ],
+    "same": false,
+    "answers": [
+      {
+        "title": "Failed: apple",
+        "culprit": "",
+        "variants": [
+          "default"
+        ]
+      },
+      {
+        "title": "Failed: banana",
+        "culprit": "",
+        "variants": [
+          "default"
+        ]
+      }
+    ]
+  },
+  {
+    "name": "sha",
+    "events": [
+      {
+        "message": "Failed: aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+      },
+      {
+        "message": "Failed: bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"
+      }
+    ],
+    "same": true,
+    "answers": [
+      {
+        "title": "Failed: aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+        "culprit": "",
+        "variants": [
+          "default"
+        ]
+      },
+      {
+        "title": "Failed: bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+        "culprit": "",
+        "variants": [
+          "default"
+        ]
+      }
+    ]
+  },
+  {
+    "name": "digest",
+    "events": [
+      {
+        "message": "Failed: aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+      },
+      {
+        "message": "Failed: cccccccccccccccccccccccccccccccc"
+      }
+    ],
+    "same": true,
+    "answers": [
+      {
+        "title": "Failed: aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+        "culprit": "",
+        "variants": [
+          "default"
+        ]
+      },
+      {
+        "title": "Failed: cccccccccccccccccccccccccccccccc",
+        "culprit": "",
+        "variants": [
+          "default"
+        ]
+      }
+    ]
+  },
+  {
+    "name": "git",
+    "events": [
+      {
+        "message": "Failed: a23bcc4"
+      },
+      {
+        "message": "Failed: deff123"
+      }
+    ],
+    "same": true,
+    "answers": [
+      {
+        "title": "Failed: a23bcc4",
+        "culprit": "",
+        "variants": [
+          "default"
+        ]
+      },
+      {
+        "title": "Failed: deff123",
+        "culprit": "",
+        "variants": [
+          "default"
+        ]
+      }
+    ]
+  },
+  {
+    "name": "empty",
+    "events": [
+      {},
+      {
+        "level": "warning"
+      }
+    ],
+    "same": true,
+    "answers": [
+      {
+        "title": "<unlabeled event>",
+        "culprit": "",
+        "variants": [
+          "fallback"
+        ]
+      },
+      {
+        "title": "<unlabeled event>",
+        "culprit": "",
+        "variants": [
+          "fallback"
+        ]
+      }
+    ]
+  },
+  {
+    "name": "template",
+    "events": [
+      {
+        "logentry": {
+          "message": "Missing %s",
+          "formatted": "Missing credit"
+        }
+      },
+      {
+        "logentry": {
+          "message": "Missing %s",
+          "formatted": "Missing tax"
+        }
+      }
+    ],
+    "same": true,
+    "answers": [
+      {
+        "title": "Missing credit",
+        "culprit": "",
+        "variants": [
+          "default"
+        ]
+      },
+      {
+        "title": "Missing tax",
+        "culprit": "",
+        "variants": [
+          "default"
+        ]
+      }
+    ]
+  },
+  {
+    "name": "without stack",
+    "events": [
+      {
+        "platform": "python",
+        "exception": {
+          "values": [
+            {
+              "type": "Fault",
+              "value": "id 123"
+            }
+          ]
+        }
+      },
+      {
+        "platform": "python",
+        "exception": {
+          "values": [
+            {
+              "type": "Fault",
+              "value": "id 900"
+            }
+          ]
+        }
+      }
+    ],
+    "same": true,
+    "answers": [
+      {
+        "title": "Fault: id 123",
+        "culprit": "",
+        "variants": [
+          "app"
+        ]
+      },
+      {
+        "title": "Fault: id 900",
+        "culprit": "",
+        "variants": [
+          "app"
+        ]
+      }
+    ]
+  },
+  {
+    "name": "variable type",
+    "events": [
+      {
+        "platform": "javascript",
+        "exception": {
+          "values": [
+            {
+              "type": "Fault",
+              "value": "late",
+              "stacktrace": {
+                "frames": [
+                  {
+                    "filename": "/app.js",
+                    "function": "run",
+                    "in_app": true
+                  }
+                ]
+              }
+            }
+          ]
+        },
+        "transaction": "/orders",
+        "fingerprint": [
+          "{{ type }}"
+        ]
+      },
+      {
+        "platform": "javascript",
+        "exception": {
+          "values": [
+            {
+              "type": "Fault",
+              "value": "late",
+              "stacktrace": {
+                "frames": [
+                  {
+                    "filename": "/app.js",
+                    "function": "run",
+                    "in_app": true
+                  }
+                ]
+              }
+            }
+          ]
+        },
+        "transaction": "/orders",
+        "fingerprint": [
+          "Fault"
+        ]
+      }
+    ],
+    "same": true,
+    "answers": [
+      {
+        "title": "Fault: late",
+        "culprit": "/orders",
+        "variants": [
+          "custom_client_fingerprint"
+        ]
+      },
+      {
+        "title": "Fault: late",
+        "culprit": "/orders",
+        "variants": [
+          "custom_client_fingerprint"
+        ]
+      }
+    ]
+  },
+  {
+    "name": "variable value",
+    "events": [
+      {
+        "platform": "javascript",
+        "exception": {
+          "values": [
+            {
+              "type": "Fault",
+              "value": "late",
+              "stacktrace": {
+                "frames": [
+                  {
+                    "filename": "/app.js",
+                    "function": "run",
+                    "in_app": true
+                  }
+                ]
+              }
+            }
+          ]
+        },
+        "transaction": "/orders",
+        "fingerprint": [
+          "{{ value }}"
+        ]
+      },
+      {
+        "platform": "javascript",
+        "exception": {
+          "values": [
+            {
+              "type": "Fault",
+              "value": "late",
+              "stacktrace": {
+                "frames": [
+                  {
+                    "filename": "/app.js",
+                    "function": "run",
+                    "in_app": true
+                  }
+                ]
+              }
+            }
+          ]
+        },
+        "transaction": "/orders",
+        "fingerprint": [
+          "late"
+        ]
+      }
+    ],
+    "same": true,
+    "answers": [
+      {
+        "title": "Fault: late",
+        "culprit": "/orders",
+        "variants": [
+          "custom_client_fingerprint"
+        ]
+      },
+      {
+        "title": "Fault: late",
+        "culprit": "/orders",
+        "variants": [
+          "custom_client_fingerprint"
+        ]
+      }
+    ]
+  },
+  {
+    "name": "variable transaction",
+    "events": [
+      {
+        "platform": "javascript",
+        "exception": {
+          "values": [
+            {
+              "type": "Fault",
+              "value": "late",
+              "stacktrace": {
+                "frames": [
+                  {
+                    "filename": "/app.js",
+                    "function": "run",
+                    "in_app": true
+                  }
+                ]
+              }
+            }
+          ]
+        },
+        "transaction": "/orders",
+        "fingerprint": [
+          "{{ transaction }}"
+        ]
+      },
+      {
+        "platform": "javascript",
+        "exception": {
+          "values": [
+            {
+              "type": "Fault",
+              "value": "late",
+              "stacktrace": {
+                "frames": [
+                  {
+                    "filename": "/app.js",
+                    "function": "run",
+                    "in_app": true
+                  }
+                ]
+              }
+            }
+          ]
+        },
+        "transaction": "/orders",
+        "fingerprint": [
+          "/orders"
+        ]
+      }
+    ],
+    "same": true,
+    "answers": [
+      {
+        "title": "Fault: late",
+        "culprit": "/orders",
+        "variants": [
+          "custom_client_fingerprint"
+        ]
+      },
+      {
+        "title": "Fault: late",
+        "culprit": "/orders",
+        "variants": [
+          "custom_client_fingerprint"
+        ]
+      }
+    ]
+  },
+  {
+    "name": "variable function",
+    "events": [
+      {
+        "platform": "javascript",
+        "exception": {
+          "values": [
+            {
+              "type": "Fault",
+              "value": "late",
+              "stacktrace": {
+                "frames": [
+                  {
+                    "filename": "/app.js",
+                    "function": "run",
+                    "in_app": true
+                  }
+                ]
+              }
+            }
+          ]
+        },
+        "transaction": "/orders",
+        "fingerprint": [
+          "{{ function }}"
+        ]
+      },
+      {
+        "platform": "javascript",
+        "exception": {
+          "values": [
+            {
+              "type": "Fault",
+              "value": "late",
+              "stacktrace": {
+                "frames": [
+                  {
+                    "filename": "/app.js",
+                    "function": "run",
+                    "in_app": true
+                  }
+                ]
+              }
+            }
+          ]
+        },
+        "transaction": "/orders",
+        "fingerprint": [
+          "run"
+        ]
+      }
+    ],
+    "same": true,
+    "answers": [
+      {
+        "title": "Fault: late",
+        "culprit": "/orders",
+        "variants": [
+          "custom_client_fingerprint"
+        ]
+      },
+      {
+        "title": "Fault: late",
+        "culprit": "/orders",
+        "variants": [
+          "custom_client_fingerprint"
+        ]
+      }
+    ]
+  },
+  {
+    "name": "variable filename",
+    "events": [
+      {
+        "platform": "javascript",
+        "exception": {
+          "values": [
+            {
+              "type": "Fault",
+              "value": "late",
+              "stacktrace": {
+                "frames": [
+                  {
+                    "filename": "/app.js",
+                    "function": "run",
+                    "in_app": true
+                  }
+                ]
+              }
+            }
+          ]
+        },
+        "transaction": "/orders",
+        "fingerprint": [
+          "{{ filename }}"
+        ]
+      },
+      {
+        "platform": "javascript",
+        "exception": {
+          "values": [
+            {
+              "type": "Fault",
+              "value": "late",
+              "stacktrace": {
+                "frames": [
+                  {
+                    "filename": "/app.js",
+                    "function": "run",
+                    "in_app": true
+                  }
+                ]
+              }
+            }
+          ]
+        },
+        "transaction": "/orders",
+        "fingerprint": [
+          "/app.js"
+        ]
+      }
+    ],
+    "same": false,
+    "answers": [
+      {
+        "title": "Fault: late",
+        "culprit": "/orders",
+        "variants": [
+          "custom_client_fingerprint"
+        ]
+      },
+      {
+        "title": "Fault: late",
+        "culprit": "/orders",
+        "variants": [
+          "custom_client_fingerprint"
+        ]
+      }
+    ]
+  },
+  {
+    "name": "hybrid",
+    "events": [
+      {
+        "platform": "javascript",
+        "exception": {
+          "values": [
+            {
+              "type": "Fault",
+              "value": "late",
+              "stacktrace": {
+                "frames": [
+                  {
+                    "filename": "/app.js",
+                    "function": "run",
+                    "in_app": true
+                  }
+                ]
+              }
+            }
+          ]
+        },
+        "fingerprint": [
+          "{{ default }}",
+          "a"
+        ]
+      },
+      {
+        "platform": "javascript",
+        "exception": {
+          "values": [
+            {
+              "type": "Fault",
+              "value": "late",
+              "stacktrace": {
+                "frames": [
+                  {
+                    "filename": "/app.js",
+                    "function": "run",
+                    "in_app": true
+                  }
+                ]
+              }
+            }
+          ]
+        },
+        "fingerprint": [
+          "{{ default }}",
+          "b"
+        ]
+      }
+    ],
+    "same": false,
+    "answers": [
+      {
+        "title": "Fault: late",
+        "culprit": "run(/app.js)",
+        "variants": [
+          "app"
+        ]
+      },
+      {
+        "title": "Fault: late",
+        "culprit": "run(/app.js)",
+        "variants": [
+          "app"
+        ]
+      }
+    ]
+  },
+  {
+    "name": "vendor",
+    "events": [
+      {
+        "platform": "node",
+        "exception": {
+          "values": [
+            {
+              "type": "Fault",
+              "value": "late",
+              "stacktrace": {
+                "frames": [
+                  {
+                    "filename": "/app.js",
+                    "function": "run",
+                    "in_app": true
+                  },
+                  {
+                    "filename": "/node_modules/queue/index.js",
+                    "function": "wait",
+                    "in_app": true
+                  }
+                ]
+              }
+            }
+          ]
+        }
+      },
+      {
+        "platform": "node",
+        "exception": {
+          "values": [
+            {
+              "type": "Fault",
+              "value": "late",
+              "stacktrace": {
+                "frames": [
+                  {
+                    "filename": "/app.js",
+                    "function": "run",
+                    "in_app": true
+                  },
+                  {
+                    "filename": "/node_modules/queue/index.js",
+                    "function": "go",
+                    "in_app": true
+                  }
+                ]
+              }
+            }
+          ]
+        }
+      }
+    ],
+    "same": true,
+    "answers": [
+      {
+        "title": "Fault: late",
+        "culprit": "run(/app.js)",
+        "variants": [
+          "app",
+          "system"
+        ]
+      },
+      {
+        "title": "Fault: late",
+        "culprit": "run(/app.js)",
+        "variants": [
+          "app",
+          "system"
+        ]
+      }
+    ]
+  },
+  {
+    "name": "minified",
+    "events": [
+      {
+        "platform": "javascript",
+        "exception": {
+          "values": [
+            {
+              "type": "Fault",
+              "value": "late",
+              "stacktrace": {
+                "frames": [
+                  {
+                    "filename": "/app.js",
+                    "function": "a.run",
+                    "in_app": true
+                  }
+                ]
+              }
+            }
+          ]
+        }
+      },
+      {
+        "platform": "javascript",
+        "exception": {
+          "values": [
+            {
+              "type": "Fault",
+              "value": "late",
+              "stacktrace": {
+                "frames": [
+                  {
+                    "filename": "/app.js",
+                    "function": "b.run",
+                    "in_app": true
+                  }
+                ]
+              }
+            }
+          ]
+        }
+      }
+    ],
+    "same": true,
+    "answers": [
+      {
+        "title": "Fault: late",
+        "culprit": "a.run(/app.js)",
+        "variants": [
+          "app"
+        ]
+      },
+      {
+        "title": "Fault: late",
+        "culprit": "b.run(/app.js)",
+        "variants": [
+          "app"
+        ]
+      }
+    ]
+  },
+  {
+    "name": "chunk",
+    "events": [
+      {
+        "platform": "javascript",
+        "exception": {
+          "values": [
+            {
+              "type": "ChunkLoadError",
+              "value": "a",
+              "stacktrace": {
+                "frames": [
+                  {
+                    "filename": "/app.js",
+                    "function": "a",
+                    "in_app": true
+                  }
+                ]
+              }
+            }
+          ]
+        }
+      },
+      {
+        "platform": "javascript",
+        "exception": {
+          "values": [
+            {
+              "type": "ChunkLoadError",
+              "value": "b",
+              "stacktrace": {
+                "frames": [
+                  {
+                    "filename": "/app.js",
+                    "function": "b",
+                    "in_app": true
+                  }
+                ]
+              }
+            }
+          ]
+        }
+      }
+    ],
+    "same": true,
+    "answers": [
+      {
+        "title": "ChunkLoadError: a",
+        "culprit": "a(/app.js)",
+        "variants": [
+          "built_in_fingerprint"
+        ]
+      },
+      {
+        "title": "ChunkLoadError: b",
+        "culprit": "b(/app.js)",
+        "variants": [
+          "built_in_fingerprint"
+        ]
+      }
+    ]
+  },
+  {
+    "name": "thread",
+    "events": [
+      {
+        "platform": "python",
+        "threads": {
+          "values": [
+            {
+              "crashed": true,
+              "stacktrace": {
+                "frames": [
+                  {
+                    "filename": "/app.js",
+                    "function": "run",
+                    "in_app": true
+                  }
+                ]
+              }
+            }
+          ]
+        },
+        "message": "a"
+      },
+      {
+        "platform": "python",
+        "threads": {
+          "values": [
+            {
+              "crashed": true,
+              "stacktrace": {
+                "frames": [
+                  {
+                    "filename": "/app.js",
+                    "function": "run",
+                    "in_app": true
+                  }
+                ]
+              }
+            }
+          ]
+        },
+        "message": "b"
+      }
+    ],
+    "same": true,
+    "answers": [
+      {
+        "title": "a",
+        "culprit": "",
+        "variants": [
+          "app"
+        ]
+      },
+      {
+        "title": "b",
+        "culprit": "",
+        "variants": [
+          "app"
+        ]
+      }
+    ]
+  },
+  {
+    "name": "synthetic",
+    "events": [
+      {
+        "platform": "javascript",
+        "exception": {
+          "values": [
+            {
+              "type": "a",
+              "value": "a",
+              "mechanism": {
+                "type": "generic",
+                "synthetic": true
+              },
+              "stacktrace": {
+                "frames": [
+                  {
+                    "filename": "/app.js",
+                    "function": "run",
+                    "in_app": true
+                  }
+                ]
+              }
+            }
+          ]
+        }
+      },
+      {
+        "platform": "javascript",
+        "exception": {
+          "values": [
+            {
+              "type": "b",
+              "value": "b",
+              "mechanism": {
+                "type": "generic",
+                "synthetic": true
+              },
+              "stacktrace": {
+                "frames": [
+                  {
+                    "filename": "/app.js",
+                    "function": "run",
+                    "in_app": true
+                  }
+                ]
+              }
+            }
+          ]
+        }
+      }
+    ],
+    "same": true,
+    "answers": [
+      {
+        "title": "run",
+        "culprit": "",
+        "variants": [
+          "app"
+        ]
+      },
+      {
+        "title": "run",
+        "culprit": "",
+        "variants": [
+          "app"
+        ]
+      }
+    ]
+  }
+]
