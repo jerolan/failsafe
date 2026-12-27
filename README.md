@@ -68,7 +68,16 @@ A migration cannot be undone. If an image is older than the database schema, it 
 | `DATABASE_URL` | Yes | Address of the PostgreSQL database |
 | `FAILSAFE_URL` | For any use outside this computer | Public address of the server, without a path. DSNs and links use it. Default: `http://localhost:<PORT>` |
 | `ALLOW_PRIVATE_WEBHOOKS` | No | `true` lets members send alerts to addresses in the network of the server, for example `10.0.0.5` or `localhost`. Default: `false` |
+| `SMTP_HOST` | For email | Name of your SMTP server. Without it, alerts can use only webhooks, and all other features work |
+| `SMTP_FROM` | With `SMTP_HOST` | Sender of the emails, for example `Failsafe <alerts@example.com>` |
+| `SMTP_USERNAME`, `SMTP_PASSWORD` | No | Login of the SMTP server |
+| `SMTP_ENCRYPTION` | No | `starttls` requires encryption with STARTTLS. `tls` uses TLS from the start. `none` sends all data, also the password, without encryption. Default: `starttls` |
+| `SMTP_PORT` | No | Default: 587 for `starttls`, 465 for `tls`, and 25 for `none` |
 | `PORT` | No | Port that the server listens on. Default: `8000` |
+
+If your SMTP server has a certificate of a private authority, mount the certificate of that authority, and set `SSL_CERT_FILE` to its path.
+
+Some platforms block SMTP. For example, Railway [permits it only on the Pro plan and above](https://docs.railway.com/networking/outbound-networking).
 
 ## Health check
 

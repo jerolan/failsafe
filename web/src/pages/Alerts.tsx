@@ -29,7 +29,7 @@ export function Alerts() {
         )
       ) : rules.data.length === 0 ? (
         <Empty title="No alert rules">
-          <p>An alert rule calls a webhook when an issue has enough events.</p>
+          <p>An alert rule sends an email or calls a webhook when an issue has enough events.</p>
           {create}
         </Empty>
       ) : (

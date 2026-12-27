@@ -102,7 +102,7 @@ export interface ReleasePage {
 }
 
 export interface Recipient {
-  kind: "webhook";
+  kind: "webhook" | "email";
   address: string;
   /** Tags that the alert shows too. */
   tags: string[];

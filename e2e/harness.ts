@@ -84,13 +84,14 @@ export class Server {
     this.database = database;
   }
 
-  static async launch(database: Database, options: { env?: Record<string, string>; image?: string; memory?: string } = {}) {
+  static async launch(database: Database, options: { env?: Record<string, string>; image?: string; memory?: string; files?: Record<string, string> } = {}) {
     const container = `${run()}-server-${randomBytes(4).toString("hex")}`;
     const env = { DATABASE_URL: database.url, ...options.env };
     await docker(
       "run", "-d", "--name", container, "--network", run(), "--label", `failsafe-e2e=${run()}`,
       "--add-host", "host.docker.internal:host-gateway", "-p", "127.0.0.1::8000",
       ...(options.memory ? ["--memory", options.memory, "--memory-swap", options.memory] : []),
+      ...Object.entries(options.files ?? {}).flatMap(([inside, file]) => ["-v", `${file}:${inside}:ro`]),
       ...Object.entries(env).flatMap(([key, value]) => ["-e", `${key}=${value}`]),
       options.image ?? image(),
     );

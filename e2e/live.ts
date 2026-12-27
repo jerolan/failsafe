@@ -118,6 +118,11 @@ const api = (path: string, method: string, body?: unknown) => fetch(`${url}/inte
 const recipient = { kind: "webhook", address: receiver };
 const blocked = await api("/alert-tests", "POST", { project: slug, kind: "webhook", address: "http://169.254.169.254/" });
 if (blocked.status !== 400) throw new Error("A webhook can reach the network of the server");
+// The platform blocks SMTP, so the live service has no email server.
+const email = await api("/alert-tests", "POST", { project: slug, kind: "email", address: "nobody@example.com" });
+const { detail } = (await email.json()) as { detail: string };
+if (email.status !== 400 || !detail.startsWith("Email is not configured on this server")) throw new Error(`Unexpected answer for an email: ${email.status} ${detail}`);
+console.log(`email alert: ${detail}`);
 const made = await api("/alert-rules", "POST", { project: slug, name: "Smoke test", quantity: 1, minutes: 1, recipients: [recipient] });
 if (!made.ok) throw new Error(await made.text());
 const { id: rule } = (await made.json()) as { id: number };
@@ -126,7 +131,7 @@ try {
   const alert = await until("the alert is delivered", async () =>
     (await get<{ issues: { title: string }[]; deliveries: { attempts: number; delivered_at: string | null }[] }[]>(`/alert-rules/${rule}/alerts`)).find(({ issues, deliveries }) =>
       issues.some(({ title }) => title === `${text} alert`) && deliveries.every((delivery) => delivery.delivered_at)), 60_000);
-  console.log(`alert for "${alert.issues[0]!.title}": delivered after ${alert.deliveries[0]!.attempts} attempt`);
+  console.log(`alert for "${text} alert": delivered after ${alert.deliveries[0]!.attempts} attempt`);
 } finally {
   await api(`/alert-rules/${rule}`, "DELETE");
 }

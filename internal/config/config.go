@@ -4,9 +4,12 @@ package config
 import (
 	"errors"
 	"fmt"
+	"net/mail"
 	"net/url"
 	"strconv"
 	"strings"
+
+	"github.com/jerolan/failsafe/internal/email"
 )
 
 // Config holds valid settings.
@@ -17,6 +20,8 @@ type Config struct {
 	URLIsDefault bool
 	// AllowPrivateWebhooks lets members send alerts to the network of the server.
 	AllowPrivateWebhooks bool
+	// Email is nil if the operator does not configure an SMTP server.
+	Email *email.Server
 }
 
 // Load reads every setting and reports all problems at the same time, so that
@@ -61,8 +66,61 @@ func Load(getenv func(string) string) (Config, error) {
 		cfg.AllowPrivateWebhooks = allow
 	}
 
+	cfg.Email = loadEmail(getenv, invalid)
+
 	if len(problems) > 0 {
 		return Config{}, fmt.Errorf("invalid settings:\n%w", errors.Join(problems...))
 	}
 	return cfg, nil
+}
+
+func loadEmail(getenv func(string) string, invalid func(name, problem string)) *email.Server {
+	host := getenv("SMTP_HOST")
+	if host == "" {
+		for _, name := range []string{"SMTP_PORT", "SMTP_ENCRYPTION", "SMTP_USERNAME", "SMTP_PASSWORD", "SMTP_FROM"} {
+			if getenv(name) != "" {
+				invalid("SMTP_HOST", "is not set, but "+name+" is. Set it to the name of your SMTP server, or remove the other SMTP settings")
+				break
+			}
+		}
+		return nil
+	}
+	server := &email.Server{Host: host, Username: getenv("SMTP_USERNAME"), Password: getenv("SMTP_PASSWORD")}
+	if u, err := url.Parse("//" + host); err != nil || u.Hostname() != host {
+		invalid("SMTP_HOST", fmt.Sprintf("is %q. Use only the name of the server, for example smtp.example.com. The port goes in SMTP_PORT", host))
+	}
+
+	switch server.Encryption = email.Encryption(getenv("SMTP_ENCRYPTION")); server.Encryption {
+	case "", email.StartTLS:
+		server.Encryption, server.Port = email.StartTLS, 587
+	case email.TLS:
+		server.Port = 465
+	case email.None:
+		server.Port = 25
+	default:
+		invalid("SMTP_ENCRYPTION", fmt.Sprintf("is %q. Use starttls, tls, or none", server.Encryption))
+	}
+	if value := getenv("SMTP_PORT"); value != "" {
+		port, err := strconv.Atoi(value)
+		if err != nil || port < 1 || port > 65535 {
+			invalid("SMTP_PORT", fmt.Sprintf("is %q. Use a number from 1 to 65535", value))
+		}
+		server.Port = port
+	}
+	if (server.Username == "") != (server.Password == "") {
+		invalid("SMTP_USERNAME", "and SMTP_PASSWORD belong together. Set both, or none if the server does not need a login")
+	}
+
+	from, err := mail.ParseAddress(getenv("SMTP_FROM"))
+	if err == nil {
+		if _, ok := email.ValidAddress(from.Address); !ok {
+			err = errors.New("not usable")
+		}
+	}
+	if err != nil {
+		invalid("SMTP_FROM", fmt.Sprintf("is %q. Set it to the sender of the emails, for example Failsafe <alerts@example.com>", getenv("SMTP_FROM")))
+		return nil
+	}
+	server.From = *from
+	return server
 }

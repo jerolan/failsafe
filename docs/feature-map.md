@@ -32,8 +32,8 @@ This file is the only record of progress. The reference is GlitchTip 7.0.0 ([bac
 | API tokens for `sentry-cli` | published | [releases](../e2e/tests/releases.spec.ts) |
 | Create releases with `sentry-cli` | published | [releases](../e2e/tests/releases.spec.ts), [reference](../e2e/tests/reference.spec.ts) |
 | Upload source maps and show original source | published | [source maps](../e2e/tests/sourcemaps.spec.ts), [places](../internal/sourcemaps/sourcemaps_test.go), [reference](../e2e/tests/reference.spec.ts) |
-| Alert rules by webhook | verified | [alerts](../e2e/tests/alerts.spec.ts), [addresses](../internal/alerts/network_test.go) |
-| Alert rules by email | pending | |
+| Alert rules by webhook | published | [alerts](../e2e/tests/alerts.spec.ts), [addresses](../internal/alerts/network_test.go) |
+| Alert rules by email | verified | [email](../e2e/tests/email.spec.ts), [messages](../internal/email/email_test.go), [settings](../internal/config/config_test.go) |
 | Delete expired data automatically | pending | |
 
 ## 2. Errors: complete

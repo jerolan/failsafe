@@ -1,20 +1,21 @@
 # Alerts
 
-Failsafe calls a webhook when an issue has enough events in a time. A member makes the rules.
+Failsafe sends an email or calls a webhook when an issue has enough events in a time. A member makes the rules.
 
 ## Sub-features
 
-- Create, edit, and delete the rules of a project: number of events, minutes, environments, and webhooks.
-- Send a test to a webhook before you save the rule.
+- Create, edit, and delete the rules of a project: number of events, minutes, environments, and recipients.
+- Send a test to a recipient before you save the rule.
 - An issue that meets a rule sends one alert for that rule, with a link to the issue. A regression does not send another one.
 - A failed delivery is tried again: 5 attempts in about 36 minutes. The page of the rule shows the result.
+- Each email address gets its own email. Without `SMTP_HOST`, Failsafe works, and the form explains that email is not configured.
 - Webhooks cannot reach the network of the server, unless the operator sets `ALLOW_PRIVATE_WEBHOOKS`.
 
 ## How to get to it (user POV)
 
 Log in, and select "Alerts". The page of a project also has the link "Create an alert rule".
 
-## Driving it with a local receiver
+## Driving webhooks with a local receiver
 
 1. Start the instance so that it can call this computer: `ALLOW_PRIVATE_WEBHOOKS=true instance.sh up`. Then run `instance.sh setup` and `instance.sh dsn`.
 2. Start a receiver that prints each request, in another terminal:
@@ -30,11 +31,22 @@ Log in, and select "Alerts". The page of a project also has the link "Create an 
 7. Edit the rule, look at it at 390 px width, and delete it.
 8. Run `instance.sh up` without the variable. "Send test" to the same address now shows the reason and the setting.
 
-Automated proof: `cd e2e && npx playwright test alerts`. It compares the conditions with recorded behavior of GlitchTip.
+## Driving email with a local SMTP server
+
+1. In another terminal, run `cd e2e && node smtp.ts 18291`. It is a real SMTP server that prints each email.
+2. Start the instance with it: `SMTP_HOST=host.docker.internal SMTP_PORT=18291 SMTP_ENCRYPTION=none SMTP_FROM='Failsafe <alerts@example.com>' instance.sh up`. Then run `instance.sh setup` and `instance.sh dsn`.
+3. Open `/alerts/new`. The first recipient is your own email address. Select "Send test": the server prints "Failsafe test", and the form shows "The email server accepted the test".
+4. Add a second email address, select "Create rule", and send an error. The server prints one email for each address, with a link that opens the issue.
+5. Start the server with `CODE=451`, and send another error. The page shows "Trying again" with the answer of the server. Start it without `CODE`: the page shows "Delivered after 2 attempts".
+6. Run `instance.sh up` without the settings. "Add email" is disabled, and the form tells which settings are necessary.
+
+Encryption and login need a trusted certificate, so only the automated proof covers them.
+
+Automated proof: `cd e2e && npx playwright test alerts email`. It compares the conditions with recorded behavior of GlitchTip.
 
 ## Gotchas
 
 - Failsafe evaluates the rules every 15 seconds.
 - An issue sends only one alert for a rule. To see another alert, send a different error or make a new rule.
-- A receiver can get a message two times if the server dies before it stores the answer. The header `Failsafe-Delivery` is then the same.
+- A receiver or a person can get a message two times if the server dies before it stores the answer. The header `Failsafe-Delivery`, or the `Message-ID` of the email, is then the same.
 - In the log, an address that a member entered does not appear, because it can contain a secret.

@@ -1,0 +1,15 @@
+{{range .Issues}}{{.Title}}
+{{with .Culprit}}{{.}}
+{{end}}{{.Link}}
+{{range .Fields}}
+{{.Title}}: {{.Value}}{{end}}
+
+{{else}}{{.TestText}}
+
+{{end}}{{with .More}}and {{.}} more
+
+{{end}}--
+{{if .Rule}}You get this email because of the alert rule "{{.Rule}}":
+{{.RuleLink}}
+{{else}}This is a test. A member asked for it in Failsafe.
+{{end}}

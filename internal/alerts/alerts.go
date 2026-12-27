@@ -15,6 +15,7 @@ import (
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
 
+	"github.com/jerolan/failsafe/internal/email"
 	"github.com/jerolan/failsafe/internal/httpapi"
 	"github.com/jerolan/failsafe/internal/identity"
 )
@@ -33,11 +34,13 @@ type Service struct {
 	publicURL    string
 	allowPrivate bool
 	client       *http.Client
+	email        *email.Server
 }
 
-// New returns the alert service. Alerts contain links to the public URL.
-func New(db *pgxpool.Pool, publicURL string, allowPrivate bool) *Service {
-	return &Service{db: db, publicURL: publicURL, allowPrivate: allowPrivate, client: newClient(allowPrivate)}
+// New returns the alert service. Alerts contain links to the public URL. The
+// email server is nil if the operator did not configure one.
+func New(db *pgxpool.Pool, publicURL string, allowPrivate bool, server *email.Server) *Service {
+	return &Service{db: db, publicURL: publicURL, allowPrivate: allowPrivate, client: newClient(allowPrivate), email: server}
 }
 
 // Rule tells when an issue creates an alert, and who receives it.
@@ -60,7 +63,8 @@ type Project struct {
 	Slug string `json:"slug"`
 }
 
-// Recipient is an address that gets the alerts.
+// Recipient is an address that gets the alerts: the URL of a webhook, or an
+// email address.
 type Recipient struct {
 	Kind    string   `json:"kind"`
 	Address string   `json:"address"`
@@ -102,7 +106,13 @@ func (s *Service) Register(mux *http.ServeMux) {
 	mux.Handle("PUT /internal/alert-rules/{rule}", httpapi.Handler(s.update))
 	mux.Handle("DELETE /internal/alert-rules/{rule}", httpapi.Handler(s.delete))
 	mux.Handle("GET /internal/alert-rules/{rule}/alerts", httpapi.Handler(s.alerts))
+	mux.Handle("GET /internal/alert-settings", httpapi.Handler(s.settings))
 	mux.Handle("POST /internal/alert-tests", httpapi.Handler(s.test))
+}
+
+// settings tells the UI which kinds of recipients can work.
+func (s *Service) settings(w http.ResponseWriter, _ *http.Request) error {
+	return httpapi.Write(w, http.StatusOK, map[string]bool{"email": s.email != nil})
 }
 
 const selectRules = `
@@ -189,7 +199,9 @@ func (s *Service) read(w http.ResponseWriter, r *http.Request) (input, error) {
 		if err := s.check(r.Context(), &in.Recipients[i]); err != nil {
 			return in, err
 		}
-		if slices.ContainsFunc(in.Recipients[:i], func(other Recipient) bool { return other.Address == in.Recipients[i].Address }) {
+		if slices.ContainsFunc(in.Recipients[:i], func(other Recipient) bool {
+			return strings.EqualFold(other.Address, in.Recipients[i].Address) && other.Kind == in.Recipients[i].Kind
+		}) {
 			return in, httpapi.Invalid("recipients", "The address "+in.Recipients[i].Address+" is there two times")
 		}
 	}
@@ -198,17 +210,27 @@ func (s *Service) read(w http.ResponseWriter, r *http.Request) (input, error) {
 
 // check reports a recipient that cannot work.
 func (s *Service) check(ctx context.Context, recipient *Recipient) error {
-	if recipient.Kind != "webhook" {
-		return httpapi.Invalid("recipients", "Choose a kind of recipient from the list")
-	}
-	recipient.Address = strings.TrimSpace(recipient.Address)
-	address, err := url.Parse(recipient.Address)
-	if err != nil || address.Scheme != "http" && address.Scheme != "https" || address.Hostname() == "" || len(recipient.Address) > 2000 || !httpapi.IsText(recipient.Address) {
-		return httpapi.Invalid("recipients", "Enter a complete URL, for example https://example.com/webhook")
-	}
 	recipient.Tags = names(recipient.Tags)
 	if len(recipient.Tags) > maxTags || !allText(recipient.Tags) {
 		return httpapi.Invalid("recipients", "Enter up to 20 tags")
+	}
+	recipient.Address = strings.TrimSpace(recipient.Address)
+	switch recipient.Kind {
+	case "email":
+		if s.email == nil {
+			return httpapi.Invalid("recipients", sentence(errNoEmail))
+		}
+		if _, ok := email.ValidAddress(recipient.Address); !ok {
+			return httpapi.Invalid("recipients", "Enter one email address, for example name@example.com")
+		}
+		return nil
+	case "webhook":
+	default:
+		return httpapi.Invalid("recipients", "Choose a kind of recipient from the list")
+	}
+	address, err := url.Parse(recipient.Address)
+	if err != nil || address.Scheme != "http" && address.Scheme != "https" || address.Hostname() == "" || len(recipient.Address) > 2000 || !httpapi.IsText(recipient.Address) {
+		return httpapi.Invalid("recipients", "Enter a complete URL, for example https://example.com/webhook")
 	}
 	if !s.allowPrivate && isInternal(ctx, address.Hostname()) {
 		return httpapi.Invalid("recipients", sentence(errInternal))
@@ -358,11 +380,11 @@ func (s *Service) test(w http.ResponseWriter, r *http.Request) error {
 	if err != nil {
 		return err
 	}
-	message, err := s.message(r.Context(), project, in.Tags, "where i.id = (select id from issues where project_id = $1 order by last_seen desc limit 1)", project)
+	about, err := s.report(r.Context(), project, in.Tags, "where i.id = (select id from issues where project_id = $1 order by last_seen desc limit 1)", project)
 	if err != nil {
 		return err
 	}
-	if _, problem := s.post(r.Context(), in.Address, id, message); problem != nil {
+	if _, problem := s.send(r.Context(), in.Recipient, id, about); problem != nil {
 		return httpapi.Invalid("recipients", sentence(problem))
 	}
 	w.WriteHeader(http.StatusNoContent)

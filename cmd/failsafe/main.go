@@ -83,7 +83,7 @@ func serve() error {
 		return err
 	}
 
-	alerting := alerts.New(pool, cfg.URL, cfg.AllowPrivateWebhooks)
+	alerting := alerts.New(pool, cfg.URL, cfg.AllowPrivateWebhooks, cfg.Email)
 
 	httpServer := &http.Server{
 		Addr: fmt.Sprintf(":%d", cfg.Port),
@@ -103,6 +103,9 @@ func serve() error {
 	}
 	if cfg.URLIsDefault {
 		slog.Warn("FAILSAFE_URL is not set. DSNs and links work only on this computer. Set it to the public address of this server.", "using", cfg.URL)
+	}
+	if cfg.Email == nil {
+		slog.Info("SMTP_HOST is not set. Alerts can use webhooks, but not email.")
 	}
 	slog.Info("ready", "version", version, "port", cfg.Port, "url", cfg.URL)
 

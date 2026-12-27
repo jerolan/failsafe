@@ -1,0 +1,20 @@
+<!doctype html>
+<html lang="en">
+<head><meta charset="utf-8"><meta name="viewport" content="width=device-width"><title>Failsafe</title></head>
+<body style="margin:0;padding:24px 12px;background:#f4f5f7;color:#1f2430;font:15px/1.5 -apple-system,'Segoe UI',Helvetica,Arial,sans-serif">
+<div style="max-width:560px;margin:0 auto">
+<p style="margin:0 0 12px;font-weight:600">Failsafe</p>
+{{range .Issues}}<div style="margin:0 0 12px;padding:16px 20px;background:#ffffff;border:1px solid #dfe2e8;border-left:4px solid {{or .Color "#8a90a0"}};border-radius:6px">
+<h1 style="margin:0;font-size:18px;line-height:1.35;overflow-wrap:anywhere"><a href="{{.Link}}" style="color:#1f2430;text-decoration:none">{{.Title}}</a></h1>
+{{with .Culprit}}<p style="margin:4px 0 0;color:#5c6272;overflow-wrap:anywhere">{{.}}</p>
+{{end}}<table role="presentation" style="margin:12px 0;border-collapse:collapse;font-size:14px">{{range .Fields}}
+<tr><td style="padding:2px 16px 2px 0;color:#5c6272;vertical-align:top">{{.Title}}</td><td style="padding:2px 0;overflow-wrap:anywhere">{{.Value}}</td></tr>{{end}}
+</table>
+<a href="{{.Link}}" style="display:inline-block;padding:8px 14px;background:#1f2430;color:#ffffff;border-radius:4px;font-weight:600;text-decoration:none">View issue</a>
+</div>
+{{else}}<p>{{.TestText}}</p>
+{{end}}{{with .More}}<p>and {{.}} more</p>
+{{end}}<p style="margin:16px 0 0;color:#5c6272;font-size:13px">{{if .Rule}}You get this email because of the alert rule <a href="{{.RuleLink}}" style="color:#5c6272">{{.Rule}}</a>.{{else}}This is a test. A member asked for it in Failsafe.{{end}}</p>
+</div>
+</body>
+</html>

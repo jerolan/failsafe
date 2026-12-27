@@ -3,7 +3,6 @@ package alerts
 import (
 	"bytes"
 	"context"
-	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
@@ -20,9 +19,13 @@ import (
 const (
 	// maxIssues is the largest number of issues in one message.
 	maxIssues = 20
-	// maxOpen is how many messages one replica sends at the same time.
-	maxOpen = 20
 )
+
+// maxOpen is how many messages of each kind one replica sends at the same
+// time. Email servers permit few connections.
+var maxOpen = map[string]int{"webhook": 20, "email": 4}
+
+var errNoEmail = errors.New("email is not configured on this server. The operator can configure it with SMTP_HOST and SMTP_FROM")
 
 // waits has the time before each new attempt. After the last one, the delivery
 // has failed.
@@ -34,15 +37,24 @@ var attempts = len(waits) + 1
 // Deliver sends the alerts that wait, until ctx ends. It then finishes the
 // attempts in progress.
 func (s *Service) Deliver(ctx context.Context) {
+	var group sync.WaitGroup
+	for kind, limit := range maxOpen {
+		// A slow email server does not stop the webhooks.
+		group.Go(func() { s.deliverAll(ctx, kind, limit) })
+	}
+	group.Wait()
+}
+
+func (s *Service) deliverAll(ctx context.Context, kind string, limit int) {
 	ticker := time.NewTicker(2 * time.Second)
 	defer ticker.Stop()
 	for ctx.Err() == nil {
 		// A stop must not leave a delivery without its result.
-		sent, err := s.deliverNext(context.WithoutCancel(ctx))
+		sent, err := s.deliverNext(context.WithoutCancel(ctx), kind, limit)
 		if err != nil {
 			slog.Error("cannot deliver alerts", "error", err)
 		}
-		if sent == maxOpen {
+		if sent == limit {
 			continue
 		}
 		select {
@@ -53,27 +65,29 @@ func (s *Service) Deliver(ctx context.Context) {
 }
 
 type delivery struct {
-	id, address    string
-	alert, project int64
-	tags           []string
-	attempt        int
+	id                   string
+	to                   Recipient
+	alert, project, rule int64
+	ruleName             string
+	attempt              int
 }
 
 // deliverNext takes deliveries for this replica. If the process dies during an
 // attempt, nobody knows its result, so another attempt follows with the same ID.
-func (s *Service) deliverNext(ctx context.Context) (int, error) {
+func (s *Service) deliverNext(ctx context.Context, kind string, limit int) (int, error) {
 	rows, err := s.db.Query(ctx, `
 		update alert_deliveries d set attempts = d.attempts + 1, next_attempt_at = now() + interval '1 minute'
 		from alerts a, alert_rules r, alert_recipients t
 		where a.id = d.alert_id and r.id = a.rule_id and t.id = d.recipient_id and d.id in (
-			select id from alert_deliveries where next_attempt_at <= now() order by next_attempt_at limit $1 for update skip locked
+			select w.id from alert_deliveries w join alert_recipients k on k.id = w.recipient_id
+			where w.next_attempt_at <= now() and k.kind = $1 order by w.next_attempt_at limit $2 for update of w skip locked
 		)
-		returning d.id::text, t.address, d.alert_id, r.project_id, t.tags, d.attempts`, maxOpen)
+		returning d.id::text, t.kind, t.address, t.tags, d.alert_id, r.project_id, r.id, r.name, d.attempts`, kind, limit)
 	if err != nil {
 		return 0, err
 	}
 	all, err := pgx.CollectRows(rows, func(row pgx.CollectableRow) (d delivery, err error) {
-		return d, row.Scan(&d.id, &d.address, &d.alert, &d.project, &d.tags, &d.attempt)
+		return d, row.Scan(&d.id, &d.to.Kind, &d.to.Address, &d.to.Tags, &d.alert, &d.project, &d.rule, &d.ruleName, &d.attempt)
 	})
 	if err != nil {
 		return 0, err
@@ -96,24 +110,50 @@ func (s *Service) deliver(ctx context.Context, d delivery) error {
 	if d.attempt > attempts {
 		problem = errors.New("the server stopped during the last attempt")
 	} else {
-		message, err := s.message(ctx, d.project, d.tags,
+		about, err := s.report(ctx, d.project, d.to.Tags,
 			"join alert_issues a on a.issue_id = i.id and a.alert_id = $1 order by i.id", d.alert)
 		if err != nil {
 			return err // The next attempt starts when the time of this one ends.
 		}
-		again, problem = s.post(ctx, d.address, d.id, message)
+		about.Rule, about.RuleLink = d.ruleName, fmt.Sprintf("%s/alerts/%d", s.publicURL, d.rule)
+		again, problem = s.send(ctx, d.to, d.id, about)
 	}
 	if problem == nil {
 		_, err := s.db.Exec(ctx, "update alert_deliveries set delivered_at = now(), next_attempt_at = null, problem = '' where id = $1", d.id)
 		return err
 	}
-	slog.Warn("an alert was not delivered", "delivery", d.id, "attempt", d.attempt, "problem", problem)
+	slog.Warn("an alert was not delivered", "delivery", d.id, "attempt", d.attempt,
+		"problem", strings.ReplaceAll(problem.Error(), d.to.Address, "(address)"))
 	var wait *time.Duration
 	if again && d.attempt < attempts {
 		wait = &waits[d.attempt-1]
 	}
 	_, err := s.db.Exec(ctx, "update alert_deliveries set next_attempt_at = now() + $2::interval, problem = $3 where id = $1", d.id, wait, sentence(problem))
 	return err
+}
+
+// send gives the report to a recipient. It reports whether another attempt can
+// succeed.
+func (s *Service) send(ctx context.Context, to Recipient, id string, about report) (again bool, err error) {
+	if to.Kind == "email" {
+		if s.email == nil {
+			return false, errNoEmail
+		}
+		message, err := about.email()
+		if err != nil {
+			return false, err
+		}
+		message.ID, message.To = id, to.Address
+		if u, err := url.Parse(s.publicURL); err == nil {
+			message.List = about.Slug + "." + u.Hostname()
+		}
+		return s.email.Send(ctx, message)
+	}
+	message, err := about.webhook()
+	if err != nil {
+		return false, err
+	}
+	return s.post(ctx, to.Address, id, message)
 }
 
 // post sends the message. It reports whether another attempt can succeed.
@@ -150,78 +190,6 @@ func (s *Service) post(ctx context.Context, address, id string, message []byte) 
 	default:
 		return status >= 500 || status == http.StatusRequestTimeout || status == http.StatusTooManyRequests, fmt.Errorf("the receiver answered %d", status)
 	}
-}
-
-type attachment struct {
-	Title  string  `json:"title"`
-	Link   string  `json:"title_link,omitempty"`
-	Text   string  `json:"text"`
-	Color  string  `json:"color,omitempty"`
-	Fields []field `json:"fields,omitempty"`
-}
-
-type field struct {
-	Title string `json:"title"`
-	Value string `json:"value"`
-	Short bool   `json:"short"`
-}
-
-var colors = map[string]string{"info": "#4b60b4", "warning": "#e9b949", "error": "#e52b50", "fatal": "#e52b50"}
-
-var standardTags = []struct{ key, title string }{{"environment", "Environment"}, {"server_name", "Server Name"}, {"release", "Release"}}
-
-// message describes issues of a project in the format of Slack, which many
-// other programs accept. The selection continues "from issues i".
-func (s *Service) message(ctx context.Context, project int64, tags []string, selection string, argument any) ([]byte, error) {
-	var name string
-	if err := s.db.QueryRow(ctx, "select name from projects where id = $1", project).Scan(&name); err != nil {
-		return nil, err
-	}
-	shown := standardTags[:len(standardTags):len(standardTags)]
-	keys := []string{}
-	for _, tag := range tags {
-		shown = append(shown, struct{ key, title string }{tag, tag})
-	}
-	for _, tag := range shown {
-		keys = append(keys, tag.key)
-	}
-	rows, err := s.db.Query(ctx, `
-		select i.id, i.title, i.culprit, i.level, count(*) over (), (
-			select coalesce(jsonb_object_agg(key, value), '{}')
-			from (select distinct on (key) key, value from issue_tags where issue_id = i.id and key = any($2) order by key, day desc, value) t
-		)
-		from issues i `+selection+fmt.Sprintf(" limit %d", maxIssues), argument, keys)
-	if err != nil {
-		return nil, err
-	}
-	var id, total int64
-	var title, culprit, level string
-	var values map[string]string
-	attachments := []attachment{}
-	_, err = pgx.ForEachRow(rows, []any{&id, &title, &culprit, &level, &total, &values}, func() error {
-		fields := []field{{"Project", name, true}}
-		for _, tag := range shown {
-			if value := values[tag.key]; value != "" {
-				fields = append(fields, field{tag.title, value, tag.key == "environment" || tag.key == "server_name"})
-				delete(values, tag.key)
-			}
-		}
-		attachments = append(attachments, attachment{title, fmt.Sprintf("%s/issues/%d", s.publicURL, id), culprit, colors[level], fields})
-		values = nil
-		return nil
-	})
-	if err != nil {
-		return nil, err
-	}
-	text := "Failsafe alert"
-	if total > 1 {
-		text += fmt.Sprintf(" (%d issues)", total)
-	}
-	if len(attachments) == 0 {
-		text = "Failsafe test"
-		attachments = append(attachments, attachment{Title: text, Text: "The alerts of the project " + name + " can reach this address."})
-	}
-	return json.Marshal(map[string]any{"text": text, "attachments": attachments})
 }
 
 // sentence is the text that a developer sees.

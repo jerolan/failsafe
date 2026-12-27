@@ -1,7 +1,7 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useState } from "react";
 import { Link, useNavigate, useParams, useSearchParams } from "react-router";
-import { type Alert, type AlertRule, api, projectsQuery, type Recipient } from "../api";
+import { type Alert, type AlertRule, api, projectsQuery, type Recipient, type Session } from "../api";
 import { Empty, ErrorMessage, Loading } from "../components/feedback";
 import { Field, useForm } from "../components/forms";
 import { Time } from "../components/Time";
@@ -27,7 +27,7 @@ export function AlertRulePage() {
         <div className="page-header">
           <h1>Create alert rule</h1>
         </div>
-        <RuleForm />
+        <LoadRuleForm />
       </>
     );
   }
@@ -43,7 +43,7 @@ export function AlertRulePage() {
         <RecentAlerts id={rule.data.id} />
         <section>
           <h2>Rule</h2>
-          <RuleForm key={rule.data.id} rule={rule.data} />
+          <LoadRuleForm key={rule.data.id} rule={rule.data} />
         </section>
       </div>
     </>
@@ -72,22 +72,38 @@ function DeleteRule({ rule }: { rule: AlertRule }) {
 
 interface Row {
   key: number;
+  kind: Recipient["kind"];
   address: string;
   tags: string;
 }
 
-function RuleForm({ rule }: { rule?: AlertRule }) {
+interface Settings {
+  /** The operator configured an SMTP server. */
+  email: boolean;
+}
+
+function LoadRuleForm({ rule }: { rule?: AlertRule }) {
+  const settings = useQuery({ queryKey: ["alert-settings"], queryFn: ({ signal }) => api<Settings>("/alert-settings", { signal }) });
+  if (settings.isError) return <ErrorMessage error={settings.error} onRetry={() => settings.refetch()} />;
+  if (!settings.data) return <Loading />;
+  return <RuleForm rule={rule} canEmail={settings.data.email} />;
+}
+
+function RuleForm({ rule, canEmail }: { rule?: AlertRule; canEmail: boolean }) {
   const client = useQueryClient();
   const navigate = useNavigate();
   const wanted = useSearchParams()[0].get("project");
   const projects = useQuery(projectsQuery);
-  const [rows, setRows] = useState<Row[]>(() =>
-    (rule?.recipients ?? [{ address: "", tags: [] }]).map(({ address, tags }, key) => ({ key, address, tags: tags.join(", ") })),
-  );
+  const ownEmail = client.getQueryData<Session>(["session"])?.member?.email ?? "";
+  const [rows, setRows] = useState<Row[]>(() => {
+    const first: Recipient = canEmail ? { kind: "email", address: ownEmail, tags: [] } : { kind: "webhook", address: "", tags: [] };
+    return (rule?.recipients ?? [first]).map(({ kind, address, tags }, key) => ({ key, kind, address, tags: tags.join(", ") }));
+  });
+  const add = (kind: Row["kind"]) => setRows([...rows, { key: Math.max(...rows.map(({ key }) => key)) + 1, kind, address: "", tags: "" }]);
   const [chosen, setChosen] = useState<string>();
   const [saved, setSaved] = useState(false);
   const slug = rule?.project.slug ?? chosen ?? projects.data?.find((project) => project.slug === wanted)?.slug ?? projects.data?.[0]?.slug;
-  const recipient = ({ address, tags }: Row): Recipient => ({ kind: "webhook", address, tags: list(tags) });
+  const recipient = ({ kind, address, tags }: Row): Recipient => ({ kind, address, tags: list(tags) });
   const change = (key: number, part: Partial<Row>) => setRows(rows.map((row) => (row.key === key ? { ...row, ...part } : row)));
 
   const form = useForm(async ({ name, quantity, minutes, environments }) => {
@@ -156,17 +172,27 @@ function RuleForm({ rule }: { rule?: AlertRule }) {
       {rows.map((row, index) => (
         <RecipientFields
           key={row.key}
-          number={rows.length > 1 ? ` ${index + 1}` : ""}
+          number={rows.filter(({ kind }) => kind === row.kind).length > 1 ? ` ${rows.slice(0, index + 1).filter(({ kind }) => kind === row.kind).length}` : ""}
           row={row}
           onChange={(part) => change(row.key, part)}
           onRemove={rows.length > 1 ? () => setRows(rows.filter(({ key }) => key !== row.key)) : undefined}
           test={() => api("/alert-tests", { method: "POST", body: { project: slug, ...recipient(row) } })}
         />
       ))}
-      <div>
-        <button type="button" onClick={() => setRows([...rows, { key: Math.max(...rows.map(({ key }) => key)) + 1, address: "", tags: "" }])}>
-          Add webhook
-        </button>
+      <div className="field">
+        <div className="actions">
+          <button type="button" disabled={!canEmail} aria-describedby={canEmail ? undefined : "no-email"} onClick={() => add("email")}>
+            Add email
+          </button>
+          <button type="button" onClick={() => add("webhook")}>
+            Add webhook
+          </button>
+        </div>
+        {!canEmail && (
+          <small id="no-email">
+            Email is not configured on this server. To send alerts by email, the operator must set <code>SMTP_HOST</code> and <code>SMTP_FROM</code>.
+          </small>
+        )}
       </div>
       {form.errorFor("recipients") && <ErrorMessage error={new Error(form.errorFor("recipients"))} />}
       {form.errorFor("project") && <ErrorMessage error={new Error(form.errorFor("project"))} />}
@@ -183,12 +209,16 @@ function RuleForm({ rule }: { rule?: AlertRule }) {
 
 function RecipientFields({ number, row, onChange, onRemove, test }: { number: string; row: Row; onChange: (part: Partial<Row>) => void; onRemove?: () => void; test: () => Promise<void> }) {
   const send = useMutation({ mutationFn: test });
+  const email = row.kind === "email";
   return (
     <fieldset className="recipient">
-      <legend>Webhook{number}</legend>
+      <legend>
+        {email ? "Email" : "Webhook"}
+        {number}
+      </legend>
       <Field
-        label="URL"
-        type="url"
+        label={email ? "Email address" : "URL"}
+        type={email ? "email" : "url"}
         value={row.address}
         onChange={({ target }) => {
           onChange({ address: target.value });
@@ -196,8 +226,8 @@ function RecipientFields({ number, row, onChange, onRemove, test }: { number: st
         }}
         maxLength={2000}
         required
-        placeholder="https://example.com/webhook"
-        hint="Failsafe sends a POST request in the format of Slack."
+        placeholder={email ? "name@example.com" : "https://example.com/webhook"}
+        hint={email ? "Failsafe sends one email to this address for each alert." : "Failsafe sends a POST request in the format of Slack."}
         autoComplete="off"
       />
       <Field label="Tags" value={row.tags} onChange={({ target }) => onChange({ tags: target.value })} placeholder="customer, region" hint="The alert shows these tags of the issue too." autoComplete="off" />
@@ -210,7 +240,7 @@ function RecipientFields({ number, row, onChange, onRemove, test }: { number: st
             Remove
           </button>
         )}
-        {send.isSuccess && <span role="status">The receiver accepted the test</span>}
+        {send.isSuccess && <span role="status">{email ? "The email server accepted the test" : "The receiver accepted the test"}</span>}
       </div>
       {send.isError && <ErrorMessage error={send.error} />}
     </fieldset>

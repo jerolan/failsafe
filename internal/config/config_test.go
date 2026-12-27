@@ -33,6 +33,12 @@ func TestLoadNamesEachInvalidSetting(t *testing.T) {
 		{"URL has no scheme", map[string]string{"DATABASE_URL": database, "FAILSAFE_URL": "errors.example.com"}, "FAILSAFE_URL"},
 		{"URL has a path", map[string]string{"DATABASE_URL": database, "FAILSAFE_URL": "https://example.com/errors"}, "FAILSAFE_URL"},
 		{"private webhooks is text", map[string]string{"DATABASE_URL": database, "ALLOW_PRIVATE_WEBHOOKS": "maybe"}, "ALLOW_PRIVATE_WEBHOOKS"},
+		{"no SMTP server", map[string]string{"DATABASE_URL": database, "SMTP_FROM": "a@example.com"}, "SMTP_HOST"},
+		{"SMTP server with a port", map[string]string{"DATABASE_URL": database, "SMTP_HOST": "mail:25", "SMTP_FROM": "a@example.com"}, "SMTP_HOST"},
+		{"SMTP server is a URL", map[string]string{"DATABASE_URL": database, "SMTP_HOST": "smtp://mail", "SMTP_FROM": "a@example.com"}, "SMTP_HOST"},
+		{"SMTP port is text", map[string]string{"DATABASE_URL": database, "SMTP_HOST": "mail", "SMTP_FROM": "a@example.com", "SMTP_PORT": "x"}, "SMTP_PORT"},
+		{"unknown encryption", map[string]string{"DATABASE_URL": database, "SMTP_HOST": "mail", "SMTP_FROM": "a@example.com", "SMTP_ENCRYPTION": "ssl"}, "SMTP_ENCRYPTION"},
+		{"no sender", map[string]string{"DATABASE_URL": database, "SMTP_HOST": "mail"}, "SMTP_FROM"},
 	}
 	for _, c := range cases {
 		t.Run(c.name, func(t *testing.T) {
@@ -41,6 +47,25 @@ func TestLoadNamesEachInvalidSetting(t *testing.T) {
 				t.Fatalf("want an error that names %s, got %v", c.setting, err)
 			}
 		})
+	}
+}
+
+func TestLoadEmail(t *testing.T) {
+	env := map[string]string{"DATABASE_URL": "postgres://u:p@db/failsafe"}
+	if cfg, err := load(env); err != nil || cfg.Email != nil {
+		t.Fatalf("want no email, got %+v, %v", cfg.Email, err)
+	}
+	env["SMTP_HOST"], env["SMTP_FROM"] = "mail", "Failsafe <a@example.com>"
+	for encryption, port := range map[string]int{"": 587, "starttls": 587, "tls": 465, "none": 25} {
+		env["SMTP_ENCRYPTION"] = encryption
+		cfg, err := load(env)
+		if err != nil || cfg.Email.Port != port || cfg.Email.From.Address != "a@example.com" {
+			t.Fatalf("%q: unexpected server %+v, %v", encryption, cfg.Email, err)
+		}
+	}
+	env["SMTP_PASSWORD"] = "hunter2"
+	if _, err := load(env); err == nil || !strings.Contains(err.Error(), "SMTP_USERNAME") || strings.Contains(err.Error(), "hunter2") {
+		t.Fatalf("want an error about the login without the password, got %v", err)
 	}
 }
 
