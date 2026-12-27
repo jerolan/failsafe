@@ -4,7 +4,7 @@ This file is the only record of progress. The reference is GlitchTip 7.0.0 ([bac
 
 ## Increment loop
 
-1. Take the row that is `in progress`. If there is none, take the first `pending` row and mark it `in progress`.
+1. Take the row that is `in progress`. If there is none, take the first open ticket of the current increment that has no open blockers, and mark its rows `in progress`. If the increment has no tickets, take the first `pending` row.
 2. Read how the reference behaves. Implement the feature.
 3. Prove it with an automated test against the running image, with a real SDK or a browser.
 4. Mark the row `verified` and link the test. Push to `main`.

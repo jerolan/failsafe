@@ -4,7 +4,7 @@ Issues and specs for this repo live as GitHub issues. Use the `gh` CLI for all o
 
 ## What gets a GitHub issue
 
-File specs, bugs, and decisions that need the maintainer. Do not file one GitHub issue per feature: `docs/feature-map.md` is the only record of feature progress.
+File specs, bugs, decisions that need the maintainer, and the tickets of the current increment. A ticket is a sub-issue of its spec and holds scope, acceptance criteria, and blockers. `docs/feature-map.md` is still the only record of feature progress: update its rows before you close a ticket. Do not file tickets for later increments in advance.
 
 The `codex-linux` host has `gh` 2.45, so use the older `gh api` form for sub-issues and blocking.
 
