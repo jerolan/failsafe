@@ -1,5 +1,5 @@
 import { keepPreviousData, useQuery } from "@tanstack/react-query";
-import { type FormEvent, useEffect, useState } from "react";
+import { type FormEvent, useEffect, useRef, useState } from "react";
 import { Link, useSearchParams } from "react-router";
 import { api, type IssuePage, projectsQuery, type Status } from "../api";
 import { Empty, ErrorMessage, Loading } from "../components/feedback";
@@ -70,7 +70,7 @@ export function Issues() {
       <div className="page-header">
         <h1>Issues</h1>
       </div>
-      <Filters key={params.get("query")} params={params} projects={projectNames} onChange={change} />
+      <Filters params={params} projects={projectNames} onChange={change} />
       {list.isError ? (
         <ErrorMessage error={list.error} onRetry={() => list.refetch()} />
       ) : !list.data ? (
@@ -96,13 +96,27 @@ export function Issues() {
 
 function Filters({ params, projects, onChange }: { params: URLSearchParams; projects: Record<string, string>; onChange: (changes: Record<string, string>) => void }) {
   const environments = useQuery({ queryKey: ["environments"], queryFn: ({ signal }) => api<string[]>("/environments", { signal }) });
-  const [custom, setCustom] = useState(params.has("start") || params.has("end"));
+  const dates = params.has("start") || params.has("end");
+  const [custom, setCustom] = useState(dates);
+  const query = params.get("query") ?? "";
+  const box = useRef<HTMLInputElement>(null);
+  const searched = useRef(query);
+  useEffect(() => {
+    // After a search the member can continue to type. Replace the text only
+    // when something else changed the address, such as the Back button.
+    if (query === searched.current) return;
+    searched.current = query;
+    box.current!.value = query;
+    setCustom(dates);
+  }, [query, dates]);
   const search = (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault();
-    let query = String(new FormData(event.currentTarget).get("query")).trim();
+    let query = box.current!.value.trim();
     // Sentry users write the status in the text.
     const status = query.match(/(?:^|\s)is:(unresolved|resolved|ignored)(?=\s|$)/);
     if (status) query = query.replace(status[0], "").trim();
+    searched.current = query;
+    box.current!.value = query;
     onChange({ query, ...(status && { status: status[1] === "unresolved" ? "" : status[1]! }) });
   };
   const choice = (label: string, name: string, options: Record<string, string>) => {
@@ -112,7 +126,7 @@ function Filters({ params, projects, onChange }: { params: URLSearchParams; proj
   return (
     <div className="filters">
       <form role="search" onSubmit={search}>
-        <input type="search" name="query" aria-label="Search issues" placeholder="Text of the error, or a tag such as release:shop@1.0" defaultValue={params.get("query") ?? ""} />
+        <input ref={box} type="search" name="query" aria-label="Search issues" placeholder="Text of the error, or a tag such as release:shop@1.0" defaultValue={query} />
         <button>Search</button>
       </form>
       {choice("Project", "project", { "": "All projects", ...projects })}

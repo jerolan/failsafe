@@ -18,7 +18,7 @@ Log in and open `/issues`. The search box and the filters are above the list.
 
 1. `instance.sh setup`, then `dsn=$(instance.sh dsn)`.
 2. `cd e2e`, then `node sdks.ts <sdk> <kind> "$dsn"` for `python crash`, `python rich`, `node rich`, and `go message`.
-3. Search for `charge`. Only "RuntimeError: Cannot charge 20" shows.
+3. Type `charge` in the search box and press Enter. Only "RuntimeError: Cannot charge 20" shows. The box keeps the focus, so more typing adds to the text.
 4. Search for `has:user.email`. Only the two rich errors show.
 5. Clear the text and select the environment "staging". Only the Python errors show.
 6. Copy the address to another tab. It shows the same view.

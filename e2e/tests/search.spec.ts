@@ -114,9 +114,35 @@ test("a developer finds issues with each filter, search, and order", async ({ se
     ["is:ignored", [noise]],
     ["is:unresolved charge", [runtime]],
   ] as const) {
+    // An empty list in between, because the list of the last search can be equal.
+    if (expected.length) {
+      await search("no such text");
+      await expect(page.getByRole("heading", { name: "No issues match" })).toBeVisible();
+    }
     await search(text);
     await expect(titles(page), text).toHaveText([...expected]);
   }
+});
+
+test("a developer continues to type after a search", async ({ server, context, page }) => {
+  const cookie = await logIn(server, context);
+  const project = await createProject(server, { cookie });
+  for (const message of ["Invoice is late", "Order is late"]) await send(server, project, { message });
+  await page.goto(`${server.url}/issues`);
+  const box = page.getByRole("searchbox", { name: "Search issues" });
+  await box.fill("invoice");
+  await box.press("Enter");
+  await expect(titles(page)).toHaveText(["Invoice is late"]);
+  await page.keyboard.type(" order");
+  await expect(box).toHaveValue("invoice order");
+  await page.keyboard.press("Enter");
+  await expect(page.getByRole("heading", { name: "No issues match" })).toBeVisible();
+  // The text follows the address when something else changes it.
+  await page.goBack();
+  await expect(box).toHaveValue("invoice");
+  await page.getByRole("link", { name: "Issues", exact: true }).click();
+  await expect(box).toHaveValue("");
+  await expect(titles(page)).toHaveCount(2);
 });
 
 test("a developer moves through a long list while new events arrive", async ({ server, database, context, page }) => {
