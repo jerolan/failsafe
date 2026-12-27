@@ -1,6 +1,6 @@
 import { useQuery } from "@tanstack/react-query";
 import { useState } from "react";
-import { Link, useNavigate, useParams } from "react-router";
+import { Link, Navigate, useLocation, useNavigate, useParams } from "react-router";
 import { api, type Project, projectsQuery } from "../api";
 import { Copy } from "../components/Copy";
 import { ErrorMessage, Loading } from "../components/feedback";
@@ -8,6 +8,7 @@ import { platforms } from "../platforms";
 import { useTitle } from "../title";
 
 export function ProjectPage() {
+  const location = useLocation();
   const slug = useParams().slug!;
   const navigate = useNavigate();
   const project = useQuery({
@@ -21,6 +22,10 @@ export function ProjectPage() {
 
   if (project.isPending) return <Loading />;
   if (project.isError) return <ErrorMessage error={project.error} onRetry={() => project.refetch()} />;
+  if (project.data.slug !== slug) {
+    const pathname = location.pathname.replace(/^\/projects\/[^/]+/, `/projects/${project.data.slug}`);
+    return <Navigate replace to={{ pathname, search: location.search, hash: location.hash }} />;
+  }
   return (
     <>
       <div className="page-header">

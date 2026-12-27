@@ -35,3 +35,5 @@ Automated proof: `cd e2e && npx playwright test projects`.
 1. Open **Project settings → General**. Edit **Project name**, **Slug**, and **Platform**. Save and reload. Send an event to the original DSN.
 2. Open **Client Keys (DSN)**, fill **New key name**, and select **Add key**. Send to both DSNs. Disable one: only that DSN returns 403. Enable it and check 200, then delete it and check 403 again.
 3. Return to **General**. Type the project name to enable **Delete project**. After deletion, verify the project is absent and its DSNs return 403.
+4. After a rename, open the old setup and settings URLs. Both switch to the current slug. Use the old slug in `SENTRY_PROJECT` to upload a source map. Reusing the slug transfers the address to the new project.
+5. At 360 px in dark mode, tab from **General** to **Client Keys (DSN)** and press Enter. A member without edit permission can copy a DSN and sees the reason settings are read-only.

@@ -61,7 +61,7 @@ On an empty database, Failsafe logs an address that ends in `/setup#<code>`. Ope
 3. Disable the old key. New requests with that key receive HTTP 403 on every replica immediately. If you missed an application, enable the key again while you update it.
 4. Delete the old key when the rollout is complete. You can delete the last key; the project then accepts no events until you add one.
 
-Owners and admins can change the project name, slug and platform in **General**. A slug change breaks old links and CLI configuration. It preserves the project ID and DSNs. To delete a project, type its name in **General**. It disappears immediately while Failsafe removes its data in batches. Shared releases and organization-wide debug IDs stay available.
+Owners and admins can change the project name, slug and platform in **General**. Old links and CLI configuration keep working until the old slug is reused. Renaming preserves the project ID and DSNs. To delete a project, type its name in **General**. It disappears immediately while Failsafe removes its data in batches. Shared releases and organization-wide debug IDs stay available.
 
 ## Upgrade
 

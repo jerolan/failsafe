@@ -99,7 +99,9 @@ func (s *Service) get(w http.ResponseWriter, r *http.Request) error {
 }
 
 func (s *Service) find(ctx context.Context, organizationID int64, slug string) (Project, error) {
-	rows, err := s.db.Query(ctx, selectProject+" and p.slug = $2", organizationID, slug)
+	rows, err := s.db.Query(ctx, selectProject+` and (p.slug = $2 or p.id = (
+		select project_id from project_aliases where organization_id = $1 and slug = $2
+	)) order by p.slug = $2 desc limit 1`, organizationID, slug)
 	if err != nil {
 		return Project{}, err
 	}

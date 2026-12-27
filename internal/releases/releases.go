@@ -67,9 +67,9 @@ func (s *Service) Register(mux *http.ServeMux) {
 // of a project, and later versions use the paths of the organization.
 func (s *Service) RegisterPublic(mux *http.ServeMux, identities *identity.Service) {
 	for _, path := range []string{"/api/0/organizations/{org}/releases/", "/api/0/projects/{org}/{project}/releases/"} {
-		identities.Public(mux, "GET "+path, identity.ManageReleases, s.listPublic)
+		identities.Public(mux, "GET "+path, identity.ManageReleases, projects.RedirectMoved(s.db, s.listPublic))
 		identities.Public(mux, "POST "+path, identity.ManageReleases, s.create)
-		identities.Public(mux, "GET "+path+"{version}/", identity.ManageReleases, s.get)
+		identities.Public(mux, "GET "+path+"{version}/", identity.ManageReleases, projects.RedirectMoved(s.db, s.get))
 		identities.Public(mux, "PUT "+path+"{version}/", identity.ManageReleases, s.update)
 		identities.Public(mux, "DELETE "+path+"{version}/", identity.ManageReleases, s.delete)
 	}

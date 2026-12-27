@@ -39,6 +39,9 @@ func (s *Service) settings(mux *http.ServeMux, auth *identity.Service) {
 		if auth == nil {
 			mux.Handle(method+" /internal/projects/{slug}"+suffix, h)
 		} else {
+			if method == "GET" {
+				h = RedirectMoved(s.db, h)
+			}
 			auth.Public(mux, method+" /api/0/projects/{org}/{project}"+suffix+"/", scope, h)
 		}
 	}

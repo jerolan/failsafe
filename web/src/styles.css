@@ -937,7 +937,8 @@ small .regression {
   }
 }
 
-.project-tabs {
+.project-tabs,
+.key-actions {
   display: flex;
   flex-wrap: wrap;
   gap: 1rem;

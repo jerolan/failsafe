@@ -1,3 +1,4 @@
+import { buildMinifiedApp, runCli } from "../sdks.ts";
 import { envelope, newId, post } from "../corpus.ts";
 import { createProject, createToken, dsnFor, listIssues, until, Database, expect, logIn, Server, setUp, test } from "../harness.ts";
 
@@ -155,4 +156,72 @@ test("project settings check organization, role and token scope", async ({ serve
   expect((await update(admin)).status).toBe(403);
   expect((await fetch(url, { method: "POST", headers: { cookie: session.cookie }, body: "{}" })).status).toBe(403);
   expect((await fetch(url, { headers: { cookie: session.cookie } })).status).toBe(200);
+});
+
+test("old project links and build slugs follow renames until reused or deleted", async ({ server, page, context }) => {
+  const session = { cookie: await logIn(server, context) };
+  const original = await createProject(server, session);
+  const token = await createToken(server, session, ["project:admin", "project:releases"]);
+  const headers = { Authorization: `Bearer ${token}` };
+  const api = (slug: string, method = "GET", body?: unknown) => fetch(`${server.url}/api/0/projects/acme/${slug}/`, {
+    method, headers, body: JSON.stringify(body), redirect: "manual",
+  });
+  const rename = async (from: string, slug: string) => expect(await (await api(from, "PUT", { slug })).json()).toMatchObject({ slug });
+  await rename("shop", "cart");
+  await rename("shop", "basket");
+  const moved = await api("shop");
+  expect(moved.status).toBe(302);
+  expect(moved.headers.get("location")).toBe("/api/0/projects/acme/basket/");
+  expect(await moved.json()).toMatchObject({ slug: "basket" });
+  for (const suffix of ["", "/settings", "/settings/keys"]) {
+    await page.goto(`${server.url}/projects/shop${suffix}?a=1#here`);
+    await expect(page).toHaveURL(`${server.url}/projects/basket${suffix}?a=1#here`);
+  }
+  await expect(page.getByLabel("DSN: Default", { exact: true })).toHaveText(original.dsn);
+  const cli = await runCli("2", { url: server.url, token, org: "acme", project: "shop" }, "releases", "new", "legacy@1");
+  expect(cli.code, cli.output).toBe(0);
+  expect(await (await fetch(`${server.url}/api/0/projects/acme/basket/releases/legacy@1/`, { headers })).json()).toMatchObject({ version: "legacy@1" });
+  const upload = await runCli("2", { url: server.url, token, org: "acme", project: "shop" },
+    "sourcemaps", "upload", "--release", "legacy@2", await buildMinifiedApp());
+  expect(upload.code, upload.output).toBe(0);
+  const movedRelease = await fetch(`${server.url}/api/0/projects/acme/shop/releases/legacy@2/?a=1`, { headers, redirect: "manual" });
+  expect(movedRelease.status).toBe(302);
+  expect(movedRelease.headers.get("location")).toBe("/api/0/projects/acme/basket/releases/legacy@2/?a=1");
+  expect((await fetch(`${server.url}/api/0/projects/acme/basket/releases/legacy@2/`, { headers })).status).toBe(200);
+  const replacement = await createProject(server, session);
+  expect(replacement.slug).toBe("shop");
+  expect((await api("shop")).status).toBe(200);
+  await rename("shop", "cart");
+  expect((await api("cart")).status).toBe(200);
+  expect((await api("shop", "DELETE")).status).toBe(204);
+  for (const slug of ["shop", "cart"]) expect((await api(slug)).status).toBe(404);
+  expect((await api("basket")).status).toBe(200);
+});
+
+test("project settings work by keyboard on a dark phone and explain read-only access", async ({ server, page, context, database }) => {
+  const session = { cookie: await logIn(server, context) };
+  const project = await createProject(server, session);
+  await page.setViewportSize({ width: 360, height: 640 });
+  await page.emulateMedia({ colorScheme: "dark" });
+  const path = `${server.url}/projects/shop/settings`;
+  const fits = async () => expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
+  await page.goto(path);
+  const general = page.getByRole("link", { name: "General" });
+  await general.focus();
+  await fits();
+  await page.keyboard.press("Tab");
+  await expect(page.getByRole("link", { name: "Client Keys (DSN)" })).toBeFocused();
+  await page.keyboard.press("Enter");
+  await expect(page.getByRole("group", { name: "Actions for Default" })).toBeVisible();
+  await fits();
+  await database.sql("update members set role = 'member'");
+  for (const suffix of ["", "/keys"]) {
+    await page.goto(path + suffix);
+    await expect(page.getByText(/read-only.*owner or admin/i)).toBeVisible();
+    await expect(page.locator("form")).toHaveCount(0);
+    await expect(page.getByRole("button", { name: /Disable|Delete|Enable|Save changes|Add key/ })).toHaveCount(0);
+    if (suffix) await expect(page.getByLabel("DSN: Default", { exact: true })).toHaveText(project.dsn);
+    else await expect(page.getByText("shop", { exact: true })).toBeVisible();
+    await fits();
+  }
 });

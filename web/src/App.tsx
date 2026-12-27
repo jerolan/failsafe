@@ -46,6 +46,7 @@ export function App() {
       </Routes>
     );
   }
+  const canEditProjects = ["admin", "owner"].includes(session.data.member.role);
   return (
     <Routes>
       <Route path="/login" element={<Navigate to={(location.state as { from?: string } | null)?.from ?? "/"} replace />} />
@@ -58,8 +59,8 @@ export function App() {
         <Route path="/projects" element={<Projects />} />
         <Route path="/projects/new" element={<NewProject />} />
         <Route path="/projects/:slug" element={<ProjectPage />} />
-        <Route path="/projects/:slug/settings" element={<ProjectSettings />} />
-        <Route path="/projects/:slug/settings/keys" element={<ProjectSettings keys />} />
+        <Route path="/projects/:slug/settings" element={<ProjectSettings canEdit={canEditProjects} />} />
+        <Route path="/projects/:slug/settings/keys" element={<ProjectSettings canEdit={canEditProjects} keys />} />
         <Route path="/alerts" element={<Alerts />} />
         <Route path="/alerts/:rule" element={<AlertRulePage />} />
         <Route path="/releases" element={<Releases />} />

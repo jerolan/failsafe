@@ -1,4 +1,6 @@
 alter table projects add column deleting_at timestamptz;
+-- PostgreSQL freezes the column list. Use CREATE OR REPLACE VIEW active_projects
+-- after adding project columns that must be available through this view.
 create view active_projects as select * from projects where deleting_at is null;
 
 -- The previous image also checks public_key on every request. Move a disabled
