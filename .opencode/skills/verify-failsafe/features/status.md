@@ -6,7 +6,7 @@ A developer keeps the list for open work, and sees when a resolved problem retur
 
 - Resolve, ignore, or reopen one issue on its page, or several issues in the list.
 - The list shows only unresolved issues by default.
-- A new event opens a resolved issue again and marks it with "Regression". The mark goes away when a developer changes the status.
+- A new event opens an issue resolved without a release again and marks it with "Regression". The mark goes away when a developer changes the status.
 - A new event does not open an ignored issue. It only counts.
 - An event that arrives again changes nothing.
 
@@ -29,4 +29,13 @@ Automated proof: `cd e2e && npx playwright test status`.
 ## Gotchas
 
 - "Select all" selects the issues of this page, 50 or fewer.
-- An event that an SDK kept while it was offline opens a resolved issue too, because the server uses the time of arrival. GlitchTip does the same.
+- An event that an SDK kept while it was offline opens an issue resolved without a release too, because the server uses the time of arrival. GlitchTip does the same.
+
+## Resolve in a release
+
+1. Send `python crash` and open the invoice issue. Choose **Resolve in…**, **Current release**, **Apply**. Check for **Resolved in billing@2.0.1**.
+2. Send the same crash again. Reload and check that the count increased and the issue stayed resolved.
+3. Reopen it. Choose **Next release**, then **Apply**. Check the pending message. Publish `billing@2.0.2` to this project and reload. The page now names that version.
+4. Select several issues from one project. Choose **Named release**, enter `billing@2.0.1`, then press Enter. Selecting issues from different projects should explain why this choice is unavailable.
+
+Automated proof: `cd e2e && npx playwright test resolution.spec.ts`.

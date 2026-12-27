@@ -27,7 +27,7 @@ export function IssuePage() {
   if (isNotFound(issue.error)) return <NotFound />;
   if (failed) return <ErrorMessage error={failed.error!} onRetry={() => failed.refetch()} />;
   if (!issue.data) return <Loading />;
-  const { title, culprit, level, project, event_count, first_seen, last_seen, status, regressed_at } = issue.data;
+  const { title, culprit, level, project, event_count, first_seen, last_seen, status, statusDetails, regressed_at } = issue.data;
   return (
     <>
       <header className="issue-header">
@@ -38,7 +38,7 @@ export function IssuePage() {
           <span className="level" data-level={level}>
             {level}
           </span>
-          {status !== "unresolved" && <strong>{status === "resolved" ? "Resolved" : "Ignored"}</strong>}
+          {status !== "unresolved" && <strong>{status === "ignored" ? "Ignored" : statusDetails?.inNextRelease ? "Resolved in the next release" : statusDetails?.inRelease ? `Resolved in ${statusDetails.inRelease}` : "Resolved"}</strong>}
           {regressed_at && (
             <span className="regression">
               Regression <Time at={regressed_at} />

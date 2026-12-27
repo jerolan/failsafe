@@ -63,6 +63,7 @@ export interface Issue {
   culprit: string;
   level: string;
   status: Status;
+  statusDetails?: { inRelease?: string; inNextRelease?: boolean };
   project: { name: string; slug: string };
   event_count: number;
   first_seen: string;
