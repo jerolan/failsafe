@@ -1,3 +1,5 @@
+import { queryOptions } from "@tanstack/react-query";
+
 export class ApiError extends Error {
   constructor(
     readonly status: number,
@@ -38,3 +40,15 @@ export interface Member {
   role: string;
   organization: { name: string; slug: string };
 }
+
+export interface Project {
+  id: number;
+  name: string;
+  slug: string;
+  platform: string;
+  created_at: string;
+  first_event_at: string | null;
+  dsn: string;
+}
+
+export const projectsQuery = queryOptions({ queryKey: ["projects"], queryFn: ({ signal }) => api<Project[]>("/projects", { signal }) });

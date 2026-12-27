@@ -3,9 +3,11 @@ import { Navigate, Route, Routes, useLocation } from "react-router";
 import { api, type Session } from "./api";
 import { ErrorMessage, Loading } from "./components/feedback";
 import { Shell } from "./components/Shell";
-import { Home } from "./pages/Home";
 import { Login } from "./pages/Login";
+import { NewProject } from "./pages/NewProject";
 import { NotFound } from "./pages/NotFound";
+import { ProjectPage } from "./pages/ProjectPage";
+import { Projects } from "./pages/Projects";
 import { Setup } from "./pages/Setup";
 
 export function App() {
@@ -42,7 +44,10 @@ export function App() {
       <Route path="/login" element={<Navigate to={(location.state as { from?: string } | null)?.from ?? "/"} replace />} />
       <Route path="/setup" element={<Navigate to="/" replace />} />
       <Route element={<Shell member={session.data.member} />}>
-        <Route index element={<Home />} />
+        <Route index element={<Navigate to="/projects" replace />} />
+        <Route path="/projects" element={<Projects />} />
+        <Route path="/projects/new" element={<NewProject />} />
+        <Route path="/projects/:slug" element={<ProjectPage />} />
         <Route path="*" element={<NotFound />} />
       </Route>
     </Routes>

@@ -4,7 +4,7 @@ import { execFile } from "node:child_process";
 import { randomBytes } from "node:crypto";
 import { setTimeout as sleep } from "node:timers/promises";
 import { promisify } from "node:util";
-import { test as base } from "@playwright/test";
+import { type BrowserContext, test as base } from "@playwright/test";
 
 const exec = promisify(execFile);
 
@@ -143,6 +143,14 @@ export async function setUp(server: Server) {
   if (!response.ok) throw new Error(`Setup failed: ${response.status} ${await response.text()}`);
   const header = response.headers.get("set-cookie")!;
   return { header, cookie: header.split(";")[0]! };
+}
+
+/** Sets up the server and puts the session in the browser. */
+export async function logIn(server: Server, context: BrowserContext) {
+  const { cookie } = await setUp(server);
+  const [name, value] = cookie.split("=") as [string, string];
+  await context.addCookies([{ name, value, url: server.url }]);
+  return cookie;
 }
 
 export const test = base.extend<{ database: Database; server: Server }>({

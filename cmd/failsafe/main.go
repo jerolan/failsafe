@@ -16,6 +16,7 @@ import (
 	"github.com/jerolan/failsafe/internal/config"
 	"github.com/jerolan/failsafe/internal/database"
 	"github.com/jerolan/failsafe/internal/identity"
+	"github.com/jerolan/failsafe/internal/projects"
 	"github.com/jerolan/failsafe/internal/schedule"
 	"github.com/jerolan/failsafe/internal/server"
 )
@@ -65,8 +66,10 @@ func serve() error {
 	}
 
 	httpServer := &http.Server{
-		Addr:              fmt.Sprintf(":%d", cfg.Port),
-		Handler:           server.New(server.Options{DB: pool, Version: version, Identity: identities}),
+		Addr: fmt.Sprintf(":%d", cfg.Port),
+		Handler: server.New(server.Options{
+			DB: pool, Version: version, Identity: identities, Projects: projects.New(pool, cfg.URL),
+		}),
 		ReadHeaderTimeout: 10 * time.Second,
 		ReadTimeout:       60 * time.Second,
 		WriteTimeout:      90 * time.Second,

@@ -23,9 +23,7 @@ export function Shell({ member }: { member: Member }) {
           <span>{member.organization.name}</span>
         </div>
         <nav aria-label="Main">
-          <NavLink to="/" end>
-            Home
-          </NavLink>
+          <NavLink to="/projects">Projects</NavLink>
         </nav>
         <div className="account">
           <span title={member.email}>{member.name || member.email}</span>

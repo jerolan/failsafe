@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Usage: instance.sh up | setup-url | setup | doctor | logs | restart | down
+# Usage: instance.sh up | setup-url | setup | dsn | doctor | logs | restart | down
 # VERIFY_NAME and VERIFY_PORT select the instance. Defaults: default, 18200.
 set -euo pipefail
 cd "$(dirname "$0")/../../../.."
@@ -31,6 +31,12 @@ setup)
 	code=$("$0" setup-url | cut -d'#' -f2)
 	curl -sS --fail-with-body "$FAILSAFE_URL/internal/setup" -d '{"code":"'"$code"'","organization":"Acme","email":"owner@example.com","password":"correct horse"}'
 	echo "created owner@example.com with the password: correct horse"
+	;;
+dsn)
+	jar=$(mktemp)
+	trap 'rm -f "$jar"' EXIT
+	curl -sS --fail-with-body -c "$jar" "$FAILSAFE_URL/internal/login" -d '{"email":"owner@example.com","password":"correct horse"}'
+	curl -sS --fail-with-body -b "$jar" "$FAILSAFE_URL/internal/projects" -d '{"name":"demo"}' | grep -o '"dsn":"[^"]*' | cut -d'"' -f4
 	;;
 logs) "${compose[@]}" logs --no-log-prefix failsafe ;;
 restart) "${compose[@]}" restart failsafe && "${compose[@]}" up -d --wait ;;

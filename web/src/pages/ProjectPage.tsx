@@ -1,0 +1,70 @@
+import { useQuery } from "@tanstack/react-query";
+import { useState } from "react";
+import { useNavigate, useParams } from "react-router";
+import { api, type Project, projectsQuery } from "../api";
+import { Copy } from "../components/Copy";
+import { ErrorMessage, Loading } from "../components/feedback";
+import { platforms } from "../platforms";
+import { useTitle } from "../title";
+
+export function ProjectPage() {
+  const slug = useParams().slug!;
+  const navigate = useNavigate();
+  const project = useQuery({ queryKey: ["projects", slug], queryFn: ({ signal }) => api<Project>(`/projects/${encodeURIComponent(slug)}`, { signal }) });
+  const all = useQuery(projectsQuery);
+  useTitle(project.data?.name ?? "Project");
+
+  if (project.isPending) return <Loading />;
+  if (project.isError) return <ErrorMessage error={project.error} onRetry={() => project.refetch()} />;
+  return (
+    <>
+      <div className="page-header">
+        <h1>{project.data.name}</h1>
+        <select aria-label="Project" value={slug} onChange={(event) => navigate(`/projects/${event.target.value}`)}>
+          {(all.data ?? [project.data]).map(({ slug, name }) => (
+            <option key={slug} value={slug}>
+              {name}
+            </option>
+          ))}
+        </select>
+      </div>
+      <Instructions key={slug} project={project.data} />
+    </>
+  );
+}
+
+function Instructions({ project }: { project: Project }) {
+  const [platform, setPlatform] = useState(project.platform);
+  const selected = platforms.find(({ id }) => id === platform)!;
+  return (
+    <div className="sections">
+      <section>
+        <h2 id="dsn">DSN</h2>
+        <p>The DSN tells a Sentry SDK where to send events. If your application already uses a Sentry SDK, change only its DSN.</p>
+        <Copy label="DSN" text={project.dsn} />
+      </section>
+      <section>
+        <div className="section-header">
+          <h2>Set up the SDK</h2>
+          <select aria-label="Platform" value={platform} onChange={(event) => setPlatform(event.target.value)}>
+            {platforms.map(({ id, name }) => (
+              <option key={id} value={id}>
+                {name}
+              </option>
+            ))}
+          </select>
+        </div>
+        {selected.steps ? (
+          selected.steps(project.dsn).map(({ title, code }) => (
+            <div key={title} className="step">
+              <h3>{title}</h3>
+              <Copy label={title} text={code} />
+            </div>
+          ))
+        ) : (
+          <p>Install the Sentry SDK of your platform and give it the DSN of this project. Many SDKs also read the DSN from the variable SENTRY_DSN.</p>
+        )}
+      </section>
+    </div>
+  );
+}
