@@ -949,3 +949,8 @@ small .regression {
   text-decoration: underline;
   text-underline-offset: 0.3em;
 }
+
+.issue-history { overflow-wrap: anywhere; }
+.issue-history .actions { margin-block: 1rem; flex-wrap: wrap; }
+.issue-history input { min-width: 0; max-width: 100%; }
+.issue-history li { margin-block: .5rem; }

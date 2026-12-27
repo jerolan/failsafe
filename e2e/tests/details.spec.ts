@@ -1,0 +1,99 @@
+import { newId, post } from "../corpus.ts";
+import { createProject, createToken, dsnFor, expect, logIn, test } from "../harness.ts";
+
+test("follow a short ID, inspect retained tags and copy event evidence", async ({ server, context, page }) => {
+  const session = { cookie: await logIn(server, context) };
+  const dsn = dsnFor(await createProject(server, session), server);
+  const send = (color?: string) => post(dsn, `{"event_id":"${newId()}"}\n{"type":"event"}\n${JSON.stringify({
+    platform: "python", tags: color ? { color } : {}, fingerprint: ["shop"], hidden_field: "not visible",
+    exception: { values: [{ type: "PaymentError", value: "failed", stacktrace: { frames: [{ filename: "pay.py", lineno: 8, function: "pay" }] } }] },
+  })}\n`);
+  await send("blue sky");
+  await send();
+  await page.goto(`${server.url}/issues/SHOP-1`);
+  await expect(page.getByRole("heading", { level: 1 })).toContainText("PaymentError");
+  await page.getByText("Raw stack trace", { exact: true }).click();
+  await expect(page.locator("pre").filter({ hasText: "Traceback" })).toContainText('File "pay.py", line 8, in pay');
+  await page.getByText("Event JSON", { exact: true }).click();
+  await context.grantPermissions(["clipboard-read", "clipboard-write"]);
+  await page.getByRole("button", { name: "Copy event JSON" }).press("Enter");
+  await expect.poll(() => page.evaluate(() => navigator.clipboard.readText())).toContain('"event_id"');
+  expect(await page.evaluate(() => navigator.clipboard.readText())).not.toContain("not visible");
+  await page.getByRole("link", { name: "All tags" }).click();
+  await expect(page.getByText("blue sky").locator("..")).toContainText("50%");
+  await page.getByRole("link", { name: "All events" }).click();
+  await page.getByRole("searchbox").fill('color:"blue sky"');
+  await page.getByRole("searchbox").press("Enter");
+  await expect(page.locator(".issue-history ol a")).toHaveCount(1);
+  const headers = { authorization: `Bearer ${await createToken(server, session, ["event:read"])}` };
+  const root = `${server.url}/api/0/organizations/acme`;
+  const hit = await (await fetch(`${root}/shortids/SHOP-1/`, { headers })).json();
+  expect(hit.group.shortId).toBe("SHOP-1");
+  const path = `${root}/issues/${hit.groupId}`;
+  expect(await (await fetch(`${path}/tags/?key=color`, { headers })).json()).toMatchObject([{ key: "color", totalValues: 1, topValues: [{ value: "blue sky", count: 1 }] }]);
+  expect((await fetch(`${path}/events/`)).status).toBe(401);
+  expect((await fetch(`${path.replace("/acme/", "/elsewhere/")}/events/`, { headers })).status).toBe(404);
+});
+
+test("short IDs survive a rename and event cursors break ties across pages", async ({ server, context, page }) => {
+  const session = { cookie: await logIn(server, context) };
+  const dsn = dsnFor(await createProject(server, session), server);
+  const ids = Array.from({ length: 53 }, newId);
+  await Promise.all(ids.map(async id => {
+    const event = { event_id: id, message: "Problem", tags: { region: "west" } };
+    expect((await post(dsn, JSON.stringify(event), { endpoint: "store" })).status).toBe(200);
+  }));
+  const headers = { authorization: `Bearer ${await createToken(server, session, ["project:admin", "event:read"])}` };
+  const renamed = await fetch(`${server.url}/api/0/projects/acme/shop/`, { method: "PUT", headers, body: JSON.stringify({ slug: "my-cart" }) });
+  expect(renamed.ok).toBe(true);
+  await page.goto(`${server.url}/issues?query=SHOP-1`);
+  await expect(page.getByText("MY-CART-1", { exact: true })).toBeVisible();
+  await page.goto(`${server.url}/issues/shop-1/events?query=region:west`);
+  const links = page.locator(".issue-history ol a");
+  await expect(links).toHaveCount(50);
+  const first = await links.allTextContents();
+  await page.getByRole("link", { name: "Next" }).click();
+  await expect(links).toHaveCount(3);
+  expect([...first, ...await links.allTextContents()].sort()).toEqual(ids.sort());
+  await page.getByRole("link", { name: "Previous" }).click();
+  await expect(links).toHaveText(first);
+});
+
+test("legacy rows, concurrent issue numbers and merge redirects", async ({ database }) => {
+  const { readFile, readdir } = await import("node:fs/promises");
+  const dir = new URL("../../internal/database/migrations/", import.meta.url);
+  const files = (await readdir(dir)).filter(f => f.endsWith(".sql")).sort();
+  const migration = files.findIndex(f => f.endsWith("_issue_numbers.sql"));
+  expect(migration).toBeGreaterThan(0);
+  for (const file of files.slice(0, migration)) await database.sql(await readFile(new URL(file, dir), "utf8"));
+  const insert = `insert into issues (project_id, fingerprint, title, culprit, level, first_seen, last_seen)
+    select 1, gen_random_uuid(), 'Problem', '', 'error', now() - n * interval '1 minute', now() from generate_series(1,3) n`;
+  await database.sql(`insert into organizations (name, slug) values ('Shop', 'shop');
+    insert into projects (organization_id, name, slug) values (1, 'Cart', 'cart'); ${insert}`);
+  await database.sql(await readFile(new URL(files[migration]!, dir), "utf8"));
+  expect(await database.sql("select array_agg(number order by issue_id) from issue_numbers")).toBe("{3,2,1}");
+  await Promise.all([database.sql(insert), database.sql(insert)]);
+  expect(await database.sql("select array_agg(number order by number) from issue_numbers")).toBe("{1,2,3,4,5,6,7,8,9}");
+  await database.sql(`select redirect_issue_number(1,2); delete from issues where id=1;
+    select redirect_issue_number(2,3); delete from issues where id=2`);
+  expect(await database.sql("select count(*) from issue_numbers where redirected_to=3")).toBe("2");
+  await database.sql("delete from issues where id=3");
+  expect(await database.sql("select count(*) from issue_numbers where number<=3")).toBe("0");
+});
+
+test("a real Python chain copies in traceback order on a phone", async ({ server, context, page }) => {
+  const { runSdk } = await import("../sdks.ts");
+  const session = { cookie: await logIn(server, context) };
+  const dsn = dsnFor(await createProject(server, session), server);
+  await runSdk("python", "rich", dsn);
+  await context.grantPermissions(["clipboard-read", "clipboard-write"]);
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.goto(`${server.url}/issues/SHOP-1`);
+  await page.getByText("Raw stack trace", { exact: true }).press("Enter");
+  await page.getByRole("button", { name: "Copy raw stack trace" }).press("Enter");
+  await expect(page.getByRole("status").filter({ hasText: "Copied" })).toBeVisible();
+  expect(await page.evaluate(() => navigator.clipboard.readText())).toMatch(/ZeroDivisionError: division by zero[\s\S]+RuntimeError: Cannot charge 20/);
+  await page.getByRole("link", { name: "All tags" }).click();
+  await expect(page.getByText("card", { exact: true })).toBeVisible();
+  expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(390);
+});

@@ -6,6 +6,7 @@ import { Shell } from "./components/Shell";
 import { AlertRulePage } from "./pages/AlertRulePage";
 import { Alerts } from "./pages/Alerts";
 import { IssuePage } from "./pages/IssuePage";
+import { History } from "./pages/History";
 import { Issues } from "./pages/Issues";
 import { Login } from "./pages/Login";
 import { NewProject } from "./pages/NewProject";
@@ -55,6 +56,8 @@ export function App() {
         <Route index element={<Navigate to="/issues" replace />} />
         <Route path="/issues" element={<Issues />} />
         <Route path="/issues/:issue" element={<IssuePage />} />
+        <Route path="/issues/:issue/events" element={<History tags={false} />} />
+        <Route path="/issues/:issue/tags" element={<History tags />} />
         <Route path="/issues/:issue/events/:event" element={<IssuePage />} />
         <Route path="/projects" element={<Projects />} />
         <Route path="/projects/new" element={<NewProject />} />

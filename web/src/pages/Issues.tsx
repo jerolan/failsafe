@@ -1,6 +1,6 @@
 import { keepPreviousData, useQuery } from "@tanstack/react-query";
 import { type FormEvent, useEffect, useRef, useState } from "react";
-import { Link, useSearchParams } from "react-router";
+import { Link, Navigate, useSearchParams } from "react-router";
 import { api, type IssuePage, projectsQuery, type Status } from "../api";
 import { Empty, ErrorMessage, Loading } from "../components/feedback";
 import { Pager } from "../components/Pager";
@@ -29,6 +29,7 @@ export function Issues() {
     refetchInterval: 15_000,
     placeholderData: keepPreviousData,
   });
+  if (!list.isPlaceholderData && list.data?.direct) return <Navigate replace to={`/issues/${list.data.issues[0]!.id}`} />;
   if (projects.isError) return <ErrorMessage error={projects.error} onRetry={() => projects.refetch()} />;
   if (!projects.data) return <Loading />;
   if (projects.data.length === 0) {
@@ -236,7 +237,7 @@ function Table({ page, params, onChanged }: { page: IssuePage; params: URLSearch
                     </Link>
                     <small>
                       {issue.regressed_at && <span className="regression">Regression</span>}{" "}
-                      {[issue.level, issue.status !== "unresolved" && issue.status, issue.culprit].filter(Boolean).join(" · ")}
+                      {[issue.shortId, issue.level, issue.status !== "unresolved" && issue.status, issue.culprit].filter(Boolean).join(" · ")}
                     </small>
                   </div>
                 </div>
