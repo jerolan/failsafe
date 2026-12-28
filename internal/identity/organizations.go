@@ -219,6 +219,9 @@ func organizationDetail(ctx context.Context, db queryer, user, id int64) (map[st
 	result := publicOrganization(id, name, slug, created)
 	result["openMembership"] = open
 	access := roleScopes[role]
+	if actor := From(ctx); actor != nil && actor.Scoped {
+		access = organizationScopes(role)
+	}
 	result["access"], result["projects"], result["teams"] = access, projects, teams
 	return result, nil
 }

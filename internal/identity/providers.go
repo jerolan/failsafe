@@ -7,6 +7,7 @@ import (
 	"net/url"
 	"strconv"
 	"strings"
+	"unicode"
 	"unicode/utf8"
 
 	"github.com/jackc/pgx/v5"
@@ -52,10 +53,15 @@ func (s *Service) manageProvider(w http.ResponseWriter, r *http.Request) error {
 	org := actor.Organization.ID
 	cookie, _ := r.Cookie(sessionCookie)
 	var input struct{ Name, Issuer, ClientID, Secret, Preset string }
-	if r.Method == "POST" {
+	if r.Method != "DELETE" {
 		if err := httpapi.Read(w, r, &input); err != nil {
 			return err
 		}
+		if input.Secret == "" {
+			return httpapi.Invalid("secret", "Enter the client secret.")
+		}
+	}
+	if r.Method == "POST" {
 		input.Name = strings.TrimSpace(input.Name)
 		input.ClientID = strings.TrimSpace(input.ClientID)
 		if input.Preset == "google" {
@@ -66,7 +72,7 @@ func (s *Service) manageProvider(w http.ResponseWriter, r *http.Request) error {
 			(u.Scheme != "https" && !(s.AllowPrivateProviders && !s.secure && u.Scheme == "http")) {
 			return httpapi.Invalid("issuer", "Enter an HTTPS issuer URL without credentials, query or fragment.")
 		}
-		if input.Name == "" || utf8.RuneCountInString(input.Name) > 100 || input.ClientID == "" || len(input.ClientID) > 512 || input.Secret == "" || !httpapi.IsText(input.ClientID+input.Name) {
+		if input.Name == "" || utf8.RuneCountInString(input.Name) > 100 || input.ClientID == "" || len(input.ClientID) > 512 || input.Secret == "" || !httpapi.IsText(input.ClientID) || !displayText(input.Name) {
 			return httpapi.Fail(400, "Enter a provider name, client ID and secret.")
 		}
 	}
@@ -82,12 +88,21 @@ func (s *Service) manageProvider(w http.ResponseWriter, r *http.Request) error {
 		if err := recentLogin(ctx, tx, actor.UserID, hashToken(cookie.Value)); err != nil {
 			return err
 		}
-		if r.Method == "DELETE" {
+		if r.Method != "POST" {
 			id, err := strconv.ParseInt(r.PathValue("provider"), 10, 64)
 			if err != nil {
 				return httpapi.ErrNotFound
 			}
-			tag, err := tx.Exec(ctx, `delete from organization_providers where organization_id=$1 and id=$2`, org, id)
+			query := `delete from organization_providers where organization_id=$1 and id=$2`
+			args := []any{org, id}
+			if r.Method == "PUT" {
+				if s.cipher == nil {
+					return httpapi.Fail(409, "Configure FAILSAFE_MFA_KEY first.")
+				}
+				query = `update organization_providers set secret=$3 where organization_id=$1 and id=$2`
+				args = append(args, s.cipher.Seal(nil, nil, []byte(input.Secret), providerBinding(id)))
+			}
+			tag, err := tx.Exec(ctx, query, args...)
 			if err == nil && tag.RowsAffected() == 0 {
 				return httpapi.ErrNotFound
 			}
@@ -111,7 +126,7 @@ func (s *Service) manageProvider(w http.ResponseWriter, r *http.Request) error {
 	if err != nil {
 		return err
 	}
-	if r.Method == "DELETE" {
+	if r.Method != "POST" {
 		w.WriteHeader(204)
 		return nil
 	}
@@ -156,50 +171,37 @@ func (s *Service) organizationUser(ctx context.Context, tx pgx.Tx, proof *identi
 	if err == nil {
 		err = tx.QueryRow(ctx, `select password_hash from users where id=$1 and not suspended and exists
 			(select from members where id=$2 and user_id=$1 and organization_id=$3) for update`, id, member, s.OpenID.org).Scan(&hash)
+		if err == nil {
+			_, err = tx.Exec(ctx, `update organization_identities set claimed_name=$2,claimed_email=$3,last_login=clock_timestamp() where id=$1`, proof.identity, proof.Name, proof.Email)
+		}
 		return id, hash, err
 	}
 	if !errors.Is(err, pgx.ErrNoRows) {
 		return 0, "", err
 	}
 	// An organization cannot attest ownership of a mailbox, even with email_verified.
-	err = tx.QueryRow(ctx, `with u as (insert into users(email,password_hash,email_confirmed) values($1,'',false) returning id),
+	err = tx.QueryRow(ctx, `with fresh as (select nextval('users_id_seq') as id),
+		u as (insert into users(id,email,password_hash,email_confirmed,subscribe_by_default) overriding system value
+		select id,'member:'||id,'',false,false from fresh returning id),
 		m as (insert into members(organization_id,user_id,role) select $2,id,'member' from u returning id,user_id)
-		insert into organization_identities(organization_id,provider_id,subject,user_id,member_id)
-		select $2,$3,$4,user_id,id from m returning id,user_id`, NewToken()+"@accounts.invalid", s.OpenID.org, s.OpenID.id, proof.Subject).Scan(&proof.identity, &id)
+		insert into organization_identities(organization_id,provider_id,subject,user_id,member_id,provisioned,claimed_name,claimed_email)
+		select $2,$3,$4,user_id,id,true,$1,$5 from m returning id,user_id`, proof.Name, s.OpenID.org, s.OpenID.id, proof.Subject, proof.Email).Scan(&proof.identity, &id)
 	return id, "", err
 }
 
-// Only organization data routes accept these cookies. New account, operator
-// and credential endpoints stay inaccessible unless explicitly reviewed here.
-func (s *Service) organizationSession(r *http.Request, token, slug string) (*Member, error) {
-	var m Member
-	err := s.db.QueryRow(r.Context(), `select m.id,m.user_id,o.id,o.slug,o.name,o.open_membership,u.email
-		from sessions s join organization_identities i on i.id=s.identity_id and i.user_id=s.user_id
-		join members m on m.id=i.member_id and m.user_id=s.user_id and m.organization_id=i.organization_id
-		join organizations o on o.id=m.organization_id join users u on u.id=m.user_id
-		where s.token_hash=$1 and s.expires_at>now() and not u.suspended and o.delete_after is null`, loginDigest(token)).
-		Scan(&m.ID, &m.UserID, &m.Organization.ID, &m.Organization.Slug, &m.Organization.Name, &m.OpenMembership, &m.Email)
-	if errors.Is(err, pgx.ErrNoRows) {
-		return nil, nil
+func displayText(value string) bool {
+	return httpapi.IsText(value) && !strings.Contains(strings.ToLower(value), "@accounts.invalid") && !strings.ContainsFunc(value, func(r rune) bool {
+		return unicode.IsControl(r) || unicode.Is(unicode.Cf, r)
+	})
+}
+
+func displayClaims(name, email string) (string, string) {
+	name = strings.TrimSpace(name)
+	if !displayText(name) || utf8.RuneCountInString(name) > 100 {
+		name = ""
 	}
-	if err != nil {
-		return nil, err
+	if _, err := validEmail(email); err != nil || !displayText(email) {
+		email = ""
 	}
-	if slug != "" && slug != m.Organization.Slug {
-		return nil, httpapi.ErrNotFound
-	}
-	resource, _, _ := strings.Cut(strings.TrimPrefix(r.URL.Path, "/internal/"), "/")
-	switch resource {
-	case "session", "issues", "environments", "assignees", "projects", "feedback", "releases", "usage":
-		if r.Method != "GET" || !strings.HasPrefix(r.URL.Path, "/internal/") {
-			return nil, httpapi.ErrNotFound
-		}
-	default:
-		return nil, httpapi.ErrNotFound
-	}
-	m.Scoped, m.Role = true, "member"
-	m.Scopes = []string{ReadOrganization, ReadProjects, ReadEvents}
-	m.Assignable = []string{}
-	m.Options.Timezone, m.Options.PreferredTheme = "UTC", "system"
-	return &m, nil
+	return name, email
 }

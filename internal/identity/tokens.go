@@ -51,7 +51,7 @@ func (s *Service) RegisterTokens(mux httpapi.Registrar) {
 }
 
 func (s *Service) listTokens(w http.ResponseWriter, r *http.Request) error {
-	rows, err := s.db.Query(r.Context(), "select id, name, scopes, created_at from api_tokens where user_id = $1 order by id desc", From(r.Context()).UserID)
+	rows, err := s.db.Query(r.Context(), "select id, name, scopes, created_at from api_tokens where user_id = $1 and ($2::bigint=0 or identity_id=$2) order by id desc", From(r.Context()).UserID, From(r.Context()).identity)
 	if err != nil {
 		return err
 	}
@@ -80,6 +80,9 @@ func (s *Service) createToken(w http.ResponseWriter, r *http.Request) error {
 		return httpapi.Invalid("scopes", "Select one scope or more")
 	}
 	for _, scope := range token.Scopes {
+		if actor := From(r.Context()); actor.Scoped && !slices.Contains(actor.Scopes, scope) {
+			return httpapi.Fail(403, "This organization login cannot grant that scope.")
+		}
 		if !slices.Contains(scopes, scope) {
 			return httpapi.Invalid("scopes", "The scopes must be from this list: "+strings.Join(scopes, ", "))
 		}
@@ -87,11 +90,17 @@ func (s *Service) createToken(w http.ResponseWriter, r *http.Request) error {
 	secret := make([]byte, 32)
 	_, _ = rand.Read(secret) // It never returns an error.
 	text := hex.EncodeToString(secret)
+	if From(r.Context()).Scoped {
+		// Older replicas only match 32-byte digests, just like sessions.
+		text = "org." + text
+	}
 	cookie, _ := r.Cookie(sessionCookie)
 	err := s.db.QueryRow(r.Context(), `with actor as materialized (select id from users where id=$1 and not suspended for share)
-		insert into api_tokens (user_id, name, token_hash, scopes) select a.id,$2,$3,$4 from actor a join sessions s on s.user_id=a.id
-		where s.token_hash=$5 and s.expires_at>clock_timestamp() for share of s returning id, created_at`,
-		From(r.Context()).UserID, token.Name, hashToken(text), token.Scopes, hashToken(cookie.Value)).Scan(&token.ID, &token.CreatedAt)
+		insert into api_tokens (user_id, name, token_hash, scopes, identity_id, member_id)
+		select a.id,$2,$3,$4,s.identity_id,i.member_id from actor a join sessions s on s.user_id=a.id
+		left join organization_identities i on i.id=s.identity_id
+		where s.token_hash=$5 and (s.identity_id is null or i.member_id is not null) and s.expires_at>clock_timestamp() for share of s returning id, created_at`,
+		From(r.Context()).UserID, token.Name, loginDigest(text), token.Scopes, loginDigest(cookie.Value)).Scan(&token.ID, &token.CreatedAt)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return httpapi.Fail(401, "Log in to continue")
 	}
@@ -109,7 +118,7 @@ func (s *Service) revokeToken(w http.ResponseWriter, r *http.Request) error {
 	if err != nil {
 		return httpapi.ErrNotFound
 	}
-	tag, err := s.db.Exec(r.Context(), "delete from api_tokens where id = $1 and user_id = $2", id, From(r.Context()).UserID)
+	tag, err := s.db.Exec(r.Context(), "delete from api_tokens where id = $1 and user_id = $2 and ($3::bigint=0 or identity_id=$3)", id, From(r.Context()).UserID, From(r.Context()).identity)
 	if err != nil {
 		return err
 	}
@@ -154,22 +163,33 @@ func (s *Service) Public(mux httpapi.Registrar, route, scope string, next httpap
 		}
 		if strings.EqualFold(kind, "Bearer") {
 			err = s.db.QueryRow(r.Context(), `
-				select t.scopes, coalesce(o.open_membership,false), coalesce(o.membership,0), u.id, u.email, u.name, o.role, o.id, o.name, o.slug
+				select t.identity_id is not null, t.scopes, coalesce(o.open_membership,false), coalesce(o.membership,0), u.id, case when t.identity_id is null then u.email else coalesce(provider_label(o.id,u.id,i.id),'') end, u.name, o.role, o.id, o.name, o.slug
 				from api_tokens t join users u on u.id = t.user_id
+				left join organization_identities i on i.id=t.identity_id
 				left join lateral (
 					select o.id, o.name, o.slug, o.open_membership, m.role, m.id as membership from members m join organizations o on o.id = m.organization_id
-					where (o.delete_after is null or ($4 and m.role='owner')) and m.user_id = u.id and ($2 = '' or o.slug = $2 or o.id::text = $2 or o.id = (select organization_id from organization_aliases where slug = $2))
+					where (t.identity_id is null or (i.user_id=u.id and i.member_id=m.id and t.member_id=m.id and i.organization_id=o.id and o.delete_after is null))
+					and (o.delete_after is null or ($4 and m.role='owner')) and m.user_id = u.id and ($2 = '' or o.slug = $2 or o.id::text = $2 or o.id = (select organization_id from organization_aliases where slug = $2))
 					and ($3::bigint = 0 or o.id = (select p.organization_id from issues i join projects p on p.id = i.project_id where i.id = $3::bigint))
 					order by o.slug = $2 desc, m.created_at limit 1
 				) o on true
-				where not u.suspended and t.token_hash = $1`, hashToken(strings.TrimSpace(secret)), org, issue, route == "PUT /api/0/organizations/{org}/").
-				Scan(&granted, &m.OpenMembership, &m.ID, &m.UserID, &m.Email, &m.Name, &role, &id, &name, &slug)
+				where not u.suspended and t.token_hash = $1`, loginDigest(strings.TrimSpace(secret)), org, issue, route == "PUT /api/0/organizations/{org}/").
+				Scan(&m.Scoped, &granted, &m.OpenMembership, &m.ID, &m.UserID, &m.Email, &m.Name, &role, &id, &name, &slug)
 		}
 		if errors.Is(err, pgx.ErrNoRows) {
 			return httpapi.Fail(http.StatusUnauthorized, "The API token is not valid. Create a token in Failsafe and set SENTRY_AUTH_TOKEN")
 		}
 		if err != nil {
 			return err
+		}
+		if m.Scoped {
+			if id == nil || role == nil || organizationAccess(route) != "allow" {
+				return httpapi.ErrNotFound
+			}
+			*role = cappedRole(*role)
+			allowed := organizationScopes(*role)
+			granted = slices.DeleteFunc(granted, func(scope string) bool { return !slices.Contains(allowed, scope) })
+			m.Name = m.Email
 		}
 		orgRead := scope == ReadOrganization && slices.Contains(granted, WriteOrganization) ||
 			(scope == ReadOrganization || scope == WriteOrganization) && slices.Contains(granted, AdminOrganization)
@@ -261,7 +281,13 @@ func (s *Service) listOrganizations(w http.ResponseWriter, r *http.Request) erro
 }
 
 func (s *Service) organizations(r *http.Request, user int64) ([]map[string]any, error) {
-	rows, err := s.db.Query(r.Context(), selectOrganization+"order by o.name, o.id", user)
+	query := selectOrganization
+	args := []any{user}
+	if actor := From(r.Context()); actor != nil && actor.Scoped {
+		query += "and o.id=$2 "
+		args = append(args, actor.Organization.ID)
+	}
+	rows, err := s.db.Query(r.Context(), query+"order by o.name, o.id", args...)
 	if err != nil {
 		return nil, err
 	}

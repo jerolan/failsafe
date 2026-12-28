@@ -1,11 +1,11 @@
 package identity
 
 import (
-	"errors"
 	"context"
-	"strings"
+	"errors"
 	"net/http"
 	"strconv"
+	"strings"
 	"time"
 
 	"github.com/go-webauthn/webauthn/protocol"
@@ -48,7 +48,7 @@ func (s *Service) beginLogin(w http.ResponseWriter, r *http.Request, id int64, h
 			return err
 		}
 		if cookie, err := r.Cookie(sessionCookie); err == nil {
-			if _, err := tx.Exec(ctx, "delete from sessions where token_hash=$1", hashToken(cookie.Value)); err != nil {
+			if _, err := tx.Exec(ctx, "delete from sessions where token_hash=$1", loginDigest(cookie.Value)); err != nil {
 				return err
 			}
 		}

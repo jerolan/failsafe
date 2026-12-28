@@ -95,9 +95,13 @@ func (s *Service) discover(ctx context.Context) (*oidc.Provider, oauth2.Config, 
 			return nil, oauth2.Config{}, errors.New("invalid provider endpoint")
 		}
 	}
+	scopes := []string{oidc.ScopeOpenID, "email"}
+	if s.OpenID.id != 0 {
+		scopes = append(scopes, "profile")
+	}
 	return p, oauth2.Config{ClientID: s.OpenID.ClientID, ClientSecret: s.OpenID.Secret,
 		Endpoint: endpoint, RedirectURL: s.callback(),
-		Scopes: []string{oidc.ScopeOpenID, "email"}}, nil
+		Scopes: scopes}, nil
 }
 
 func (s *Service) providerHash() []byte {
@@ -164,6 +168,7 @@ func (s *Service) startOIDC(w http.ResponseWriter, r *http.Request) error {
 
 type identityProof struct {
 	identity int64
+	Name string `json:"name"`
 	Email string `json:"email"`
 	Verified bool `json:"email_verified"`
 	Party string `json:"azp"`
@@ -188,6 +193,9 @@ func (s *Service) verifyCode(ctx context.Context, code, verifier, nonce string) 
 	proof := identityProof{Subject: id.Subject}
 	if err := id.Claims(&proof); err != nil || (proof.Party != "" || len(id.Audience) > 1) && proof.Party != client.ClientID {
 		return nil, errors.New("invalid claims")
+	}
+	if s.OpenID.id != 0 {
+		proof.Name, proof.Email = displayClaims(proof.Name, proof.Email)
 	}
 	return &proof, nil
 }
@@ -232,7 +240,7 @@ func (s *Service) finishOIDC(w http.ResponseWriter, r *http.Request) error {
 			destination = "/organizations/" + url.PathEscape(s.OpenID.slug) + "/organization"
 		}
 		path := destination + "?oidc=failed"
-		if current, err := r.Cookie(sessionCookie); err == nil && bytes.Equal(session, hashToken(current.Value)) && s.connectOIDC(ctx, session, proof.Subject) == nil {
+		if current, err := r.Cookie(sessionCookie); err == nil && bytes.Equal(session, hashToken(current.Value)) && s.connectOIDC(ctx, session, proof) == nil {
 			path = destination + "?oidc=connected"
 		}
 		http.Redirect(w, r, path, http.StatusSeeOther)

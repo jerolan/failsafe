@@ -27,7 +27,7 @@ func (s *Service) recoverPassword(w http.ResponseWriter, r *http.Request) error 
 	// Hide the extra write for a match. Never hold a connection while waiting.
 	deadline := time.Now().Add(100 * time.Millisecond)
 	address := strings.ToLower(strings.TrimSpace(input.Email))
-	if len(address) > 254 || !httpapi.IsText(address) {
+	if !strings.Contains(address, "@") || len(address) > 254 || !httpapi.IsText(address) {
 		address = ""
 	}
 	err = pgx.BeginFunc(ctx, s.db, func(tx pgx.Tx) error {

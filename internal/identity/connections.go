@@ -60,7 +60,8 @@ func (s *Service) identityUser(ctx context.Context, tx pgx.Tx, proof *identityPr
 	return id, "", err
 }
 
-func (s *Service) connectOIDC(ctx context.Context, session []byte, subject string) error {
+func (s *Service) connectOIDC(ctx context.Context, session []byte, proof *identityProof) error {
+	subject := proof.Subject
 	return pgx.BeginFunc(ctx, s.db, func(tx pgx.Tx) error {
 		if err := lockIdentity(ctx, tx, s.OpenID.Issuer, subject); err != nil {
 			return err
@@ -81,9 +82,9 @@ func (s *Service) connectOIDC(ctx context.Context, session []byte, subject strin
 		}
 		if s.OpenID.id != 0 {
 			var linked int64
-			return tx.QueryRow(ctx, `insert into organization_identities(organization_id,provider_id,subject,user_id,member_id)
-				select organization_id,$1,$2,user_id,id from members where organization_id=$3 and user_id=$4 returning id`,
-				s.OpenID.id, subject, s.OpenID.org, id).Scan(&linked)
+			return tx.QueryRow(ctx, `insert into organization_identities(organization_id,provider_id,subject,user_id,member_id,claimed_name,claimed_email)
+				select organization_id,$1,$2,user_id,id,$5,$6 from members where organization_id=$3 and user_id=$4 returning id`,
+				s.OpenID.id, subject, s.OpenID.org, id, proof.Name, proof.Email).Scan(&linked)
 		}
 		if _, err := tx.Exec(ctx, `insert into login_identities(issuer,subject,user_id) values($1,$2,$3)`, s.OpenID.Issuer, subject, id); err != nil {
 			return err

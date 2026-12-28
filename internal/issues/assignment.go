@@ -21,7 +21,7 @@ type assignee struct {
 	Slug     string `json:"slug,omitempty"`
 }
 
-const userJSON = `json_build_object('type','user','id',u.id::text,'name',coalesce(nullif(u.name,''),u.email),'email',u.email,'username',u.email)`
+const userJSON = `json_build_object('type','user','id',u.id::text,'name',coalesce(provider_label(m.organization_id,u.id),nullif(u.name,''),u.email),'email',coalesce(provider_label(m.organization_id,u.id),u.email),'username',coalesce(provider_label(m.organization_id,u.id),u.email))`
 const teamJSON = `json_build_object('type','team','id',t.id::text,'name',t.slug,'slug',t.slug)`
 
 // Read the current label even if a grant was revoked or the account suspended.
@@ -122,8 +122,8 @@ type assignmentChange struct {
 }
 
 func (s *Service) assignments(ctx context.Context, id int64) ([]assignmentChange, error) {
-	rows, err := s.db.Query(ctx, `select coalesce(u.email,h.former_actor,'Former user'),h.assignee,h.created_at
-		from assignment_activity h left join users u on u.id=h.actor_id where h.issue_id=$1 order by h.id desc limit 20`, id)
+	rows, err := s.db.Query(ctx, `select coalesce(provider_label($2,u.id),u.email,h.former_actor,'Former user'),h.assignee,h.created_at
+		from assignment_activity h left join users u on u.id=h.actor_id where h.issue_id=$1 order by h.id desc limit 20`, id, identity.From(ctx).Organization.ID)
 	if err != nil {
 		return nil, err
 	}

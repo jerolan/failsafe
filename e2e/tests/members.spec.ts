@@ -64,7 +64,7 @@ function changes() {
   add("POST", "/api/0/users/{account}/emails/confirm");
   // These account operations do not require an organization role.
   add("POST", "/internal/providers", "manager");
-  add("DELETE", "/internal/providers/{provider}", "manager");
+  add("PUT DELETE", "/internal/providers/{provider}", "manager");
   add("POST", "/internal/oidc/start");
   add("DELETE", "/internal/oidc");
   for (const path of ["/internal/recover", "/internal/register", "/internal/confirm-email", "/internal/resend-confirmation", "/internal/setup", "/internal/login", "/internal/logout", "/internal/organizations", "/api/0/organizations", "/internal/tokens"]) add("POST", path);

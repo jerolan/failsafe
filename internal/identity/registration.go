@@ -145,17 +145,28 @@ func (s *Service) confirmEmail(w http.ResponseWriter, r *http.Request) error {
 		// Lock the user first, then recheck the current proof after any resend.
 		var id int64
 		var primary, address string
+		var identity *int64
 		err := tx.QueryRow(ctx, `select u.id,u.email from users u join identity_mail m on m.user_id=u.id
 			where m.token_hash=$1 and not u.suspended and m.previous_primary is null and m.email<>'' and
-			((m.email=u.email and not u.email_confirmed) or (m.email<>u.email and u.email_confirmed))
+			(m.identity_id is not null or (m.email=u.email and not u.email_confirmed) or (m.email<>u.email and u.email_confirmed))
 			for update of u`, hash).Scan(&id, &primary)
 		if err != nil {
 			return err
 		}
 		err = tx.QueryRow(ctx, `delete from identity_mail where token_hash=$1 and user_id=$2
-			and expires_at>clock_timestamp() returning email`, hash, id).Scan(&address)
+			and expires_at>clock_timestamp() returning email,identity_id`, hash, id).Scan(&address, &identity)
 		if err != nil {
 			return err
+		}
+		if identity != nil {
+			if _, err := tx.Exec(ctx, `select pg_advisory_xact_lock(hashtextextended(lower($1),541))`, address); err != nil {
+				return err
+			}
+			// A stale proof cannot change an ordinary account or claim an
+			// address that was registered while the message was in flight.
+			return tx.QueryRow(ctx, `update users set email=$1,email_confirmed=true where id=$2 and can_onboard($2,$3)
+				and not exists(select from users where lower(email)=lower($1))
+				and not exists(select from secondary_emails where confirmed and lower(email)=lower($1)) returning id`, address, id, *identity).Scan(&id)
 		}
 		if address != primary {
 			return confirmSecondary(ctx, tx, id, address)

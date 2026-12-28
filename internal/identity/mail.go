@@ -51,14 +51,14 @@ func (s *Service) deliverOne(ctx context.Context) error {
 	var address, org string
 	var invite, recovery, notice, secondary bool
 	err := s.db.QueryRow(ctx, `with job as (
-		select m.id, m.email='' as recovery, m.previous_primary is not null as notice, a.email is not null as secondary, coalesce(m.previous_primary,nullif(m.email,''),u.email) as recipient, m.invitation_id is not null as invite, coalesce(o.name,'') as org
+		select m.id, m.email='' as recovery, m.previous_primary is not null as notice, (a.email is not null or m.identity_id is not null) as secondary, coalesce(m.previous_primary,nullif(m.email,''),u.email) as recipient, m.invitation_id is not null as invite, coalesce(o.name,'') as org
 		from identity_mail m left join users u on u.id=m.user_id
 		left join secondary_emails a on a.user_id=u.id and a.email=m.email and not a.confirmed
 		left join password_links l on l.user_id=m.user_id and l.token_hash=m.copy_hash and l.expires_at>now()
 		left join invitations i on i.id=m.invitation_id and i.token_hash=m.copy_hash
 		left join organizations o on o.id=i.organization_id
 		where m.next_attempt_at<=now() and m.expires_at>now() and
-		((not u.suspended and (m.previous_primary is not null or a.email is not null)) or (m.email='' and l.user_id is not null and not u.suspended) or (not u.suspended and not u.email_confirmed and u.email=m.email) or (i.id is not null and o.delete_after is null))
+		((not u.suspended and (m.previous_primary is not null or a.email is not null or (m.identity_id is not null and can_onboard(u.id,m.identity_id)))) or (m.email='' and l.user_id is not null and not u.suspended) or (not u.suspended and not u.email_confirmed and u.email=m.email) or (i.id is not null and o.delete_after is null))
 		order by m.next_attempt_at limit 1 for update of m skip locked)
 		update identity_mail m set token_hash=$1, attempts=attempts+1,
 		next_attempt_at=now()+interval '1 minute' * (1 << least(attempts,6))

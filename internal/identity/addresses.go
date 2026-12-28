@@ -61,7 +61,7 @@ func (s *Service) addresses(w http.ResponseWriter, r *http.Request) error {
 		}
 	}
 	cookie, _ := r.Cookie(sessionCookie)
-	session := hashToken(cookie.Value)
+	session := loginDigest(cookie.Value)
 	var result mailbox
 	status := 204
 	err = pgx.BeginFunc(ctx, s.db, func(tx pgx.Tx) error {
@@ -79,6 +79,24 @@ func (s *Service) addresses(w http.ResponseWriter, r *http.Request) error {
 			return httpapi.Fail(403, "Sign in again to change email addresses. A login lasts three hours for security changes.")
 		}
 		if err != nil {
+			return err
+		}
+		if actor := From(ctx); actor.Scoped {
+			// The user and recent session are locked. No address is reserved
+			// until ownership is proven, and confirmation checks this again.
+			var ok bool
+			err := tx.QueryRow(ctx, `select can_onboard($1,$2)`, id, actor.identity).Scan(&ok)
+			if err != nil {
+				return err
+			}
+			if !ok || r.Method != "POST" || resend {
+				return httpapi.ErrNotFound
+			}
+			if _, err := tx.Exec(ctx, `delete from identity_mail where user_id=$1 and identity_id is not null`, id); err != nil {
+				return err
+			}
+			_, err = tx.Exec(ctx, `insert into identity_mail(user_id,email,identity_id,expires_at)
+				values($1,$2,$3,clock_timestamp()+interval '48 hours')`, id, address, actor.identity)
 			return err
 		}
 		if same && resend && !verified {

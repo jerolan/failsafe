@@ -60,9 +60,9 @@ func (m membership) response(actor *Member) map[string]any {
 	return result
 }
 
-const selectMembers = `select m.id::text, u.id::text as user_id, u.email, u.name, m.role, m.created_at,
+const selectMembers = `select m.id::text, u.id::text as user_id, coalesce(person.label,u.email) as email, coalesce(person.label,u.name) as name, m.role, m.created_at,
 	array(select t.slug from team_members tm join teams t on t.id=tm.team_id where tm.member_id=m.id order by t.slug), not u.suspended, null::timestamptz, ''::text
-	from members m join users u on u.id=m.user_id where m.organization_id=$1`
+	from members m join users u on u.id=m.user_id left join lateral (select provider_label(m.organization_id,u.id) as label) person on true where m.organization_id=$1`
 
 func (s *Service) members(w http.ResponseWriter, r *http.Request) error {
 	actor := From(r.Context())
@@ -108,6 +108,9 @@ func currentRole(ctx context.Context, tx pgx.Tx, actor *Member, scope string) (s
 	err := tx.QueryRow(ctx, "select m.role from members m join users u on u.id=m.user_id where m.organization_id=$1 and m.id=$2 and not u.suspended", actor.Organization.ID, actor.ID).Scan(&role)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return "", httpapi.ErrNotFound
+	}
+	if actor.Scoped {
+		role = cappedRole(role)
 	}
 	if err == nil && !slices.Contains(roleScopes[role], scope) {
 		return "", httpapi.Fail(403, "Your organization role does not allow this action.")

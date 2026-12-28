@@ -41,10 +41,10 @@ func (s *Service) comments(w http.ResponseWriter, r *http.Request) error {
 		}
 		before = &id
 	}
-	rows, err := s.db.Query(r.Context(), `select c.id,c.body,c.created_at,coalesce(u.id,case when c.former_author is not null then 0 end),coalesce(u.email,''),coalesce(u.name,c.former_author)
+	rows, err := s.db.Query(r.Context(), `select c.id,c.body,c.created_at,coalesce(u.id,case when c.former_author is not null then 0 end),coalesce(provider_label($4,u.id),u.email,''),coalesce(provider_label($4,u.id),u.name,c.former_author)
 		from issue_comments c left join users u on u.id=c.user_id
 		where c.issue_id=$1 and c.id < coalesce($2::bigint,9223372036854775807)
-		order by c.id desc limit $3`, i.ID, before, pageSize+1)
+		order by c.id desc limit $3`, i.ID, before, pageSize+1, identity.From(r.Context()).Organization.ID)
 	if err != nil {
 		return err
 	}
@@ -82,6 +82,9 @@ func (s *Service) changeComment(w http.ResponseWriter, r *http.Request) error {
 	ctx := r.Context()
 	m := identity.From(ctx)
 	c := comment{Type: "note", Mine: true, User: &author{m.UserID, m.Email, m.Name}}
+	if m.Scoped {
+		c.User.Name = m.Email
+	}
 	if r.Method != "POST" {
 		c.ID, err = strconv.ParseInt(r.PathValue("comment"), 10, 64)
 		if err != nil {
