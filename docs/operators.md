@@ -41,6 +41,27 @@ Set `OIDC_ISSUER` to the exact issuer URL, including any path. Set `OIDC_CLIENT_
 
 `ENABLE_SOCIAL_APPS_USER_REGISTRATION` defaults to `ENABLE_USER_REGISTRATION`. Set it to `false` to allow only connected accounts and new connections from Profile. Claims grant no roles or operator access. Suspension blocks login and leaves connections in place. Verify the owner before issuing a `password-link` to recover access. Before disabling or changing the issuer, have users disconnect after adding another login method. A replacement issuer cannot use the existing connections.
 
+## Social login
+
+Finish setup and upgrade all replicas before enabling social login. Keep `OIDC_*` unchanged for existing OpenID connections. Each row is independent. Set `FAILSAFE_URL` to the public origin, then set `<PREFIX>_CLIENT_ID` and `<PREFIX>_CLIENT_SECRET` for each confidential web application. For example, use `GITHUB_CLIENT_ID` and `GITHUB_CLIENT_SECRET`. Supply secrets from your secret manager. Set the same values on every replica and restart. Incomplete settings prevent startup.
+
+Register each callback below with `https://errors.example.org` replaced by `FAILSAFE_URL`. Use authorization code flow and S256 PKCE where supported. Keep callback queries out of logs. Use trusted HTTPS servers only. A server URL includes the installation path, without a trailing slash, credentials, query or fragment.
+
+| Prefix | Additional setting | Callback | Scopes |
+| --- | --- | --- | --- |
+| `GITHUB` | None | `https://errors.example.org/internal/oidc/callback/github` | `read:user user:email` |
+| `GITLAB` | `GITLAB_URL`, e.g. `https://git.example.org/lab` | `https://errors.example.org/internal/oidc/callback/gitlab` | `openid email profile` |
+| `GOOGLE` | None | `https://errors.example.org/internal/oidc/callback/google` | `openid email profile` |
+| `MICROSOFT` | `MICROSOFT_TENANT`: directory GUID, `organizations`, `consumers` or `common` | `https://errors.example.org/internal/oidc/callback/microsoft` | `openid email profile` |
+| `GITEA` | `GITEA_URL`, e.g. `https://git.example.org` | `https://errors.example.org/internal/oidc/callback/gitea` | `read:user` |
+| `NEXTCLOUD` | `NEXTCLOUD_URL`, e.g. `https://files.example.org/cloud` | `https://errors.example.org/internal/oidc/callback/nextcloud` | Nextcloud grants full access; Failsafe reads only the current user. |
+| `OKTA` | `OKTA_URL`: issuer, e.g. `https://id.example.org/oauth2/default` | `https://errors.example.org/internal/oidc/callback/okta` | `openid email profile` |
+| `DIGITALOCEAN` | None | `https://errors.example.org/internal/oidc/callback/digitalocean` | `read` |
+
+For OpenID providers, include email in the ID token. Enable the optional Microsoft email claim where needed. For GitLab, users may need a public email. Configure SMTP so users can confirm addresses. Microsoft, Gitea and Nextcloud addresses start unconfirmed. GitHub must mark the primary address verified. GitLab, Google, Okta and DigitalOcean must report `email_verified: true`. Failsafe discards access tokens after login.
+
+`ENABLE_SOCIAL_APPS_USER_REGISTRATION` applies to every row. First login requires an unused address. A matching email never signs anyone into an existing account. To link an account, sign in another way, confirm the address and choose **Profile → Login providers → Connect** within three hours. This also works without a provider email. Keep another login method before disconnecting or changing servers. Changing a Microsoft tenant setting changes the connection namespace. If a provider fails, use a password, passkey or another connected provider.
+
 ## Organization OpenID Connect
 
 Set the same `FAILSAFE_URL` and `FAILSAFE_MFA_KEY` on all replicas. Back up the key: it encrypts client secrets and authenticator keys. Leave `SOCIAL_AUTH_BLOCK_PRIVATE_IPS=true` (the default). Failsafe checks each connection to discovery, token and signing key endpoints and follows no redirects. Setting it to `false` lets **every organization manager** direct those requests into your network. Only do this on isolated installations with trusted managers. Use HTTPS. HTTP issuers require both an HTTP installation and the private network override. The operator's instance provider has a separate policy.
