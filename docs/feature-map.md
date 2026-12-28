@@ -49,8 +49,8 @@ The current behavior of Sentry decides how each feature behaves. Where it differ
 | Feature | Status | Test |
 | --- | --- | --- |
 | Group errors by their stack trace, as in Sentry | verified | [rules](../internal/events/payload_test.go), [issues](../e2e/tests/issues.spec.ts), [upgrade](../e2e/tests/startup.spec.ts) |
-| Merge, unmerge, and delete issues | pending | |
-| Issue details: all tags, all events, event JSON, raw stack trace, and short ID | pending | |
+| Merge, unmerge, and delete issues | verified | [moves](../e2e/tests/moves.spec.ts) |
+| Issue details: all tags, all events, event JSON, raw stack trace, and short ID | verified | [details](../e2e/tests/details.spec.ts) |
 | Event trend in the issue list | pending | |
 | Resolve an issue in a release | pending | |
 | Rename and delete projects, and manage several DSNs | verified | [projects](../e2e/tests/projects.spec.ts), [reference](../e2e/tests/reference.spec.ts) |
