@@ -73,6 +73,7 @@ function decisions() {
   add("PATCH", "/internal/issues");
   add("GET", "/internal/assignees", { query: "?id={issue}" });
   add("GET", "/internal/issues", { query: "?project={slug}", empty: "issues" });
+  add("GET", "/internal/performance", { query: "?project={slug}", empty: "array" });
   add("GET", "/internal/environments", { query: "?project={slug}", empty: "array" });
   add("GET", "/internal/feedback", { query: "?before={feedback}", empty: "items" });
   add("GET", org + "/issues", { query: "?project={slug}", empty: "array" });
@@ -171,6 +172,9 @@ for (const closed of [false, true]) test(closed ? "each route isolates closed pr
   const event = newId();
   const version = "private@1";
   const dsn = dsnFor(remote, server);
+  const now = Date.now() / 1000;
+  expect((await post(dsn, `{}\n{"type":"transaction"}\n${JSON.stringify({ event_id: newId(), transaction: "classified-route", contexts: { trace: { trace_id: newId(), span_id: newId().slice(0,16) } }, start_timestamp: now - 1, timestamp: now })}\n`)).ok).toBe(true);
+  expect(await beta("/performance")).toMatchObject([{ name: "classified-route" }]);
   expect((await post(dsn, `{}\n{"type":"event"}\n${JSON.stringify({ event_id: event, message: "Beta issue", tags: { hidden: "classified-tag" }, release: version, environment: "classified-env" })}\n`)).status).toBe(200);
   expect((await post(dsn, `{}\n{"type":"user_report"}\n${JSON.stringify({ event_id: event, name: "Ana", email: "ana@example.com", comments: "Beta feedback" })}\n`)).status).toBe(200);
   const issue = (await beta("/issues")).issues[0];
@@ -238,7 +242,7 @@ for (const closed of [false, true]) test(closed ? "each route isolates closed pr
       expect(response.status, path).toBe(200);
       expect(await response.text(), path).not.toMatch(forbidden);
     }
-    for (const path of ["/internal/issues", "/internal/issues?query=Beta", "/internal/environments", "/internal/feedback", "/internal/teams/beta", "/internal/teams/sealed", "/api/0/teams/beta/sealed/projects/", "/api/0/teams/beta/beta/projects/", "/api/0/organizations/beta/releases/", "/api/0/organizations/beta/issues/"]) {
+    for (const path of ["/internal/issues", "/internal/issues?query=Beta", "/internal/performance", "/internal/environments", "/internal/feedback", "/internal/teams/beta", "/internal/teams/sealed", "/api/0/teams/beta/sealed/projects/", "/api/0/teams/beta/beta/projects/", "/api/0/organizations/beta/releases/", "/api/0/organizations/beta/issues/"]) {
       const response = await request(active, path);
       expect(response.status, path).toBe(200);
       expect(await response.text(), path).not.toMatch(forbidden);

@@ -53,7 +53,11 @@ jobs:
           node-version: 24
           cache: npm
           cache-dependency-path: e2e/package-lock.json
-      # The old Python SDK of the tests cannot report errors on Python 3.13 or later.
+      - uses: actions/setup-java@v5
+        with:
+          distribution: temurin
+          java-version: "21"
+      # The old Python SDK cannot report errors on Python 3.13 or later.
       - uses: actions/setup-python@v6
         with:
           python-version: "3.12"

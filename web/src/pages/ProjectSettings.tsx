@@ -112,6 +112,7 @@ function Privacy({ project, path }: { project: Project; path: string }) {
   const fields = (text: string) => text.split(",").map(value => value.trim()).filter(Boolean);
   const form = useForm(async values => {
     const body = {
+      filterHealthChecks: !!values.filterHealthChecks,
       dataScrubber: !!values.dataScrubber, dataScrubberDefaults: !!values.dataScrubberDefaults,
       scrubIPAddresses: !!values.scrubIPAddresses, scrubEmails: !!values.scrubEmails,
       sensitiveFields: fields(values.sensitiveFields!), safeFields: fields(values.safeFields!),
@@ -130,6 +131,7 @@ function Privacy({ project, path }: { project: Project; path: string }) {
         <label><input type="checkbox" name="dataScrubberDefaults" defaultChecked={project.dataScrubberDefaults} /> Include default rules for passwords, tokens, cards and private keys</label>
         <Field name="sensitiveFields" label="Extra sensitive fields" hint="Comma-separated parts of field names. Case does not matter." defaultValue={project.sensitiveFields.join(", ")} error={form.errorFor("sensitiveFields")} />
         <Field name="safeFields" label="Safe fields" hint="Exact field names, separated by commas. Value patterns still apply." defaultValue={project.safeFields.join(", ")} error={form.errorFor("safeFields")} />
+        <label><input type="checkbox" name="filterHealthChecks" defaultChecked={project.filterHealthChecks} /> Ignore health check transactions</label>
         <label><input type="checkbox" name="scrubEmails" defaultChecked={project.scrubEmails} /> Hide email addresses</label>
         <label><input type="checkbox" name="scrubIPAddresses" defaultChecked={project.scrubIPAddresses} /> Hide IP addresses</label>
         {form.formError && <ErrorMessage error={form.formError} />}

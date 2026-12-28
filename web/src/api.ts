@@ -79,6 +79,7 @@ export interface Project {
   dataScrubber: boolean;
   dataScrubberDefaults: boolean;
   scrubIPAddresses: boolean;
+  filterHealthChecks: boolean;
   scrubEmails: boolean;
   sensitiveFields: string[];
   safeFields: string[];

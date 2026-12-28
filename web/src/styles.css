@@ -397,6 +397,8 @@ form {
   font-weight: 600;
 }
 
+.alert-issue { display: inline-block; min-height: 24px; }
+
 .list .deliveries {
   min-width: 260px;
   overflow-wrap: anywhere;
@@ -1188,3 +1190,12 @@ select[aria-label="Assign to"] {
 }
 .deletion :is(h2, p) { margin: 0; }
 .deletion input { min-width: 0; }
+
+.performance label { flex: 1 1 128px; }
+.performance :is(input, select) { width: 100%; min-width: 0; }
+.transactions td { overflow-wrap: anywhere; }
+.transactions td:first-child { min-width: 9rem; }
+@media (max-width: 900px) {
+  .transactions td:first-child { width: 100%; }
+  .transactions td[data-label]::before { content: attr(data-label) ": "; font-weight: 600; }
+}

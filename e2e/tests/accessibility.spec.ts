@@ -45,7 +45,7 @@ test("axe finds no accessibility problem on any screen", async ({ server, page, 
     await expect(page.getByRole("heading", { level: 1 })).toBeVisible();
     found.push(...await check(page, name));
   };
-  for (const path of ["/issues", "/projects", "/feedback", "/alerts", "/releases", "/usage"]) await visit(path, `empty ${path}`);
+  for (const path of ["/issues", "/performance", "/projects", "/feedback", "/alerts", "/releases", "/usage"]) await visit(path, `empty ${path}`);
   for (const path of ["/operator", "/operator/users", "/operator/organizations", "/operator/organizations/1"]) await visit(path);
   await visit("/reset-password#sample");
   await visit("/confirm-email#sample");
@@ -56,6 +56,7 @@ test("axe finds no accessibility problem on any screen", async ({ server, page, 
   const project = await createProject(server, session);
   const dsn = dsnFor(project, server);
   await runSdk("python", "rich", dsn);
+  await runSdk("go", "telemetry", dsn);
   const id = newId();
   await post(dsn, `{"event_id":"${id}"}\n{"type":"event"}\n${JSON.stringify({ event_id: id, message: "Payment failed", release: "shop@1", environment: "production" })}\n`);
   await post(dsn, `{}\n{"type":"user_report"}\n${JSON.stringify({ event_id: id, name: "Ana", email: "ana@example.com", comments: "Missing receipt" })}\n`);

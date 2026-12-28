@@ -1,3 +1,5 @@
+// GlitchTip queues transactions for a worker. Failsafe commits each observation before replying,
+// and uses separate error and transaction capacities (performance.spec.ts).
 // Organization providers label unverified claims and cap membership at manager. Only separate mailbox proof enables recovery (oidc.spec.ts).
 // GlitchTip uses allauth path keys. Recovery here uses fragments, operator fallback and clears unverified credentials (recovery.spec.ts).
 // Unlike GlitchTip, registration defaults to closed even on a new server. Setup requires the operator code. See registration.spec.ts.

@@ -73,6 +73,7 @@ func (s *Service) Register(mux httpapi.Registrar) {
 	mux.Handle("DELETE /internal/issues/{issue}/comments/{comment}", identity.Scoped(identity.WriteEvents, s.changeComment))
 	mux.Handle("GET /internal/assignees", httpapi.Handler(s.assignees))
 	mux.Handle("GET /internal/issues", httpapi.Handler(s.list))
+	mux.Handle("GET /internal/performance", httpapi.Handler(s.performance))
 	mux.Handle("GET /internal/usage", httpapi.Handler(s.usage))
 	mux.Handle("PUT /internal/issues", identity.Scoped(identity.WriteEvents, s.bulk))
 	mux.Handle("DELETE /internal/issues", identity.Scoped(identity.AdminEvents, s.bulk))

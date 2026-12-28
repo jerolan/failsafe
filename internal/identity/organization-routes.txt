@@ -190,6 +190,7 @@ allow PUT /internal/organization
 deny POST /internal/organizations
 deny POST /internal/passkey
 deny POST /internal/passkey/start
+allow GET /internal/performance
 allow GET /internal/projects
 allow POST /internal/projects
 allow GET /internal/projects/{project}/teams

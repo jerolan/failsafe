@@ -309,7 +309,7 @@ function RecentAlerts({ id }: { id: number }) {
                 <td>
                   {alert.issues.map((issue) => (
                     <div key={issue.id}>
-                      <Link to={`/issues/${issue.id}`}>{issue.title}</Link>
+                      <Link className="alert-issue" to={`/issues/${issue.id}`}>{issue.title}</Link>
                     </div>
                   ))}
                   {alert.issue_count > alert.issues.length && <small>and {alert.issue_count - alert.issues.length} more</small>}
