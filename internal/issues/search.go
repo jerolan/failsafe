@@ -145,7 +145,7 @@ func (s *search) word(w word) {
 type word struct{ text, key, value string }
 
 // split separates the search text at its spaces. Quotes keep spaces together,
-// also in tags: "payment card":"visa gold".
+// also in tags: "payment card":"visa gold". Between quotes, \" is a quote.
 func split(query string) []word {
 	var words []word
 	var text strings.Builder
@@ -162,8 +162,14 @@ func split(query string) []word {
 	}
 	// PostgreSQL does not accept these characters.
 	query = strings.ReplaceAll(strings.ToValidUTF8(query, ""), "\x00", "")
-	for _, r := range query {
+	escaped := false
+	for i, r := range query {
 		switch {
+		case escaped:
+			escaped = false
+		case quoted && strings.HasPrefix(query[i:], `\"`):
+			escaped = true
+			continue
 		case r == '"':
 			quoted = !quoted
 			continue

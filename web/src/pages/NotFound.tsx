@@ -5,7 +5,7 @@ import { useTitle } from "../title";
 export function NotFound() {
   useTitle("Page not found");
   return (
-    <Empty title="Page not found">
+    <Empty page title="Page not found">
       <p>
         <Link to="/">Go to the start page</Link>
       </p>

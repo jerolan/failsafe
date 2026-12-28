@@ -17,10 +17,12 @@ export function ErrorMessage({ error, onRetry }: { error: Error; onRetry?: () =>
   );
 }
 
-export function Empty({ title, children }: { title: string; children?: ReactNode }) {
+/** Says why there is nothing to show. `page` is for an answer that is the whole page. */
+export function Empty({ title, page, children }: { title: string; page?: boolean; children?: ReactNode }) {
+  const Heading = page ? "h1" : "h2";
   return (
     <div className="empty">
-      <h2>{title}</h2>
+      <Heading>{title}</Heading>
       {children}
     </div>
   );

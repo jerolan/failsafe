@@ -45,7 +45,7 @@ export function Feedback({ issue, current }: { issue?: number; current?: string 
   if (!items?.length && !reports.error && !reports.hasNextPage) {
     if (issue) return null;
     return (
-      <Empty title="No feedback yet">
+      <Empty page title="No feedback yet">
         <p>Add <code>Sentry.feedbackIntegration()</code> to your browser SDK integrations to let people report a problem.</p>
         <p>After capturing an error, call <code>Sentry.showReportDialog({"{ eventId }"})</code> to ask what happened.</p>
       </Empty>

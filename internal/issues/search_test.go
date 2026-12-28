@@ -17,6 +17,8 @@ func TestSplit(t *testing.T) {
 		"TypeError: x":                 {{"TypeError:", "TypeError", ""}, {text: "x"}},
 		`"Error: no lines"`:            {{text: "Error: no lines"}},
 		"url:https://a.example":        {{"url:https://a.example", "url", "https://a.example"}},
+		`release:"a \"b\" c" d`:        {{`release:a "b" c`, "release", `a "b" c`}, {text: "d"}},
+		`C:\temp "a\b"`:                {{`C:\temp`, "C", `\temp`}, {text: `a\b`}},
 		`it's "open`:                   {{text: "it's"}, {text: "open"}},
 		"nul\x00 \xff":                 {{text: "nul"}},
 	} {

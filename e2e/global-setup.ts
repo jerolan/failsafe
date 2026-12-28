@@ -1,6 +1,6 @@
 import { randomBytes } from "node:crypto";
 import { docker, startPostgres } from "./harness.ts";
-import { prepareSdks } from "./sdks.ts";
+import { cleanSdks, prepareSdks } from "./sdks.ts";
 
 // One PostgreSQL server serves the whole run. Each test gets its own database.
 export default async function globalSetup() {
@@ -15,6 +15,7 @@ export default async function globalSetup() {
     const ids = await docker("ps", "-aq", "--filter", `label=failsafe-e2e=${run}`);
     if (ids) await docker("rm", "-fv", ...ids.split("\n"));
     await docker("network", "rm", run);
+    await cleanSdks();
   };
   try {
     await Promise.all([startPostgres("postgres"), prepareSdks()]);

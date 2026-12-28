@@ -1,0 +1,81 @@
+import { AxeBuilder } from "@axe-core/playwright";
+import { readFile } from "node:fs/promises";
+import type { Page } from "@playwright/test";
+import { newId, post } from "../corpus.ts";
+import { createProject, createToken, dsnFor, expect, listIssues, logIn, owner, test } from "../harness.ts";
+import { runSdk } from "../sdks.ts";
+
+const looks = [
+  { colorScheme: "light", width: 1200, height: 760 },
+  { colorScheme: "dark", width: 360, height: 760 },
+] as const;
+
+/** Asks axe about the page in each look, with all its closed parts open. */
+async function check(page: Page, name: string) {
+  const found: string[] = [];
+  for (const { colorScheme, ...size } of looks) {
+    await page.emulateMedia({ colorScheme, reducedMotion: "reduce" });
+    await page.setViewportSize(size);
+    await page.evaluate(() => document.querySelectorAll("details").forEach((d) => { d.open = true; }));
+    await page.waitForLoadState("networkidle");
+    const { violations } = await new AxeBuilder({ page })
+      .withTags(["wcag2a", "wcag2aa", "wcag21a", "wcag21aa", "wcag22aa", "best-practice"]).analyze();
+    for (const { id, nodes } of violations) {
+      found.push(...nodes.map((n) => `${name} ${colorScheme} ${id}: ${n.target.join(" ")}: ${n.failureSummary?.replace(/\s+/g, " ")}`));
+    }
+  }
+  return found;
+}
+
+// The list of screens comes from the application, so a new one cannot be forgotten.
+test("axe finds no accessibility problem on any screen", async ({ server, page, context }) => {
+  test.setTimeout(180_000);
+  const found: string[] = [];
+  await page.goto(server.url);
+  await expect(page).toHaveURL(/setup/);
+  await expect(page.getByRole("heading").first()).toBeVisible();
+  found.push(...await check(page, "/setup"));
+  const session = { cookie: await logIn(server, context) };
+  const visit = async (path: string, name = path) => {
+    await page.goto(server.url + path);
+    await expect(page.getByRole("heading", { level: 1 })).toBeVisible();
+    found.push(...await check(page, name));
+  };
+  for (const path of ["/issues", "/projects", "/feedback", "/alerts", "/releases", "/usage"]) await visit(path, `empty ${path}`);
+  const project = await createProject(server, session);
+  const dsn = dsnFor(project, server);
+  await runSdk("python", "rich", dsn);
+  const id = newId();
+  await post(dsn, `{"event_id":"${id}"}\n{"type":"event"}\n${JSON.stringify({ event_id: id, message: "Payment failed", release: "shop@1", environment: "production" })}\n`);
+  await post(dsn, `{}\n{"type":"user_report"}\n${JSON.stringify({ event_id: id, name: "Ana", email: "ana@example.com", comments: "Missing receipt" })}\n`);
+  await createToken(server, session, ["project:read"]);
+  const headers = { ...session, "Content-Type": "application/json" };
+  const create = async (path: string, body: object) => {
+    const response = await fetch(`${server.url}/internal${path}`, { method: "POST", headers, body: JSON.stringify(body) });
+    expect(response.status, `${path}: ${await response.clone().text()}`).toBe(201);
+    return response.json();
+  };
+  const issues = await listIssues(server, session);
+  const issue = issues.find(({ title }) => title.includes("Cannot charge"))!;
+  await create(`/issues/${issue.id}/comments`, { text: "I look at **this**" });
+  await create("/projects/shop/source-links", { repository: "acme/shop", url: "https://github.com/acme/shop", provider: "GitHub", branch: "main", stack: "app/", source: "src/" });
+  const rule = await create("/alert-rules", { name: "Many errors", project: "shop", quantity: 1, minutes: 5, recipients: [{ kind: "webhook", address: "https://example.com/hook" }] });
+  const latest = await (await fetch(`${server.url}/internal/issues/${issue.id}/events/latest`, { headers })).json();
+  const values: Record<string, string> = { issue: String(issue.id), event: latest.id, slug: "shop", rule: String(rule.id) };
+  const source = await readFile(new URL("../../web/src/App.tsx", import.meta.url), "utf8");
+  const routes = [...new Set([...source.matchAll(/<Route path="(\/[^"]+)"/g)].map(([, path]) => path!))].filter((path) => !["/setup", "/login"].includes(path));
+  expect(routes.length).toBeGreaterThan(15);
+  for (const route of [...routes, "/alerts/new", "/nowhere"]) {
+    const path = route.replace(/:(\w+)/g, (_, name: string) => values[name] ?? `missing-${name}`);
+    expect(path).not.toContain("missing-");
+    await visit(path, route);
+  }
+  await context.clearCookies();
+  await page.goto(`${server.url}/login`);
+  await page.getByLabel("Email").fill(owner.email);
+  await page.getByLabel("Password").fill("wrong password");
+  await page.getByLabel("Password").press("Enter");
+  await expect(page.getByRole("alert")).toBeVisible();
+  found.push(...await check(page, "/login"));
+  expect(found).toEqual([]);
+});

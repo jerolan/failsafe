@@ -103,7 +103,7 @@ export function Tokens() {
                 <tr>
                   <th scope="col">Name</th>
                   <th scope="col">Created</th>
-                  <th scope="col" aria-label="Actions" />
+                  <th scope="col">Actions</th>
                 </tr>
               </thead>
               <tbody>

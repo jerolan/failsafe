@@ -54,6 +54,11 @@ a {
   color: var(--accent);
 }
 
+summary {
+  padding-block: 4px;
+  cursor: pointer;
+}
+
 small {
   font-size: 12px;
   color: var(--muted);
@@ -216,7 +221,7 @@ form {
   color: var(--muted);
 }
 
-.empty h2 {
+.empty :is(h1, h2) {
   font-size: 17px;
   color: var(--text);
 }
@@ -744,10 +749,6 @@ small .regression {
   overflow-wrap: anywhere;
 }
 
-.frames summary {
-  cursor: pointer;
-}
-
 .frames summary:hover {
   background: var(--raised);
 }
@@ -1058,10 +1059,6 @@ small .regression {
 
 .issue-commits {
   margin-block: 16px;
-}
-
-.issue-commits summary {
-  cursor: pointer;
 }
 
 .environment-row {

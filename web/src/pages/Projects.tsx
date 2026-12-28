@@ -12,7 +12,7 @@ export function Projects() {
   if (projects.isError) return <ErrorMessage error={projects.error} onRetry={() => projects.refetch()} />;
   if (projects.data.length === 0) {
     return (
-      <Empty title="Create your first project">
+      <Empty page title="Create your first project">
         <p>Use one project for each application. Each project has its own DSN.</p>
         <Link className="button primary" to="/projects/new">
           Create project

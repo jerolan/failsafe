@@ -36,7 +36,7 @@ export function Issues() {
   if (!projects.data) return <Loading />;
   if (projects.data.length === 0) {
     return (
-      <Empty title="Create your first project">
+      <Empty page title="Create your first project">
         <p>Failsafe groups the errors of your applications into issues. Create a project to get a DSN.</p>
         <Link className="button primary" to="/projects/new">
           Create project
@@ -47,7 +47,7 @@ export function Issues() {
   const filtered = filters.some((name) => params.has(name));
   if (!filtered && list.data?.issues.length === 0 && !projects.data.some((project) => project.first_event_at)) {
     return (
-      <Empty title="No issues yet">
+      <Empty page title="No issues yet">
         <p>An issue shows here when an application sends its first error.</p>
         <Link className="button" to={projects.data.length === 1 ? `/projects/${projects.data[0]!.slug}` : "/projects"}>
           Show the setup steps

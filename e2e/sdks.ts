@@ -1,7 +1,7 @@
 // Runs small applications with the real Sentry SDKs.
 import { execFile } from "node:child_process";
 import { existsSync } from "node:fs";
-import { copyFile, mkdir, mkdtemp, readFile, writeFile } from "node:fs/promises";
+import { copyFile, mkdir, mkdtemp, readdir, readFile, rm, writeFile } from "node:fs/promises";
 import { createServer } from "node:http";
 import type { AddressInfo } from "node:net";
 import { join } from "node:path";
@@ -28,6 +28,12 @@ export async function prepareSdks() {
     installPython("python", "sentry-sdk==3.1.0"),
     installPython("python-1", "sentry-sdk==1.39.2"),
   ]);
+}
+
+/** Removes the folders that `mkdtemp` made for single tests, and keeps the SDKs. */
+export async function cleanSdks() {
+  const folders = (await readdir(built)).filter((name) => /^(cli|minified|maps|checkout|node|python|go|javascript)-[A-Za-z0-9]{6}$/.test(name));
+  await Promise.all(folders.map((name) => rm(join(built, name), { recursive: true, force: true })));
 }
 
 async function installPython(name: string, requirement: string) {

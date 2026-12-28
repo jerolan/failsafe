@@ -8,8 +8,7 @@ import { Pager } from "../components/Pager";
 import { Time } from "../components/Time";
 import { useTitle } from "../title";
 
-/** The search in the issue list cannot have quotes in a value. */
-const issuesOf = (version: string) => `/issues?${new URLSearchParams({ query: `release:"${version.replaceAll('"', "")}"`, status: "all" })}`;
+const issuesOf = (version: string) => `/issues?${new URLSearchParams({ query: `release:"${version.replaceAll('"', '\\"')}"`, status: "all" })}`;
 
 export function Releases() {
   const [params] = useSearchParams();
