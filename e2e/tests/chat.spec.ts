@@ -101,7 +101,7 @@ test("chat receivers accept tests and alerts and explain refusals", async ({ dat
         return;
       }
       if (mode === "deliver") {
-        for (const part of ["Checkout", "production", "acme", "/issues/"]) expect(text).toContain(part);
+        for (const part of ["Checkout", "production", "acme", "/organizations/acme/issues/"]) expect(text).toContain(part);
         expect(raw).not.toContain("chatNeedle");
         expect(text).toContain("account");
         expect(text).toContain("email");

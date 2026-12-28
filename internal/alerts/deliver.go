@@ -117,7 +117,7 @@ func (s *Service) deliver(ctx context.Context, d delivery) error {
 		if err != nil {
 			return err // The next attempt starts when the time of this one ends.
 		}
-		about.Rule, about.RuleLink = d.ruleName, fmt.Sprintf("%s/alerts/%d", s.publicURL, d.rule)
+		about.Rule, about.RuleLink = d.ruleName, fmt.Sprintf("%s/organizations/%s/alerts/%d", s.publicURL, about.Org, d.rule)
 		again, problem = s.send(ctx, d.to, d.id, about)
 	}
 	if problem == nil {

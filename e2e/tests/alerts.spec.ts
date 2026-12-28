@@ -125,7 +125,7 @@ test("a developer creates, tests, edits, and deletes a rule, and gets one alert 
     attachments: [
       {
         title: "Payment failed",
-        title_link: `http://localhost:8000/issues/${issue!.id}`,
+        title_link: `http://localhost:8000/organizations/acme/issues/${issue!.id}`,
         text: "checkout",
         color: "#e9b949",
         fields: [

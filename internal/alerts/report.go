@@ -18,6 +18,7 @@ import (
 // report is what an alert tells about the issues of a project. A test has no
 // rule, and it can have no issues.
 type report struct {
+	Org      string
 	Project  string
 	Slug     string
 	Total    int64
@@ -47,7 +48,7 @@ var standardTags = []struct{ key, title string }{{"environment", "Environment"},
 // report reads the issues. The selection continues "from issues i".
 func (s *Service) report(ctx context.Context, project int64, tags []string, selection string, argument any) (report, error) {
 	var about report
-	if err := s.db.QueryRow(ctx, "select name, slug from active_projects where id = $1", project).Scan(&about.Project, &about.Slug); err != nil {
+	if err := s.db.QueryRow(ctx, "select p.name, p.slug, o.slug from active_projects p join organizations o on o.id = p.organization_id where p.id = $1", project).Scan(&about.Project, &about.Slug, &about.Org); err != nil {
 		return about, err
 	}
 	shown := standardTags[:len(standardTags):len(standardTags)]
@@ -71,7 +72,7 @@ func (s *Service) report(ctx context.Context, project int64, tags []string, sele
 	var issue reported
 	var values map[string]string
 	_, err = pgx.ForEachRow(rows, []any{&id, &number, &issue.Title, &issue.Culprit, &issue.Level, &about.Total, &values}, func() error {
-		issue.Link = fmt.Sprintf("%s/issues/%d", s.publicURL, id)
+		issue.Link = fmt.Sprintf("%s/organizations/%s/issues/%d", s.publicURL, about.Org, id)
 		issue.Fields = []field{{"Project", about.Project, true}, {"Issue", issues.ShortID(about.Slug, number), true}}
 		for _, tag := range shown {
 			if value := values[tag.key]; value != "" {
