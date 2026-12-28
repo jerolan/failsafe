@@ -288,3 +288,99 @@ test("date-based next release uses each issue's last observation, then the proje
   for (const title of ["Second", "Third"]) await post(dsn, event("c", title));
   expect(await listIssues(server, session)).toHaveLength(3);
 });
+
+// Time the complete HTTP request, excluding fixture creation and verification.
+async function resolveNext(server: Server, cookie: string, ids: number[]) {
+  const start = performance.now();
+  const response = await fetch(`${server.url}/internal/issues`, {
+    method: "PATCH", headers: { cookie, "content-type": "application/json" },
+    body: JSON.stringify({ ids, status: "resolved", statusDetails: { inNextRelease: true } }),
+  });
+  const elapsed = performance.now() - start;
+  return { status: response.status, elapsed };
+}
+
+test("next release skips 50,000 unversioned legacy events", async ({ server, database }) => {
+  test.setTimeout(120_000);
+  const session = await setUp(server);
+  const dsn = dsnFor(await createProject(server, session), server);
+  await post(dsn, event("before"));
+  await post(dsn, event());
+  const [issue] = await listIssues(server, session);
+  await post(dsn, event("after", "Other"));
+  await database.sql(`update events set search_tags=null where issue_id=${issue!.id};
+    insert into events(day,project_id,event_id,issue_id,received_at,data,grouping_hash)
+    select e.day,e.project_id,gen_random_uuid(),e.issue_id,e.received_at,e.data,e.grouping_hash
+    from (select * from events where issue_id=${issue!.id} order by received_at desc limit 1) e
+    cross join generate_series(1,49999);
+    update issues set event_count=50001 where id=${issue!.id}; analyze events`);
+  expect(await database.sql(`select count(*) from events where issue_id=${issue!.id} and search_tags is null`)).toBe("50001");
+  const result = await resolveNext(server, session.cookie, [issue!.id]);
+  console.log("Next release, 50000 legacy events, ms:", result.elapsed);
+  expect(result.status).toBe(204);
+  await post(dsn, event("after"));
+  expect(await listIssues(server, session)).toContainEqual(expect.objectContaining({ id: issue!.id, regressed_at: expect.any(String) }));
+  expect(result.elapsed).toBeLessThan(1000);
+});
+
+test("next release resolves 1,000 date-ordered issues together", async ({ server, database }) => {
+  const session = await setUp(server);
+  const dsn = dsnFor(await createProject(server, session), server);
+  await post(dsn, event("before"));
+  await post(dsn, event("after", "Other"));
+  const ids = (await database.sql(`with added as (
+    insert into issues(project_id,title,culprit,level,first_seen,last_seen,event_count)
+    select 1,'Bulk '||n,'','error',now(),now(),1 from generate_series(1,1000) n returning id
+  ), tags as (
+    insert into issue_tags(issue_id,key,value,day) select id,'release','before',(now() at time zone 'utc')::date from added
+  ), seeded as (
+    insert into events(day,project_id,event_id,issue_id,received_at,data,search_tags)
+    select e.day,e.project_id,gen_random_uuid(),added.id,e.received_at,e.data,e.search_tags
+    from added cross join (select * from events order by received_at limit 1) e
+  ) select id from added`)).split("\n").map(Number);
+  expect(ids).toHaveLength(1000);
+  const result = await resolveNext(server, session.cookie, ids);
+  console.log("Next release, 1000 issues, ms:", result.elapsed);
+  expect(result.status).toBe(204);
+  expect(await database.sql(`select count(*) from issue_resolutions f join issues i on i.id=f.issue_id
+    where i.status='resolved' and f.version='before' and f.kind='next'`)).toBe("1000");
+  expect(result.elapsed).toBeLessThan(1000);
+});
+
+test("same-day release ties prefer the newest tagged event, then release creation", async ({ server, database }) => {
+  const session = await setUp(server);
+  const dsn = dsnFor(await createProject(server, session), server);
+  for (const title of ["Indexed", "Legacy"]) {
+    for (const release of ["early", "late", "early"]) await post(dsn, event(release, title));
+  }
+  await post(dsn, event("fallback", "Other"));
+  const ids = (await listIssues(server, session)).filter(i => i.title !== "Other").map(i => i.id);
+  await database.sql(`update events set search_tags=null where issue_id=(select id from issues where title='Legacy')`);
+  const result = await resolveNext(server, session.cookie, ids);
+  console.log("Next release, same-day ties, ms:", result.elapsed);
+  expect(result.status).toBe(204);
+  expect(await database.sql(`select i.title,f.version from issue_resolutions f join issues i on i.id=f.issue_id order by i.title`)).toBe("Indexed|early\nLegacy|late");
+});
+
+test("a split with incomplete tags refuses the whole next-release selection", async ({ server, database }) => {
+  const session = await setUp(server);
+  const dsn = dsnFor(await createProject(server, session), server);
+  for (const title of ["Source", "Destination", "Unaffected"]) await post(dsn, event("before", title));
+  const issues = await listIssues(server, session);
+  const id = (title: string) => issues.find(i => i.title === title)!.id;
+  // Stop the move worker at its project lock while the API can still read the project.
+  const holding = "from pg_stat_activity where datname=current_database() and application_name='hold_project' and wait_event='PgSleep'";
+  const lock = database.sql(`begin; set application_name='hold_project'; lock table projects in exclusive mode; select pg_sleep(30); rollback`).catch(() => undefined);
+  try {
+    await expect.poll(() => database.sql(`select count(*) ${holding}`)).toBe("1");
+    await database.sql(`delete from issue_tags where issue_id=${id("Source")};
+      insert into issue_moves(source,destination,split) values (${id("Source")},${id("Destination")},true)`);
+    for (const title of ["Source", "Destination"]) {
+      expect((await resolveNext(server, session.cookie, [id(title), id("Unaffected")])).status).toBe(409);
+    }
+    expect(await listIssues(server, session)).toHaveLength(3);
+  } finally {
+    await database.sql(`select pg_terminate_backend(pid) ${holding}`);
+    await lock;
+  }
+});
