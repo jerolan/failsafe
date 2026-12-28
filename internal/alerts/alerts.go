@@ -67,6 +67,7 @@ type Project struct {
 // email address.
 type Recipient struct {
 	Kind    string   `json:"kind"`
+	Zulip   *zulip   `json:"zulip,omitempty"`
 	Address string   `json:"address"`
 	Tags    []string `json:"tags"`
 }
@@ -117,7 +118,7 @@ func (s *Service) settings(w http.ResponseWriter, _ *http.Request) error {
 
 const selectRules = `
 	select r.id, r.name, jsonb_build_object('name', p.name, 'slug', p.slug), r.quantity, r.minutes, r.environments,
-		(select coalesce(jsonb_agg(jsonb_build_object('kind', t.kind, 'address', t.address, 'tags', t.tags) order by t.id), '[]') from alert_recipients t where t.rule_id = r.id),
+		(select coalesce(jsonb_agg(jsonb_build_object('kind', t.kind, 'address', t.address, 'tags', t.tags, 'zulip', t.zulip) order by t.id), '[]') from alert_recipients t where t.rule_id = r.id),
 		last.created_at,
 		exists (select from alert_deliveries d where d.alert_id = last.id and d.next_attempt_at is null and d.delivered_at is null)
 	from alert_rules r
@@ -202,7 +203,10 @@ func (s *Service) read(w http.ResponseWriter, r *http.Request) (input, error) {
 		if slices.ContainsFunc(in.Recipients[:i], func(other Recipient) bool {
 			return strings.EqualFold(other.Address, in.Recipients[i].Address) && other.Kind == in.Recipients[i].Kind
 		}) {
-			return in, httpapi.Invalid("recipients", "The address "+in.Recipients[i].Address+" is there two times")
+			if in.Recipients[i].Kind == "zulip" {
+				return in, httpapi.Invalid("recipients", "Use only one channel per Zulip server in a rule. Create another rule for a second channel.")
+			}
+			return in, httpapi.Invalid("recipients", "The same recipient is there two times")
 		}
 	}
 	return in, nil
@@ -215,6 +219,9 @@ func (s *Service) check(ctx context.Context, recipient *Recipient) error {
 		return httpapi.Invalid("recipients", "Enter up to 20 tags")
 	}
 	recipient.Address = strings.TrimSpace(recipient.Address)
+	if recipient.Kind != "zulip" {
+		recipient.Zulip = nil
+	}
 	switch recipient.Kind {
 	case "email":
 		if s.email == nil {
@@ -224,13 +231,21 @@ func (s *Service) check(ctx context.Context, recipient *Recipient) error {
 			return httpapi.Invalid("recipients", "Enter one email address, for example name@example.com")
 		}
 		return nil
-	case "webhook":
+	case "zulip":
+		z := recipient.Zulip
+		if z == nil || strings.Contains(z.Email, ":") || !allText([]string{z.Email, z.Key, z.Channel}) || z.Email == "" || z.Key == "" || strings.TrimSpace(z.Channel) == "" {
+			return httpapi.Invalid("recipients", "Enter a Zulip bot email, API key and channel")
+		}
+	case "webhook", "slack", "discord", "googlechat", "teams", "ntfy", "feishu":
 	default:
 		return httpapi.Invalid("recipients", "Choose a kind of recipient from the list")
 	}
 	address, err := url.Parse(recipient.Address)
 	if err != nil || address.Scheme != "http" && address.Scheme != "https" || address.Hostname() == "" || len(recipient.Address) > 2000 || !httpapi.IsText(recipient.Address) {
 		return httpapi.Invalid("recipients", "Enter a complete URL, for example https://example.com/webhook")
+	}
+	if recipient.Kind == "zulip" && (address.User != nil || address.RawQuery != "" || address.Fragment != "") {
+		return httpapi.Invalid("recipients", "Enter the Zulip server URL without credentials, query or fragment")
 	}
 	if !s.allowPrivate && isInternal(ctx, address.Hostname()) {
 		return httpapi.Invalid("recipients", sentence(errInternal))
@@ -308,16 +323,18 @@ func (s *Service) update(w http.ResponseWriter, r *http.Request) error {
 }
 
 func saveRecipients(ctx context.Context, tx pgx.Tx, rule int64, recipients []Recipient) error {
-	addresses := []string{}
+	ids := []int64{}
 	for _, one := range recipients {
-		addresses = append(addresses, one.Address)
-		if _, err := tx.Exec(ctx, `
-			insert into alert_recipients (rule_id, kind, address, tags) values ($1, $2, $3, $4)
-			on conflict (rule_id, kind, address) do update set tags = excluded.tags`, rule, one.Kind, one.Address, one.Tags); err != nil {
+		var id int64
+		if err := tx.QueryRow(ctx, `
+			insert into alert_recipients (rule_id, kind, address, tags, zulip) values ($1, $2, $3, $4, $5)
+			on conflict (rule_id, kind, address) do update set tags = excluded.tags, zulip = excluded.zulip
+			returning id`, rule, one.Kind, one.Address, one.Tags, one.Zulip).Scan(&id); err != nil {
 			return err
 		}
+		ids = append(ids, id)
 	}
-	_, err := tx.Exec(ctx, "delete from alert_recipients where rule_id = $1 and address <> all($2)", rule, addresses)
+	_, err := tx.Exec(ctx, "delete from alert_recipients where rule_id = $1 and id <> all($2)", rule, ids)
 	return err
 }
 

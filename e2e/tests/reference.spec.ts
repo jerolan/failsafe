@@ -9,6 +9,8 @@ import { cases, type Observation, observe, releases, type Resolved, searches, so
 // tokenizes field names and anonymizes IPs (projects.spec.ts, alerts.spec.ts).
 // GlitchTip accepts only csp-report. We also accept Reporting API batches, filter noise,
 // and use Relay titles and violated policies as culprits (csp.spec.ts).
+// Chat uses bounded text instead of rich issue cards to keep event markup inert.
+// Failsafe reports body-level refusals too (chat.spec.ts).
 // GlitchTip ignores a repeated dialog submission and looks up the issue only at receipt.
 // Failsafe replaces the answer and resolves late events on read (feedback.spec.ts).
 const decisions: Record<string, Partial<Observation> & { why: string }> = {

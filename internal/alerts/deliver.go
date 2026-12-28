@@ -3,6 +3,7 @@ package alerts
 import (
 	"bytes"
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
@@ -81,14 +82,14 @@ func (s *Service) deliverNext(ctx context.Context, kind string, limit int) (int,
 		where a.id = d.alert_id and r.id = a.rule_id and t.id = d.recipient_id and d.id in (
 			select w.id from alert_deliveries w join alert_recipients k on k.id = w.recipient_id
 			join alert_rules rule on rule.id = k.rule_id join active_projects p on p.id = rule.project_id
-			where w.next_attempt_at <= now() and k.kind = $1 order by w.next_attempt_at limit $2 for update of w skip locked
+			where w.next_attempt_at <= now() and (k.kind = 'email') = ($1::text = 'email') order by w.next_attempt_at limit $2 for update of w skip locked
 		)
-		returning d.id::text, t.kind, t.address, t.tags, d.alert_id, r.project_id, r.id, r.name, d.attempts`, kind, limit)
+		returning d.id::text, t.kind, t.address, t.tags, t.zulip, d.alert_id, r.project_id, r.id, r.name, d.attempts`, kind, limit)
 	if err != nil {
 		return 0, err
 	}
 	all, err := pgx.CollectRows(rows, func(row pgx.CollectableRow) (d delivery, err error) {
-		return d, row.Scan(&d.id, &d.to.Kind, &d.to.Address, &d.to.Tags, &d.alert, &d.project, &d.rule, &d.ruleName, &d.attempt)
+		return d, row.Scan(&d.id, &d.to.Kind, &d.to.Address, &d.to.Tags, &d.to.Zulip, &d.alert, &d.project, &d.rule, &d.ruleName, &d.attempt)
 	})
 	if err != nil {
 		return 0, err
@@ -123,8 +124,12 @@ func (s *Service) deliver(ctx context.Context, d delivery) error {
 		_, err := s.db.Exec(ctx, "update alert_deliveries set delivered_at = now(), next_attempt_at = null, problem = '' where id = $1", d.id)
 		return err
 	}
-	slog.Warn("an alert was not delivered", "delivery", d.id, "attempt", d.attempt,
-		"problem", strings.ReplaceAll(problem.Error(), d.to.Address, "(address)"))
+	// Chat replies can quote tokens. Keep them out of logs.
+	detail := strings.ReplaceAll(problem.Error(), d.to.Address, "(address)")
+	if d.to.Kind != "email" && d.to.Kind != "webhook" && strings.HasPrefix(detail, "the receiver ") {
+		detail, _, _ = strings.Cut(detail, ": ")
+	}
+	slog.Warn("an alert was not delivered", "delivery", d.id, "attempt", d.attempt, "kind", d.to.Kind, "problem", detail)
 	var wait *time.Duration
 	if again && d.attempt < attempts {
 		wait = &waits[d.attempt-1]
@@ -150,20 +155,21 @@ func (s *Service) send(ctx context.Context, to Recipient, id string, about repor
 		}
 		return s.email.Send(ctx, message)
 	}
-	message, err := about.webhook()
-	if err != nil {
-		return false, err
-	}
-	return s.post(ctx, to.Address, id, message)
+	return s.post(ctx, to, id, about)
 }
 
 // post sends the message. It reports whether another attempt can succeed.
-func (s *Service) post(ctx context.Context, address, id string, message []byte) (again bool, err error) {
-	request, err := http.NewRequestWithContext(ctx, http.MethodPost, address, bytes.NewReader(message))
+func (s *Service) post(ctx context.Context, to Recipient, id string, about report) (again bool, err error) {
+	request, err := http.NewRequestWithContext(ctx, http.MethodPost, to.Address, nil)
 	if err != nil {
 		return false, errors.New("the URL is not valid")
 	}
-	request.Header.Set("Content-Type", "application/json")
+	message, err := about.body(to, request)
+	if err != nil {
+		return false, err
+	}
+	request.Body = io.NopCloser(bytes.NewReader(message))
+	request.ContentLength = int64(len(message))
 	request.Header.Set("User-Agent", "Failsafe")
 	// A receiver can use this to ignore a message that it already has.
 	request.Header.Set("Failsafe-Delivery", id)
@@ -182,14 +188,23 @@ func (s *Service) post(ctx context.Context, address, id string, message []byte) 
 		return true, fmt.Errorf("cannot reach the receiver: %w", err)
 	}
 	defer response.Body.Close()
-	_, _ = io.Copy(io.Discard, io.LimitReader(response.Body, 64<<10))
+	body, readErr := io.ReadAll(io.LimitReader(response.Body, 64<<10))
 	switch status := response.StatusCode; {
 	case status >= 200 && status < 300:
-		return false, nil
+		if to.Kind != "feishu" && to.Kind != "zulip" && to.Kind != "slack" {
+			return false, nil
+		}
+		if readErr != nil {
+			return true, errors.New("cannot read the receiver's answer")
+		}
+		if accepted(to.Kind, body) {
+			return false, nil
+		}
+		return false, fmt.Errorf("the receiver refused the message%s", answer(to, request, body))
 	case status >= 300 && status < 400:
 		return false, fmt.Errorf("the receiver answered %d. Failsafe does not follow redirects", status)
 	default:
-		return status >= 500 || status == http.StatusRequestTimeout || status == http.StatusTooManyRequests, fmt.Errorf("the receiver answered %d", status)
+		return status >= 500 || status == http.StatusRequestTimeout || status == http.StatusTooManyRequests, fmt.Errorf("the receiver answered %d%s", status, answer(to, request, body))
 	}
 }
 
@@ -197,4 +212,59 @@ func (s *Service) post(ctx context.Context, address, id string, message []byte) 
 func sentence(err error) string {
 	text := strings.ToValidUTF8(strings.ReplaceAll(err.Error(), "\x00", ""), "")
 	return strings.ToUpper(text[:1]) + text[1:]
+}
+
+func accepted(kind string, body []byte) bool {
+	if kind == "slack" {
+		return strings.TrimSpace(string(body)) == "ok"
+	}
+	var reply struct {
+		Code       *int   `json:"code"`
+		StatusCode *int   `json:"StatusCode"`
+		Result     string `json:"result"`
+	}
+	if json.Unmarshal(body, &reply) != nil {
+		return false
+	}
+	if kind == "zulip" {
+		return reply.Result == "success"
+	}
+	if reply.Code != nil {
+		return *reply.Code == 0
+	}
+	return reply.StatusCode != nil && *reply.StatusCode == 0
+}
+
+// A receiver can quote its request. Redact before shortening the answer.
+func answer(to Recipient, request *http.Request, body []byte) string {
+	if to.Kind == "webhook" || len(body) >= 64<<10 {
+		return ""
+	}
+	text := strings.TrimSpace(strings.ToValidUTF8(string(body), ""))
+	if text == "" {
+		return ""
+	}
+	u := request.URL
+	secrets := []string{to.Address, u.RawQuery, u.EscapedPath(), u.User.String()}
+	secrets = append(secrets, strings.Split(u.Path, "/")...)
+	for _, values := range u.Query() {
+		secrets = append(secrets, values...)
+	}
+	if password, ok := u.User.Password(); ok {
+		secrets = append(secrets, password)
+	}
+	if to.Zulip != nil {
+		secrets = append(secrets, to.Zulip.Key, strings.TrimPrefix(request.Header.Get("Authorization"), "Basic "))
+	}
+	// Replace in one pass so a short token cannot expand the placeholder.
+	var replacements []string
+	for _, value := range secrets {
+		if value != "" {
+			for _, token := range []string{value, url.QueryEscape(value), url.PathEscape(value)} {
+				replacements = append(replacements, token, "[redacted]")
+			}
+		}
+	}
+	text = strings.NewReplacer(replacements...).Replace(text)
+	return ": " + cut(strings.Join(strings.Fields(text), " "), 512)
 }
