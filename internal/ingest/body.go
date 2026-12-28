@@ -58,8 +58,9 @@ func (c *claim) release() { _ = c.set(0) }
 // memory for their contents.
 type body struct {
 	*bufio.Reader
-	close func() error
-	claim *claim
+	close     func() error
+	claim     *claim
+	discarded int64
 }
 
 // These lengths tell take where the data ends.

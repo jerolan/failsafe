@@ -54,12 +54,17 @@ func (s *Service) publicList(w http.ResponseWriter, r *http.Request) error {
 	if err != nil {
 		return err
 	}
+	if err := s.trends(r, p.Issues); err != nil {
+		return err
+	}
 	if p.Direct {
 		w.Header().Set("X-Sentry-Direct-Hit", "1")
 	}
 	all := []map[string]any{}
 	for _, i := range p.Issues {
-		all = append(all, group(i))
+		item := group(i)
+		item["stats"] = i.Stats
+		all = append(all, item)
 	}
 	return httpapi.Write(w, 200, all)
 }

@@ -40,6 +40,7 @@ type Issue struct {
 	// RegressedAt is the time of the event that opened the resolved issue again.
 	RegressedAt *time.Time `json:"regressed_at"`
 	Moving      bool       `json:"moving,omitempty"`
+	Stats       series     `json:"stats,omitempty"`
 }
 
 // Project is the project of an issue.
@@ -52,6 +53,7 @@ type Project struct {
 // Register adds the routes of the private API.
 func (s *Service) Register(mux *http.ServeMux) {
 	mux.Handle("GET /internal/issues", httpapi.Handler(s.list))
+	mux.Handle("GET /internal/usage", httpapi.Handler(s.usage))
 	mux.Handle("PUT /internal/issues", httpapi.Handler(s.bulk))
 	mux.Handle("DELETE /internal/issues", httpapi.Handler(s.bulk))
 	mux.Handle("GET /internal/issues/{issue}/hashes", httpapi.Handler(s.hashes))
@@ -114,6 +116,11 @@ func (s *Service) get(w http.ResponseWriter, r *http.Request) error {
 	if err != nil {
 		return err
 	}
+	items := []Issue{issue}
+	if err := s.trends(r, items); err != nil {
+		return err
+	}
+	issue = items[0]
 	return httpapi.Write(w, http.StatusOK, issue)
 }
 
@@ -228,6 +235,9 @@ func (s *Service) list(w http.ResponseWriter, r *http.Request) error {
 		if page, err = s.page(r, "", ""); err != nil {
 			return err
 		}
+	}
+	if err := s.trends(r, page.Issues); err != nil {
+		return err
 	}
 	return httpapi.Write(w, http.StatusOK, page)
 }

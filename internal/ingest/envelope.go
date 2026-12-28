@@ -79,6 +79,9 @@ func readEvents(b *body) ([][]byte, error) {
 				event, err = b.take(length, left)
 			} else {
 				err = b.skip(length)
+				if err == nil {
+					b.discarded++
+				}
 			}
 			if err != nil && err != io.EOF {
 				return nil, err
