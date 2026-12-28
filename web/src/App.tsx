@@ -91,7 +91,7 @@ function Account() {
     return <PreferencesProvider value={member.options}><Operator /></PreferencesProvider>;
   }
   if (!member.organization.slug) return <PreferencesProvider value={member.options}>
-    {location.pathname === "/profile" ? <main><a href="/">Back to organizations</a><Profile member={member} /></main> : <OrganizationSettings session={session.data} />}
+    {location.pathname === "/profile" ? <main className="alone"><a href="/">Back to organizations</a><Profile member={member} /></main> : <OrganizationSettings session={session.data} />}
   </PreferencesProvider>;
   if (organizationSlug !== member.organization.slug) {
     const slug = session.data.destination || member.organization.slug;
