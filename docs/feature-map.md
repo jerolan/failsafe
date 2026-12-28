@@ -71,13 +71,13 @@ The current behavior of Sentry decides how each feature behaves. Where it differ
 
 | Feature | Status | Test |
 | --- | --- | --- |
-| Registration and email confirmation | in progress | [registration](../e2e/tests/registration.spec.ts) |
-| Password reset | in progress | |
-| Profile, several email addresses, and preferences | in progress | [profile](../e2e/tests/profile.spec.ts) |
+| Registration and email confirmation | published | [registration](../e2e/tests/registration.spec.ts) |
+| Password reset | published | [recovery](../e2e/tests/recovery.spec.ts) |
+| Profile, several email addresses, and preferences | in progress | [profile](../e2e/tests/profile.spec.ts), [addresses](../e2e/tests/addresses.spec.ts) |
 | Create, edit, and delete several organizations | in progress | [organizations](../e2e/tests/organizations.spec.ts), [organization-isolation](../e2e/tests/organization-isolation.spec.ts) |
 | Invite members and assign roles | published | [members](../e2e/tests/members.spec.ts), [invitations](../e2e/tests/invitations.spec.ts) |
 | Teams and project access | published | [teams](../e2e/tests/teams.spec.ts), [organization-isolation](../e2e/tests/organization-isolation.spec.ts) |
-| Assign issues to members and teams | pending | |
+| Assign issues to members and teams | published | [assignment](../e2e/tests/assignment.spec.ts) |
 | MFA: authenticator app, security key, and backup codes | published | [mfa](../e2e/tests/mfa.spec.ts), [keys](../e2e/tests/keys.spec.ts) |
 | SSO: social login and OpenID Connect, for the instance and for one organization | pending | |
 | Notification preferences | pending | |
