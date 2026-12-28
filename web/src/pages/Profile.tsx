@@ -48,7 +48,7 @@ export function Profile({ member, owned }: { member: Member; owned: Session["own
     </form>
     {!member.scoped && <>
     <AlertEmail member={member} />
-    {member.openID && <OpenID member={member} />}
+    {(member.openID || member.social) && <OpenID social={member.social} generic={!!member.openID} member={member} />}
     <h2>{member.passwordless ? "Set a password" : "Change password"}</h2>
     <p>Changing your password signs out all other sessions. API tokens keep working.</p>
     <PasswordForm first={member.passwordless} />

@@ -1,3 +1,4 @@
+import type { SocialMethod } from "../api";
 import { OpenID } from "./OpenID";
 import { useState } from "react";
 import { useQueryClient } from "@tanstack/react-query";
@@ -8,7 +9,7 @@ import { Field, useForm } from "../components/forms";
 import { Logo } from "../components/Logo";
 import { useTitle } from "../title";
 
-export function Login({ keyOrigin, registration, mail, openID, invitation }: { openID?: boolean; invitation?: string; mail?: boolean; keyOrigin: string; registration?: boolean }) {
+export function Login({ keyOrigin, registration, mail, openID, social, invitation }: { social?: SocialMethod[]; openID?: boolean; invitation?: string; mail?: boolean; keyOrigin: string; registration?: boolean }) {
   useTitle("Log in");
   const [recover, setRecover] = useState(false);
   const [sent, setSent] = useState(false);
@@ -63,8 +64,8 @@ export function Login({ keyOrigin, registration, mail, openID, invitation }: { o
         {device.active && <button type="button" onClick={device.cancel}>Cancel</button>}
         {keyLogin.formError && <ErrorMessage error={keyLogin.formError} />}
       </form>)}
-      {!openID && params.get("oidc") === "failed" && <p role="alert">Organization login failed. Try your usual login or contact your manager.</p>}
-      {openID && !pending && <OpenID invitation={invitation} />}
+      {!openID && !social && params.get("oidc") === "failed" && <p role="alert">Organization login failed. Try your usual login or contact your manager.</p>}
+      {(openID || social) && !pending && <OpenID social={social} generic={openID} invitation={invitation} />}
       {!pending && (mail ? <button onClick={() => setRecover(true)}>Forgot password?</button> :
         <p>Forgot your password? Ask the server operator to verify your identity and run the <code>password-link</code> command in the Failsafe container.</p>)}
       {registration && !pending && <a href="/register">Register</a>}
