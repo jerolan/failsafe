@@ -1100,3 +1100,9 @@ small .regression {
 .security-keys { margin-top: 24px; }
 .security-keys form, .key-actions { margin-top: 12px; }
 .key-actions { display: flex; flex-wrap: wrap; gap: 8px; }
+
+.operator { max-width: 60rem; margin: auto; padding: 1rem; overflow-wrap: anywhere; }
+.operator nav, .operator dl div { display: flex; flex-wrap: wrap; gap: 1rem; padding-block: .75rem; }
+.operator [aria-current], .operator dt { font-weight: bold; }
+.operator dd { margin: 0; }
+.operator form { max-width: 32rem; }

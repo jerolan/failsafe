@@ -46,6 +46,7 @@ export interface Session {
 }
 
 export interface Member {
+  operator: boolean;
   openMembership: boolean;
   legacyDebugIDs?: boolean;
   options: import("./preferences").Preferences;

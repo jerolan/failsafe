@@ -4,10 +4,11 @@ import { api, ApiError, type Member } from "../api";
 import { ErrorMessage, Loading } from "../components/feedback";
 import { useTitle } from "../title";
 
-interface Membership {
+export interface Membership {
   id: string;
   email: string;
   isMe: boolean;
+  user: { isActive: boolean };
   role: string;
   roleName: string;
 }
@@ -28,13 +29,15 @@ export function Members({ actor }: { actor: Member }) {
   );
 }
 
-function MemberCard({ person, actor }: { person: Membership; actor: Member }) {
+export function MemberCard({ person, actor, path = "/members" }: {
+  person: Membership; actor: Pick<Member, "assignable" | "scopes"> & { organization: { name: string } }; path?: string;
+}) {
   const client = useQueryClient();
   const [draft, setDraft] = useState<string>();
   const role = draft ?? person.role;
   const editable = !person.isMe && actor.assignable.includes(person.role);
   const change = useMutation({
-    mutationFn: (method: "PUT" | "DELETE") => api(`/members/${person.id}`, {
+    mutationFn: (method: "PUT" | "DELETE") => api(`${path}/${person.id}`, {
       method, body: method === "PUT" ? { orgRole: role } : undefined,
     }),
     onError: error => {
@@ -56,7 +59,7 @@ function MemberCard({ person, actor }: { person: Membership; actor: Member }) {
   return (
     <li>
       <strong>{person.email}</strong>
-      <span>{person.roleName}{person.isMe && " (you)"}</span>
+      <span>{person.roleName}{!person.user.isActive && " · Suspended"}{person.isMe && " (you)"}</span>
       {editable && actor.scopes.includes("member:write") && (
         <>
           <select aria-label={`Role for ${person.email}`} value={role} disabled={change.isPending} onChange={event => {

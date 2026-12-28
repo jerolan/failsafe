@@ -21,6 +21,7 @@ import { NewProject } from "./pages/NewProject";
 import { NotFound } from "./pages/NotFound";
 import { ProjectPage } from "./pages/ProjectPage";
 import { ProjectSettings } from "./pages/ProjectSettings";
+import { Operator } from "./pages/Operator";
 import { Projects } from "./pages/Projects";
 import { Releases } from "./pages/Releases";
 import { Setup } from "./pages/Setup";
@@ -73,6 +74,11 @@ function Account() {
     );
   }
   const member = session.data.member;
+  if (!organizationSlug && /^\/operator(\/|[?#]|$)/.test(path)) {
+    if (!member.operator) return <Navigate to="/" replace />;
+    if (location.pathname === "/login") return <Navigate to={path} replace />;
+    return <PreferencesProvider value={member.options}><Operator /></PreferencesProvider>;
+  }
   if (!member.organization.slug) return <PreferencesProvider value={member.options}>
     {location.pathname === "/profile" ? <main><a href="/">Back to organizations</a><Profile member={member} /></main> : <OrganizationSettings session={session.data} />}
   </PreferencesProvider>;
