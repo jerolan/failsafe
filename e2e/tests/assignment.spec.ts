@@ -1,0 +1,92 @@
+import { envelope, newId, post } from "../corpus.ts";
+import { createProject, createToken, dsnFor, expect, listIssues, logIn, Server, setUp, test } from "../harness.ts";
+import { queuedWrites } from "../queued-writes.ts";
+
+async function seed(server: Server, session: { cookie: string }) {
+  const dsn = dsnFor(await createProject(server, session), server);
+  for (const name of ["Coffee", "Tea"]) {
+    await post(dsn, envelope(newId(), name).replace(/}\n$/, `,"fingerprint":["${name}"]}\n`));
+  }
+  return (await listIssues(server, session)).map(i => i.id);
+}
+
+test("assign on the issue and in bulk, then filter on a phone", async ({ server, context, page }) => {
+  const ids = await seed(server, { cookie: await logIn(server, context) });
+  await page.setViewportSize({ width: 360, height: 740 });
+  await page.goto(`${server.url}/issues/${ids[0]}`);
+  const choice = page.getByRole("combobox", { name: "Assign to" });
+  await choice.selectOption("user:1");
+  await expect(page.getByText("Assigned to owner@example.com", { exact: true })).toBeVisible();
+  await page.goto(`${server.url}/issues`);
+  await expect(page.getByRole("img", { name: "Assigned to owner@example.com" })).toBeVisible();
+  await page.getByLabel("Select all").check();
+  await choice.selectOption("team:1");
+  await expect(page.getByRole("img", { name: "Assigned to #acme" })).toHaveCount(2);
+  expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(360);
+  await page.getByLabel("Select all").check();
+  await choice.selectOption("none");
+  await expect(page.getByRole("img", { name: "Unassigned" })).toHaveCount(2);
+  await page.getByLabel("Assignee", { exact: true }).selectOption("me");
+  await expect(page.getByText("No issues match")).toBeVisible();
+  await page.getByLabel("Assignee", { exact: true }).selectOption("none");
+  await expect(page.getByRole("img", { name: "Unassigned" })).toHaveCount(2);
+});
+
+test("token scope, actor shapes, search and upgrade", async ({ database }) => {
+  // Last published image without assignments. Keep it serving during migration.
+  const old = await Server.start(database, { image: "ghcr.io/jerolan/failsafe:5a9200c50a29fbb67421a73ea04800023b612c31" });
+  const session = await setUp(old);
+  const ids = await seed(old, session);
+  const server = await Server.start(database);
+  const token = await createToken(server, session, ["event:write"]);
+  const read = await createToken(server, session, ["event:read"]);
+  const base = server.url + "/api/0/organizations/acme/issues/";
+  const put = (path: string, assignedTo: string | null, key = token) => fetch(base + path, {
+    method: "PUT", headers: { authorization: `Bearer ${key}` }, body: JSON.stringify({ assignedTo }),
+  });
+  const one = `${ids[0]}/`;
+  const search = async (query: string) => (await (await fetch(base + "?query=" + encodeURIComponent(query), { headers: { authorization: `Bearer ${read}` } })).json());
+  expect(await search("is:unassigned")).toMatchObject([{ assignedTo: null }, { assignedTo: null }]);
+  expect((await put(one, "user:1", read)).status).toBe(403);
+  expect(await (await put(one, "owner@example.com")).json()).toMatchObject({ assignedTo: { type: "user", id: "1", email: "owner@example.com", username: "owner@example.com" } });
+  for (const query of ["assigned:me", "assigned:owner@example.com", "is:assigned"]) expect(await search(query)).toMatchObject([{ id: String(ids[0]) }]);
+  expect(await search("assigned:none")).toMatchObject([{ id: String(ids[1]) }]);
+  expect((await put("?id=" + ids.join("&id="), "team:acme")).status).toBe(200);
+  for (const query of ["assigned:#acme", "assigned:my_teams"]) expect(await search(query)).toMatchObject(ids.map(() => ({ assignedTo: { type: "team", slug: "acme", id: "1" } })));
+  expect(await listIssues(old, session)).toHaveLength(2);
+  expect((await put(one, null)).status).toBe(200);
+  expect(await search("assigned:none")).toHaveLength(1);
+});
+
+test("membership, team grants and merge serialize with assignments on another replica", async ({ server, database }) => {
+  const session = await setUp(server);
+  const ids = await seed(server, session);
+  const peer = await Server.start(database);
+  await database.sql(`insert into users(email,password_hash) select 'other@example.com',password_hash from users limit 1;
+    insert into members(organization_id,user_id,role) values(1,2,'member'); update organizations set open_membership=false`);
+  const path = `/internal/issues?id=${ids[0]}`;
+  const assign = (assignedTo: string) => fetch(peer.url + path, { method: "PUT", headers: { cookie: session.cookie }, body: JSON.stringify({ assignedTo }) });
+  const remove = (suffix: string) => fetch(server.url + "/internal/" + suffix, { method: "DELETE", headers: { cookie: session.cookie } });
+  const current = async () => (await (await fetch(server.url + `/internal/issues/${ids[0]}`, { headers: { cookie: session.cookie } })).json()).assignedTo;
+  const lock = "select id from organizations for update";
+  expect((await assign("user:2")).status).toBe(200);
+  await database.sql("update users set suspended=true where id=2");
+  expect(await current()).toMatchObject({ email: "other@example.com" });
+  expect((await assign("user:2")).status).toBe(400);
+  await database.sql("update users set suspended=false where id=2");
+  const removed = await queuedWrites(database, () => remove("members/2"), () => assign("user:2"), lock);
+  expect(removed.map(r => r.status)).toEqual([204, 400]);
+  expect(await current()).toBeNull();
+  const lost = await queuedWrites(database, () => assign("team:1"), () => remove("projects/shop/teams/acme"), lock);
+  expect(lost.map(r => r.status)).toEqual([200, 200]);
+  expect(await current()).toMatchObject({ slug: "acme" });
+  expect((await assign("team:1")).status).toBe(400);
+  expect((await remove("teams/acme")).status).toBe(204);
+  expect(await current()).toBeNull();
+  await database.sql("update organizations set open_membership=true");
+  const merge = () => fetch(server.url + path + `&id=${ids[1]}`, { method: "PUT", headers: { cookie: session.cookie }, body: JSON.stringify({ merge: true }) });
+  const merged = await queuedWrites(database, () => assign("user:1"), merge, "lock table issues in share mode");
+  expect(merged.map(r => r.status)).toEqual([200, 200]);
+  expect(await current()).toMatchObject({ email: "owner@example.com" });
+  expect((await listIssues(server, session, "query=assigned:me")).map(i => i.id)).toEqual([ids[1]]);
+});

@@ -23,7 +23,7 @@ test("first-release changes explain the stack and a fixing revision applies once
   };
   const history = ["lib/helper.js", "old/checkout/pay.js", "other/pay.js", "src/checkout/PAY.js"].map((path, n) => ({
     id: `a8022ff${n}`, message: ["Update library", "Move checkout", "Refactor payments", "Validate card before authorization"][n],
-    author_name: "Alex Rivera", patch_set: [{ type: "M", path }],
+    author_name: "Alex Rivera", author_email: "owner@example.com", patch_set: [{ type: "M", path }],
   }));
   await upload("shop@1.0", history);
   for (const prefix of ["", "organizations/acme/"]) {
@@ -35,6 +35,7 @@ test("first-release changes explain the stack and a fixing revision applies once
   const suspects = page.getByRole("region", { name: "Suspect commits" });
   await expect(suspects.getByRole("listitem")).toHaveCount(1);
   await expect(suspects).toContainText("Validate card before authorization");
+  await expect(page.getByRole("option", { name: "owner@example.com (suspect commit)" })).toHaveCount(1);
   await page.getByText(/First release ·/).press("Enter");
   await expect(page.getByRole("region", { name: "Commits", exact: true })).toContainText("Update library");
   const renamed = await fetch(`${server.url}/api/0/projects/acme/shop/`, { method: "PUT", headers, body: JSON.stringify({ slug: "cart" }) });
