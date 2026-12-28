@@ -145,3 +145,45 @@ func removeSources(ctx context.Context, tx pgx.Tx, table, column string, id int6
 	}
 	return len(files) > 0, err
 }
+
+// DeleteOrganizations hands off to the existing resumable project worker.
+// A deadline in the past is irreversible. Never cascade a project inserted
+// between the last batch and finalization.
+func DeleteOrganizations(ctx context.Context, db schedule.DB) error {
+	err := pgx.BeginFunc(ctx, db, func(tx pgx.Tx) error {
+		if _, err := tx.Exec(ctx, "set local lock_timeout = '200ms'"); err != nil {
+			return err
+		}
+		var id int64
+		err := tx.QueryRow(ctx, `select id from organizations o where delete_after<=now()
+			and not exists(select from projects where organization_id=o.id and deleting_at is not null)
+			order by delete_after limit 1 for update skip locked`).Scan(&id)
+		if err != nil {
+			return err
+		}
+		// Seal the deadline even if the clock later moves backwards.
+		if _, err := tx.Exec(ctx, `update organizations set delete_after='-infinity' where id=$1 and delete_after<>'-infinity'`, id); err != nil {
+			return err
+		}
+		tag, err := tx.Exec(ctx, `update projects set deleting_at=now() where organization_id=$1 and deleting_at is null`, id)
+		if err != nil || tag.RowsAffected() != 0 {
+			return err
+		}
+		for _, table := range []string{"upload_chunks", "source_files"} {
+			tag, err := tx.Exec(ctx, `delete from `+table+` where ctid in (select ctid from `+table+` where organization_id=$1 limit 128)`, id)
+			if err != nil || tag.RowsAffected() != 0 {
+				return err
+			}
+		}
+		if _, err := tx.Exec(ctx, `delete from rate_limits where key='invite:org:'||$1::bigint
+			or key like 'invite:address:'||$1::bigint||':%'`, id); err != nil {
+			return err
+		}
+		_, err = tx.Exec(ctx, `delete from organizations where id=$1 and not exists(select from projects where organization_id=$1)`, id)
+		return err
+	})
+	if errors.Is(err, pgx.ErrNoRows) || schedule.GaveWay(err) {
+		return nil
+	}
+	return err
+}
