@@ -106,3 +106,30 @@ test("a merged number follows its survivor and cannot resolve a foreign issue", 
   expect((await upload()).status).toBe(200);
   expect((await listIssues(server, { cookie })).map(i => i.id)).toEqual([parent!.id]);
 });
+
+test("a new revision sets the release boundary for both open and previously resolved issues", async ({ server, context }) => {
+  const cookie = await logIn(server, context);
+  const shop = await createProject(server, { cookie });
+  const dsn = dsnFor(shop, server);
+  for (let n = 1; n <= 51; n++) {
+    const data = { event_id: newId(), message: `Payment ${n}`, fingerprint: [`payment-${n}`], release: "shop@1" };
+    expect((await post(dsn, JSON.stringify(data), { endpoint: "store" })).status).toBe(200);
+  }
+  const issues = await listIssues(server, { cookie });
+  const first = issues.find(i => i.shortId === "SHOP-1")!;
+  const last = issues.find(i => i.shortId === "SHOP-1K")!;
+  const token = await createToken(server, { cookie }, ["event:read", "event:write", "project:releases"]);
+  const headers = { authorization: `Bearer ${token}`, "content-type": "application/json" };
+  const api = `${server.url}/api/0/`;
+  const read = (id: number) => fetch(`${api}issues/${id}/`, { headers }).then(response => response.json());
+  expect((await fetch(`${api}issues/${first.id}/`, { method: "PUT", headers, body: JSON.stringify({ status: "resolved", statusDetails: { inRelease: "shop@1" } }) })).ok).toBe(true);
+  const ship = (version: string) => fetch(`${api}organizations/acme/releases/`, {
+    method: "POST", headers, body: JSON.stringify({ version, projects: ["shop"], commits: [{ id: "6177aef", message: "Fixes SHOP-1K, SHOP-1. See SHOP-2" }] }),
+  });
+  expect((await ship("shop@2")).status).toBe(201);
+  expect((await ship("shop@3")).status).toBe(201);
+  for (const issue of [first, last]) {
+    expect(await read(issue.id)).toMatchObject({ status: "resolved", statusDetails: { inRelease: "shop@2" } });
+  }
+  expect(await read(issues.find(i => i.shortId === "SHOP-2")!.id)).toMatchObject({ status: "unresolved" });
+});

@@ -21,7 +21,9 @@ type commit struct {
 	Date    time.Time `json:"dateCreated"`
 }
 
-const firstCommits = ` from issues i join release_commits c on c.release_id=i.first_release_id where i.id=$1 order by c.position`
+const firstCommits = ` from issues i join active_projects p on p.id=i.project_id
+	join releases r on r.id=i.first_release_id and r.organization_id=p.organization_id
+	join release_commits c on c.release_id=r.id where i.id=$1 order by c.position`
 
 func (s *Service) commits(w http.ResponseWriter, r *http.Request) error {
 	issue, err := s.find(r)
@@ -48,7 +50,9 @@ type fix struct {
 
 func (s *Service) fixingCommits(ctx context.Context, id int64) ([]fix, error) {
 	rows, err := s.db.Query(ctx, `select f.revision,f.message,f.author_name,l.version
-		from issue_numbers n join issue_commits l on l.issue_id=n.issue_id join fixing_commits f on f.id=l.commit_id
+		from issue_numbers n join active_projects p on p.id=n.project_id
+		join issue_commits l on l.issue_id=n.issue_id join fixing_commits f on f.id=l.commit_id
+		join repositories b on b.id=f.repository_id and b.organization_id=p.organization_id
 		where n.issue_id=$1 or n.redirected_to=$1 order by f.committed_at desc,f.id desc limit 100`, id)
 	if err != nil {
 		return nil, err
