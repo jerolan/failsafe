@@ -145,8 +145,14 @@ func (s *Service) get(w http.ResponseWriter, r *http.Request) error {
 	if err := s.trends(r, items); err != nil {
 		return err
 	}
-	issue = items[0]
-	return httpapi.Write(w, http.StatusOK, issue)
+	fixes, err := s.fixingCommits(r.Context(), issue.ID)
+	if err != nil {
+		return err
+	}
+	return httpapi.Write(w, http.StatusOK, struct {
+		Issue
+		Fixes []fix `json:"fixes,omitempty"`
+	}{items[0], fixes})
 }
 
 // maxChanges is how many issues one request can change.
@@ -257,11 +263,16 @@ func (s *Service) event(w http.ResponseWriter, r *http.Request) error {
 		}
 		return httpapi.Write(w, 200, result)
 	}
+	changes, err := s.changes(r.Context(), issue.ID, detail)
+	if err != nil {
+		return err
+	}
 	return httpapi.Write(w, http.StatusOK, struct {
 		events.Position
 		events.Detail
-		Report *feedback `json:"report"`
-	}{position, detail, report})
+		Report  *feedback `json:"report"`
+		Commits []change  `json:"commits,omitempty"`
+	}{position, detail, report, changes})
 }
 
 // Page is one part of the list. The cursors are empty at its ends.

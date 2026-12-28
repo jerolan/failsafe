@@ -5,7 +5,7 @@ import { Comments } from "../components/Comments";
 import { Fingerprints } from "../components/IssueMoves";
 import { useQuery } from "@tanstack/react-query";
 import { Link, useParams } from "react-router";
-import { ApiError, api, type Event, type Issue } from "../api";
+import { ApiError, api, type Event, type Issue, type IssueCommit } from "../api";
 import { EventDetail } from "../components/EventDetail";
 import { Empty, ErrorMessage, Loading } from "../components/feedback";
 import { StatusButtons } from "../components/StatusButtons";
@@ -71,6 +71,16 @@ export function IssuePage() {
         <Trend stats={issue.data.stats} />
         {issue.data.moving ? <p role="status">Moving events and tags. Refresh to see the updated history.</p> : <Fingerprints key={path} path={path} />}
       </header>
+      <div className="release-grid">
+        <CommitList title="Fixing commits" items={issue.data.fixes} />
+        <CommitList title="Suspect commits" items={event.data?.commits?.filter(commit => commit.match)} />
+      </div>
+      {event.data?.commits && (
+        <details className="issue-commits">
+          <summary>First release · {event.data.commits.length} {event.data.commits.length === 1 ? "commit" : "commits"}</summary>
+          <CommitList title="Commits" items={event.data.commits} />
+        </details>
+      )}
       {event.data?.report && <EventFeedback report={event.data.report} />}
       {event.data ? (
         <>
@@ -124,5 +134,26 @@ function Pager({ issue, event }: { issue: number; event: Event }) {
         ),
       )}
     </nav>
+  );
+}
+
+function CommitList({ title, items }: { title: string; items?: IssueCommit[] }) {
+  if (!items?.length) return null;
+  return (
+    <section className="release-section" aria-label={title}>
+      <h2>{title}</h2>
+      <ul>
+        {items.map(({ id, message, authorName, version, match }, index) => (
+          <li key={`${id}-${index}`}>
+            <code title={id}>{id.slice(0, 8)}</code> <span>{message || "No commit message"}</span>
+            <small>
+              {authorName || "Unknown author"}
+              {version && <> · <Link to={`/releases/${encodeURIComponent(version)}`}>{version}</Link></>}
+              {match && <> · <code>{match}</code></>}
+            </small>
+          </li>
+        ))}
+      </ul>
+    </section>
   );
 }

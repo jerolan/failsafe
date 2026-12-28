@@ -18,6 +18,7 @@ func (s *Service) RegisterPublic(mux *http.ServeMux, auth *identity.Service) {
 	}
 	for _, base := range []string{"issues/{issue}/", "organizations/{org}/issues/{issue}/"} {
 		get(base, s.publicIssue)
+		get(base+"commits/", s.commits)
 		get(base+"user-reports/", s.feedback)
 		for _, suffix := range []string{"notes/", "comments/"} {
 			path := "/api/0/" + base + suffix

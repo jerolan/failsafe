@@ -1034,3 +1034,11 @@ small .regression {
   margin-top: 4px;
   color: var(--muted);
 }
+
+.issue-commits {
+  margin-block: 16px;
+}
+
+.issue-commits summary {
+  cursor: pointer;
+}

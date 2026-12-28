@@ -35,7 +35,8 @@ test("first-release changes explain the stack and a fixing revision applies once
   const suspects = page.getByRole("region", { name: "Suspect commits" });
   await expect(suspects.getByRole("listitem")).toHaveCount(1);
   await expect(suspects).toContainText("Validate card before authorization");
-  await expect(page.getByRole("region", { name: "Commits" })).toContainText("Update library");
+  await page.getByText(/First release ·/).press("Enter");
+  await expect(page.getByRole("region", { name: "Commits", exact: true })).toContainText("Update library");
   const renamed = await fetch(`${server.url}/api/0/projects/acme/shop/`, { method: "PUT", headers, body: JSON.stringify({ slug: "cart" }) });
   expect(renamed.ok).toBeTruthy();
   const release = `${server.url}/api/0/organizations/acme/releases/`;
@@ -67,4 +68,41 @@ test("first-release changes explain the stack and a fixing revision applies once
   await send("shop@2.0");
   await page.reload();
   await expect(page.getByText(/^Regression/)).toBeVisible();
+});
+
+test("a merged number follows its survivor and cannot resolve a foreign issue", async ({ server, context, database, page }) => {
+  const cookie = await logIn(server, context);
+  const shop = await createProject(server, { cookie });
+  const other = await createProject(server, { cookie }, "", "Secret");
+  for (const [project, message] of [[shop, "Cart empty"], [shop, "Card declined"], [other, "Private fault"]] as const) {
+    const body = { event_id: newId(), message, fingerprint: [message], release: "shop@1" };
+    expect((await post(dsnFor(project, server), JSON.stringify(body), { endpoint: "store" })).status).toBe(200);
+  }
+  // No API creates a second organization. Leave the stale release membership
+  // in place to test the organization check independently of that membership.
+  await database.sql(`insert into organizations(name,slug) values ('Private','private');
+    update projects set organization_id=(select id from organizations where slug='private') where slug='secret'`);
+  const token = await createToken(server, { cookie }, ["event:read", "event:write", "project:releases"]);
+  const headers = { authorization: `Bearer ${token}`, "content-type": "application/json" };
+  const [child, parent] = await listIssues(server, { cookie });
+  const base = `${server.url}/api/0/organizations/acme/`;
+  expect(await (await fetch(`${base}issues/?id=${parent!.id}&id=${child!.id}`, { method: "PUT", headers, body: '{"merge":true}' })).json()).toMatchObject({ merge: parent!.id });
+  await expect.poll(() => database.sql("select count(*) from issue_moves")).toBe("0");
+  const upload = () => fetch(`${server.url}/api/0/organizations/acme/releases/shop@1/commits/`, {
+    method: "POST", headers, body: JSON.stringify([{ id: "a890222", message: `Resolves ${child!.shortId}, SECRET-1` }]),
+  });
+  expect((await upload()).status).toBe(200);
+  await page.goto(`${server.url}/issues/${parent!.id}`);
+  await expect(page.getByText("Resolved in shop@1", { exact: true })).toBeVisible();
+  expect(await database.sql("select status from issues where project_id=(select id from projects where slug='secret')")).toBe("unresolved");
+  const foreign = await database.sql("select id from issues where project_id=(select id from projects where slug='secret')");
+  expect((await fetch(`${base}issues/${foreign}/commits/`, { headers })).status).toBe(404);
+  const limited = await createToken(server, { cookie }, ["project:releases"]);
+  expect((await fetch(`${base}issues/${parent!.id}/commits/`, { headers: { authorization: `Bearer ${limited}` } })).status).toBe(403);
+  await page.getByRole("button", { name: "Reopen" }).click();
+  await expect(page.getByRole("button", { name: "Resolve", exact: true })).toBeVisible();
+  await server.kill();
+  await server.restart();
+  expect((await upload()).status).toBe(200);
+  expect((await listIssues(server, { cookie })).map(i => i.id)).toEqual([parent!.id]);
 });
