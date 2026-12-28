@@ -51,3 +51,12 @@ For more than 50 fingerprints, select one, choose Next, select another, then cho
 4. Merge with another issue. Check the old address shows both discussions, newest first. As the author, delete a comment and verify the count after a refresh.
 
 Automated proof: `e2e/tests/comments.spec.ts` and the author check in `e2e/tests/reference.spec.ts`.
+
+## Assign issues
+
+1. Open an SDK error. In **Assign to**, select your email. Check the current assignee and expand **Assignment history**.
+2. At 360 px, open **Issues** and filter **Assignee** to **Me**. Check the email in the row. Select all and assign to your team. The list empties.
+3. Choose **My teams**. Check the team name. Select the issues and choose **Unassign**. Search `is:unassigned` with **Assignee** set to **Anyone**.
+4. Close membership and revoke another team's grant. Check that the team disappears from the choices. With SMTP, upload a suspect commit using a pending additional address. Confirm the address and reload: only now should the member appear as suggested. Without SMTP a primary address still works.
+
+Automated proof: `e2e/tests/assignment.spec.ts`, `commits.spec.ts` and `moves.spec.ts`.

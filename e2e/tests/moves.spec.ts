@@ -26,6 +26,8 @@ test("merge, split by fingerprint, and delete from the issue list", async ({ ser
   }
   expect((await listIssues(server, session)).map(i => i.event_count)).toEqual([4]);
   await page.getByRole("table").getByRole("link").first().click();
+  await page.getByLabel("Assign to", { exact: true }).selectOption({ label: "#acme" });
+  await expect(page.getByText("Assigned to #acme", { exact: true })).toBeVisible();
   await page.getByText("Fingerprints", { exact: true }).click();
   await page.setViewportSize({ width: 360, height: 640 });
   const hashes = page.locator("details").filter({ hasText: "Fingerprints" }).getByRole("checkbox");
@@ -35,6 +37,8 @@ test("merge, split by fingerprint, and delete from the issue list", async ({ ser
   await page.getByRole("button", { name: "Unmerge" }).click();
   await expect.poll(async () => (await listIssues(server, session)).map(i => i.event_count)).toEqual([2, 2]);
   await expect.poll(() => database.sql("select count(*) from issue_moves")).toBe("0");
+  expect(await listIssues(server, session, "query=is:unassigned")).toHaveLength(1);
+  expect(await listIssues(server, session, "query=assigned:my_teams")).toHaveLength(1);
   for (const name of ["Coffee", "Tea"]) expect((await listIssues(server, session, `query=kind:${name}`)).map(i => i.title)).toEqual([name]);
   await page.goto(`${server.url}/issues`);
   await expect(page.getByRole("img", { name: /2 events in 24 hours/ })).toHaveCount(2);

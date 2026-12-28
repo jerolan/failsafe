@@ -90,7 +90,11 @@ export interface IssueCommit {
   match?: string;
 }
 
+export type Assignee = { type: "team"; id: string; slug: string } | { type: "user"; id: string; email: string };
+
 export interface Issue {
+  assignedTo: Assignee | null;
+  assignments?: { actor: string; assignee: string; at: string }[];
   fixes?: IssueCommit[];
   stats: Partial<Record<"24h" | "14d", [number, number][]>>;
   numComments: number;
@@ -237,6 +241,7 @@ export interface Report {
 
 export interface Event {
   commits?: IssueCommit[];
+  suggestedUsers?: string[];
   report: Report | null;
   id: string;
   received_at: string;

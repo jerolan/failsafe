@@ -18,6 +18,7 @@ import (
 	"github.com/jerolan/failsafe/internal/events"
 	"github.com/jerolan/failsafe/internal/httpapi"
 	"github.com/jerolan/failsafe/internal/identity"
+	"github.com/jerolan/failsafe/internal/issuefix"
 	"github.com/jerolan/failsafe/internal/sourcelinks"
 )
 
@@ -25,11 +26,12 @@ import (
 type Service struct {
 	db        *pgxpool.Pool
 	publicURL string
+	smtp      bool
 }
 
 // New returns the issue service.
-func New(db *pgxpool.Pool, publicURL string) *Service {
-	return &Service{db: db, publicURL: publicURL}
+func New(db *pgxpool.Pool, publicURL string, smtp bool) *Service {
+	return &Service{db: db, publicURL: publicURL, smtp: smtp}
 }
 
 // Issue is a set of events linked by one or more fingerprints.
@@ -50,6 +52,7 @@ type Issue struct {
 	Stats       series     `json:"stats,omitempty"`
 	Details     Resolution `json:"statusDetails"`
 	NumComments int64      `json:"numComments"`
+	AssignedTo  *assignee  `json:"assignedTo"`
 	publicFix   Resolution
 }
 
@@ -68,6 +71,7 @@ func (s *Service) Register(mux httpapi.Registrar) {
 	mux.Handle("POST /internal/issues/{issue}/comments", identity.Scoped(identity.WriteEvents, s.changeComment))
 	mux.Handle("PUT /internal/issues/{issue}/comments/{comment}", identity.Scoped(identity.WriteEvents, s.changeComment))
 	mux.Handle("DELETE /internal/issues/{issue}/comments/{comment}", identity.Scoped(identity.WriteEvents, s.changeComment))
+	mux.Handle("GET /internal/assignees", httpapi.Handler(s.assignees))
 	mux.Handle("GET /internal/issues", httpapi.Handler(s.list))
 	mux.Handle("GET /internal/usage", httpapi.Handler(s.usage))
 	mux.Handle("PUT /internal/issues", identity.Scoped(identity.WriteEvents, s.bulk))
@@ -93,7 +97,7 @@ func selectIssues(ctx context.Context) string {
 			select r.version from release_projects rp join releases r on r.id=rp.release_id
 			where rp.project_id=f.project_id and r.created_at>f.created_at
 			order by r.created_at,r.id limit 1),'') else coalesce(f.version,'') end,
-		(select count(*) from issue_comments where issue_id=i.id)
+		(select count(*) from issue_comments where issue_id=i.id), ` + assignedTo + `
 	from issues i join issue_numbers n on n.issue_id = i.id join ` + identity.Projects(ctx) + ` p on p.id = i.project_id
 	left join issue_resolutions f on f.issue_id=i.id
 	where p.organization_id = $1 and i.event_count > 0 `
@@ -102,7 +106,7 @@ func selectIssues(ctx context.Context) string {
 func scan(row pgx.CollectableRow) (i Issue, err error) {
 	var number int64
 	var kind, version string
-	err = row.Scan(&i.ID, &number, &i.Title, &i.Culprit, &i.Level, &i.Status, &i.Project.ID, &i.Project.Name, &i.Project.Slug, &i.EventCount, &i.FirstSeen, &i.LastSeen, &i.RegressedAt, &i.Moving, &kind, &version, &i.NumComments)
+	err = row.Scan(&i.ID, &number, &i.Title, &i.Culprit, &i.Level, &i.Status, &i.Project.ID, &i.Project.Name, &i.Project.Slug, &i.EventCount, &i.FirstSeen, &i.LastSeen, &i.RegressedAt, &i.Moving, &kind, &version, &i.NumComments, &i.AssignedTo)
 	// Sentry exposes a known release in the API. The issue page retains
 	// the original choice even when that release is the semver anchor.
 	if kind != "" {
@@ -158,10 +162,15 @@ func (s *Service) get(w http.ResponseWriter, r *http.Request) error {
 	if err != nil {
 		return err
 	}
+	history, err := s.assignments(r.Context(), issue.ID)
+	if err != nil {
+		return err
+	}
 	return httpapi.Write(w, http.StatusOK, struct {
 		Issue
-		Fixes []fix `json:"fixes,omitempty"`
-	}{items[0], fixes})
+		Fixes   []fix              `json:"fixes,omitempty"`
+		History []assignmentChange `json:"assignments"`
+	}{items[0], fixes, history})
 }
 
 // maxChanges is how many issues one request can change.
@@ -183,53 +192,81 @@ func (s *Service) change(w http.ResponseWriter, r *http.Request) error {
 	if !slices.Contains(statuses, input.Status) {
 		return httpapi.Invalid("status", "The status must be "+statusNames)
 	}
-	if err := s.setStatus(r, input.IDs, input.Status, &input.Details); err != nil {
+	if err := s.update(r, input.IDs, &issueUpdate{Status: input.Status, Details: input.Details}); err != nil {
 		return err
 	}
 	w.WriteHeader(http.StatusNoContent)
 	return nil
 }
 
-func (s *Service) setStatus(r *http.Request, ids []int64, status string, details *Resolution) error {
-	if *details != (Resolution{}) {
-		return s.resolve(r, ids, status, details)
-	}
+func (s *Service) update(r *http.Request, ids []int64, input *issueUpdate) error {
 	project, err := s.projectFilter(r)
 	if err != nil {
 		return err
 	}
-	// Skip missing and out-of-scope issues. Lock the rest in the same
-	// order as ingestion, even if the client sent the IDs in reverse.
 	ctx := r.Context()
+	org := identity.From(ctx).Organization.ID
 	return pgx.BeginFunc(ctx, s.db, func(tx pgx.Tx) error {
 		if err := identity.LockAccess(ctx, tx, identity.WriteEvents); err != nil {
 			return err
 		}
+		var fix *releaseFix
+		if input.Details != (Resolution{}) {
+			var err error
+			fix, err = lockRelease(ctx, tx, ids, project, input.Status, &input.Details)
+			if err != nil {
+				return err
+			}
+		}
 		if _, err := tx.Exec(ctx, lockForChange); err != nil {
 			return err
 		}
-		rows, err := tx.Query(ctx, `
-			select i.id from issues i join `+identity.Projects(r.Context())+` p on p.id = i.project_id
-			where p.organization_id = $1 and i.id = any($2) and i.event_count > 0
-				and ($3::bigint = 0 or p.id = $3)
-			order by i.id for no key update of i`, identity.From(ctx).Organization.ID, ids, project)
+		// Drain writers before changing status or reading the old assignment.
+		rows, err := tx.Query(ctx, `select i.id,i.project_id,
+			$4::boolean and exists(select from issue_moves where source=i.id or destination=i.id)
+			from issues i join `+identity.Projects(ctx)+` p on p.id=i.project_id
+			where p.organization_id=$1 and i.id=any($2) and i.event_count>0 and ($3::bigint=0 or p.id=$3)
+			order by i.id for no key update of i for share of p`, org, ids, project, input.Details.InNextRelease)
 		if err != nil {
 			return err
 		}
-		found, err := pgx.CollectRows(rows, pgx.RowTo[int64])
+		type match struct {
+			ID, Project int64
+			Moving      bool
+		}
+		found, err := pgx.CollectRows(rows, pgx.RowToStructByPos[match])
 		if err != nil {
 			return err
 		}
-		if len(found) == 0 {
+		// Status-only requests historically skip missing IDs. Assignments
+		// require the whole selection to match the picker's project grants.
+		if len(found) == 0 || (input.Assign != nil && len(found) != len(ids)) {
 			return httpapi.ErrNotFound
 		}
-		_, err = tx.Exec(ctx, `
-			with cleared as (
-				delete from issue_resolutions where $2 = 'resolved'
-					and issue_id in (select id from issues where id = any($1) and status = 'resolved')
-			)
-			update issues set status = $2, regressed_at = case status when $2 then regressed_at end
-			where id = any($1)`, found, status)
+		matched := make([]int64, len(found))
+		for n, issue := range found {
+			if issue.Moving {
+				return busy
+			}
+			if fix != nil && issue.Project != fix.project {
+				return httpapi.Invalid("ids", "Choose issues from one project to resolve in a release")
+			}
+			matched[n] = issue.ID
+		}
+		if fix != nil {
+			_, err = tx.Exec(ctx, issuefix.Store, matched, fix.version, fix.created, fix.kind, fix.project)
+		} else if input.Status != "" {
+			_, err = tx.Exec(ctx, `
+				with cleared as (
+					delete from issue_resolutions where $2 = 'resolved'
+						and issue_id in (select id from issues where id = any($1) and status = 'resolved')
+				)
+				update issues set status = $2, regressed_at = case status when $2 then regressed_at end
+				where id = any($1)`, matched, input.Status)
+		}
+		if err == nil && input.Assign != nil {
+			input.assigned, err = assign(ctx, tx, matched, input.Assign)
+		}
 		return err
 	})
 }
@@ -293,12 +330,17 @@ func (s *Service) event(w http.ResponseWriter, r *http.Request) error {
 	if err != nil {
 		return err
 	}
+	suggestions, err := s.suspectAuthors(r.Context(), issue.ID, changes)
+	if err != nil {
+		return err
+	}
 	return httpapi.Write(w, http.StatusOK, struct {
 		events.Position
 		events.Detail
-		Report  *feedback `json:"report"`
-		Commits []change  `json:"commits,omitempty"`
-	}{position, detail, report, changes})
+		Report      *feedback `json:"report"`
+		Commits     []change  `json:"commits,omitempty"`
+		Suggestions []string  `json:"suggestedUsers,omitempty"`
+	}{position, detail, report, changes, suggestions})
 }
 
 // Page is one part of the list. The cursors are empty at its ends.
@@ -343,7 +385,7 @@ func (s *Service) page(r *http.Request, after, before string) (Page, error) {
 	if !ok {
 		return Page{}, httpapi.Invalid("sort", "The sort order must be last_seen, first_seen, or events")
 	}
-	find := search{args: []any{identity.From(r.Context()).Organization.ID}}
+	find := search{member: identity.From(r.Context()).ID, args: []any{identity.From(r.Context()).Organization.ID}}
 	err := find.filter(q, time.Now())
 	direction := "desc"
 	switch {

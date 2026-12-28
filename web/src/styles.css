@@ -1134,3 +1134,12 @@ small .regression {
 .operator form label { display: grid; flex: 1; gap: 4px; min-width: 0; font-weight: 600; }
 .operator form input { width: 100%; min-width: 0; }
 .operator p[role="status"] { margin-bottom: .75rem; color: var(--muted); }
+
+
+select[aria-label="Assign to"] {
+  max-width: min(100%, 20rem);
+}
+
+.issue-header :is([role="status"], li) {
+  overflow-wrap: anywhere;
+}
