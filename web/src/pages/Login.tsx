@@ -7,7 +7,7 @@ import { Field, useForm } from "../components/forms";
 import { Logo } from "../components/Logo";
 import { useTitle } from "../title";
 
-export function Login({ keyOrigin }: { keyOrigin: string }) {
+export function Login({ keyOrigin, registration }: { keyOrigin: string; registration?: boolean }) {
   useTitle("Log in");
   const client = useQueryClient();
   const [pending, setPending] = useState<{ keys: boolean }>();
@@ -44,6 +44,7 @@ export function Login({ keyOrigin }: { keyOrigin: string }) {
         {device.active && <button type="button" onClick={device.cancel}>Cancel</button>}
         {keyLogin.formError && <ErrorMessage error={keyLogin.formError} />}
       </form>)}
+      {registration && !pending && <a href="/register">Register</a>}
     </main>
   );
 }

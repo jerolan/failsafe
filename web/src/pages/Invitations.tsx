@@ -17,7 +17,7 @@ export interface Pending {
   needsNewLink: boolean;
 }
 
-interface Delivery { email: string; inviteLink: string; delivery: "sent" | "failed" | "copy" }
+interface Delivery { email: string; inviteLink: string; delivery: "queued" | "copy" }
 
 export function Invitations({ actor, pending }: { actor: Member; pending: Pending[] }) {
   const client = useQueryClient();
@@ -50,7 +50,7 @@ export function Invitations({ actor, pending }: { actor: Member; pending: Pendin
         <button className="primary" disabled={form.busy || !teams.data}>Invite member</button>
       </form>
       {delivery && <div key={delivery.inviteLink}>
-        <p role="status">{delivery.delivery === "sent" ? "Invitation emailed." : delivery.delivery === "failed" ? "Email failed. Share the link yourself." : "Email is not configured. Share the link yourself."} Only share this link with {delivery.email}. It expires in 30 days.</p>
+        <p role="status">{delivery.delivery === "queued" ? "Invitation email queued. You can also share the copy below." : "Email is not configured. Share the link yourself."} Only share this link with {delivery.email}. It expires in 30 days.</p>
         <Copy label="Invitation link" text={delivery.inviteLink} />
       </div>}
     </section>

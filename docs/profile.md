@@ -76,3 +76,19 @@ Set `FAILSAFE_URL` to the exact public HTTPS origin, including a non-default por
 The relying party ID is the configured hostname. A port change on the same host changes the accepted origin. A hostname change makes existing keys unusable at the new host. Before moving, make sure users have another sign-in method or recovery codes. Have them register new keys on the new host and remove the old entries. Finish upgrading all replicas before allowing key registration: previous versions cannot verify keys or manage mixed methods safely.
 
 Keys work without `FAILSAFE_MFA_KEY`. Failsafe stores public credentials and signature counters in PostgreSQL. When both counters are zero, the device does not supply a counter. Otherwise, a counter that stays the same or goes backwards can indicate a copied key or out-of-order responses. Failsafe rejects that assertion. Retry, or use another method and replace a suspect key.
+
+## Registration and email confirmation
+
+Complete setup first. To show **Register** on the login page, set `ENABLE_USER_REGISTRATION=true` on every replica and restart them. The default is `false`, including after an upgrade. Closing registration leaves invitations and existing accounts working. Registration reports an already registered address, including a suspended one, without disclosing suspension.
+
+Register with an email and password. You start signed in without an organization. Ask an owner to invite that address and open the invitation while signed in. If `ENABLE_ORGANIZATION_CREATION=true`, you can also create an organization. Registration alone gives no access to anyone else's data.
+
+Set `FAILSAFE_URL` to the public origin and configure SMTP on every replica. Open the email link and choose **Confirm email**. The link works once for 48 hours. **Profile → Send a new confirmation link** invalidates the previous link immediately. You can request ten per minute. Suspension revokes pending confirmations. Confirmation never logs you in. Without SMTP, you can register, log in and accept copied invitations. You can request confirmation once mail is configured. Upgrading leaves unconfirmed addresses unconfirmed and preserves existing access.
+
+PostgreSQL queues delivery with the account or invitation. The sender generates a fresh secret for each attempt, stores only its digest and sends the secret in a URL fragment. Temporary failures retry after one minute, doubling to at most 64 minutes until expiry. A crash after SMTP accepts a message can produce another message; use the latest. Permanent failures stop retries. Request a new link after correcting delivery settings.
+
+### Reverse proxies
+
+Registration allows ten attempts per IP per hour. Login allows ten attempts per address per minute across all IPs. Replicas share these counters. By default the connection peer determines the IP, so users behind one proxy can share a registration limit. Forwarded headers are ignored.
+
+Only if your direct reverse proxy appends the actual client IP as the last `X-Forwarded-For` entry, set `TRUSTED_PROXY_CIDR` to its exclusive network (prefer a single `/32` or `/128`). This also applies to passkey starts. Restrict direct access to the app. Never trust a shared Docker gateway or a network that includes other clients. Leave this unset when the platform cannot guarantee the peer and header semantics. A missing or invalid final address falls back to the peer.

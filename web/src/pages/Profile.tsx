@@ -1,3 +1,4 @@
+import { EmailStatus } from "./Registration";
 import { MFA } from "./MFA";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useRef, useState } from "react";
@@ -22,6 +23,7 @@ export function Profile({ member }: { member: Member }) {
   return <div className="narrow profile">
     <h1>Profile</h1>
     <p>{member.email}</p>
+    <EmailStatus member={member} />
     <form onSubmit={form.onSubmit} onChange={() => setSaved(false)}>
       <Field label="Display name" name="name" defaultValue={member.name} maxLength={255} error={form.errorFor("name")} />
       <Field label="Time zone" name="timezone" list="zones" defaultValue={o.timezone} placeholder="Browser time zone" error={form.errorFor("timezone")} />
