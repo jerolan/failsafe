@@ -116,7 +116,7 @@ test("Dex creates one confirmed user, signs in again and protects the last metho
   await expect(page.getByText("OpenID Connect is ready.")).toBeVisible();
   await database.sql("update sessions set created_at=now()-interval '4 hours'");
   await page.getByRole("button", { name: "Disconnect OpenID Connect" }).click();
-  await expect(page.getByText(/within three hours/)).toBeVisible();
+  await expect(page.getByRole("alert")).toContainText("within three hours");
 });
 
 for (const signup of [true, false]) test(`Dex refuses ${signup ? "an existing address" : "closed signup"}`, async ({ page, database }) => {
@@ -179,6 +179,9 @@ test("a different replica rejects invalid proofs, wrong browsers and expired cal
     await database.sql("update oidc_flows set expires_at=now()");
     refused(await old(b));
     expect(await database.sql("select count(*) from users")).toBe("1");
+    // The same provider without a fault works, so each fault caused its refusal.
+    expect((await (await start())(b)).headers.get("location")).toBe("/");
+    expect(await database.sql("select count(*) from users")).toBe("2");
   } finally { provider.close(); }
 });
 
