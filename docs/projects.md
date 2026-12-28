@@ -1,6 +1,6 @@
 # Project settings
 
-Open a project and select **Project settings**. Owners and admins can change its name, slug and platform in **General**. A slug must be unique in the organization. Use up to 100 lowercase letters, numbers, hyphens or underscores, starting with a letter or number. Old links redirect to the current slug. Builds using the old `SENTRY_PROJECT` still work. Update it before another project takes that slug. Reuse permanently removes the alias. The project ID and DSNs stay the same.
+Open a project and select **Project settings**. Owners, managers and admins can change its name, slug and platform in **General**. A slug must be unique in the organization. Use up to 100 lowercase letters, numbers, hyphens or underscores, starting with a letter or number. Old links redirect to the current slug. Builds using the old `SENTRY_PROJECT` still work. Update it before another project takes that slug. Reuse permanently removes the alias. The project ID and DSNs stay the same.
 
 See [Rotate a DSN](../README.md#rotate-a-dsn) for a rollout with two keys. The setup page uses the oldest active key. Disabling or deleting a key affects the next SDK request on every replica. Requests already accepted can finish.
 
@@ -22,7 +22,7 @@ For a former project slug, GET returns HTTP 302 with the current URL and slug. P
 
 ## Data scrubbing
 
-Open **Project settings → General → Data scrubbing** as an owner or admin. New projects scrub secrets by default. Projects created before the upgrade keep scrubbing off until you enable it. Changes apply from the next authenticated SDK request on every upgraded replica. They do not rewrite stored events, feedback or alerts. During a rolling upgrade, even a project created by an old replica gets the new default, but that replica cannot filter incoming data. Drain old writers before relying on filtering.
+Open **Project settings → General → Data scrubbing** as an owner, manager or admin. New projects scrub secrets by default. Projects created before the upgrade keep scrubbing off until you enable it. Changes apply from the next authenticated SDK request on every upgraded replica. They do not rewrite stored events, feedback or alerts. During a rolling upgrade, even a project created by an old replica gets the new default, but that replica cannot filter incoming data. Drain old writers before relying on filtering.
 
 The project API accepts partial updates. For example:
 
@@ -61,7 +61,7 @@ POST JSON to `/api/{project}/security/?sentry_key={publicKey}` as `application/c
 
 ## Environments
 
-Open **Project settings → Environments**. Owners and admins can **Hide** or **Show** each name reported by an SDK. Hiding removes the name from the issue filter for that project. With all projects selected, the name stays available if another project shows it. Saved links still work. Failsafe keeps receiving events and evaluating alert rules. New events never undo your choice.
+Open **Project settings → Environments**. Owners, managers and admins can **Hide** or **Show** each name reported by an SDK. Hiding removes the name from the issue filter for that project. With all projects selected, the name stays available if another project shows it. Saved links still work. Failsafe keeps receiving events and evaluating alert rules. New events never undo your choice.
 
 GET `environments/` under the project URL with `project:read`, or GET `/api/0/organizations/{organization}/environments/` with `org:read`. Both accept `visibility=visible` (default), `hidden` or `all`. A shared name can appear in both organization lists, once in each. Unnamed environments are omitted.
 
