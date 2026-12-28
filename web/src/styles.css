@@ -1008,3 +1008,42 @@ small .regression {
 .limits input { width: 100%; }
 .limits h3 { margin-top: 1rem; }
 .limits strong { align-self: center; }
+.release-detail {
+  overflow-wrap: anywhere;
+}
+
+.release-detail .page-header {
+  margin-top: 16px;
+}
+
+.release-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 380px), 1fr));
+  gap: 18px;
+}
+
+.release-section {
+  margin-top: 16px;
+  padding: 16px 20px;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  background: var(--surface);
+  overflow-wrap: anywhere;
+}
+
+.release-section ul {
+  list-style: none;
+  padding: 0;
+  margin: 0;
+}
+
+.release-section li {
+  padding-block: 10px;
+  border-top: 1px solid var(--line);
+}
+
+.release-section small {
+  display: block;
+  margin-top: 4px;
+  color: var(--muted);
+}

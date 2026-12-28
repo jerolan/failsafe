@@ -51,17 +51,17 @@ The current behavior of Sentry decides how each feature behaves. Where it differ
 | Group errors by their stack trace, as in Sentry | published | [rules](../internal/events/payload_test.go), [issues](../e2e/tests/issues.spec.ts), [upgrade](../e2e/tests/startup.spec.ts) |
 | Merge, unmerge, and delete issues | published | [moves](../e2e/tests/moves.spec.ts) |
 | Issue details: all tags, all events, event JSON, raw stack trace, and short ID | published | [details](../e2e/tests/details.spec.ts) |
-| Event trend in the issue list | verified | [trends](../e2e/tests/trends.spec.ts) |
+| Event trend in the issue list | published | [trends](../e2e/tests/trends.spec.ts) |
 | Resolve an issue in a release | published | [resolution](../e2e/tests/resolution.spec.ts) |
 | Rename and delete projects, and manage several DSNs | published | [projects](../e2e/tests/projects.spec.ts), [reference](../e2e/tests/reference.spec.ts) |
 | Issue comments | published | [comments](../e2e/tests/comments.spec.ts) |
-| User feedback and the crash-report dialog | verified | [feedback](../e2e/tests/feedback.spec.ts) |
-| Content Security Policy reports | verified | [reports](../e2e/tests/csp.spec.ts) |
+| User feedback and the crash-report dialog | published | [feedback](../e2e/tests/feedback.spec.ts) |
+| Content Security Policy reports | published | [reports](../e2e/tests/csp.spec.ts) |
 | Scrub personal data and hide IP addresses | pending | |
 | Project environments: show and hide | pending | |
 | Rate limits and event quotas | pending | |
-| Usage statistics | verified | [usage](../e2e/tests/trends.spec.ts) |
-| Chat webhook formats for alerts | verified | [chat](../e2e/tests/chat.spec.ts), [formats](../internal/alerts/chat_test.go) |
+| Usage statistics | published | [usage](../e2e/tests/trends.spec.ts) |
+| Chat webhook formats for alerts | published | [chat](../e2e/tests/chat.spec.ts), [formats](../internal/alerts/chat_test.go) |
 | Link stack frames to source code | pending | |
 | Archive old events to external storage | pending | |
 | Deploys, commits, repositories, release files, and archived releases | pending | |

@@ -261,6 +261,12 @@ test("releases go when no event, build, or issue uses them", async ({ server, da
     expect((await post(dsnFor(project, server), `{}\n{"type":"event"}\n${event}\n`)).status).toBe(200);
   };
   for (const version of ["unused", "used", "built again"]) expect((await build(version)).status).toBe(201);
+  const change = (suffix: string, method: string, body: unknown) =>
+    fetch(`${server.url}/api/0/organizations/acme/releases/unused/${suffix}`, {
+      method, headers: { Authorization: `Bearer ${token}` }, body: JSON.stringify(body),
+    });
+  expect((await change("", "PUT", { commits: [{ id: "abc" }], status: "archived" })).status).toBe(200);
+  expect((await change("deploys/", "POST", { environment: "test" })).status).toBe(201);
   await send("Payment failed", "first");
   await send("Payment failed", "second");
   await age(database, 60);
@@ -274,6 +280,9 @@ test("releases go when no event, build, or issue uses them", async ({ server, da
   // The issue still has events, and "first" was its first release.
   await until("the cleanup ends", async () => (await versions()).length === 4);
   expect(await versions()).toEqual(["built again", "first", "new", "used"]);
+  for (const table of ["deploys", "release_commits", "release_heads"]) {
+    expect(await database.sql(`select count(*) from ${table}`)).toBe("0");
+  }
 });
 
 test("usage and trends include the first UTC bucket and exclude the preceding one", async ({ server, database }) => {

@@ -65,13 +65,24 @@ export type CliVersion = keyof typeof clis;
 export const cliVersions = Object.keys(clis) as CliVersion[];
 
 /** Runs sentry-cli as a build does: only the environment has the server and the token. */
-export async function runCli(version: CliVersion, server: { url: string; token: string; org?: string; project?: string }, ...args: string[]) {
+export async function runCli(version: CliVersion | "1", server: { cwd?: string; url: string; token: string; org?: string; project?: string }, ...args: string[]) {
   const env = {
     ...bareEnvironment, PATH: "/usr/bin:/bin", HOME: await mkdtemp(join(built, "cli-")), SENTRY_URL: server.url, SENTRY_AUTH_TOKEN: server.token,
     ...(server.org && { SENTRY_ORG: server.org }), ...(server.project && { SENTRY_PROJECT: server.project }),
   };
+  const legacy = join(built, "sentry-cli-1");
+  if (version === "1") {
+    if (!existsSync(legacy)) {
+      await exec("curl", ["-fsSL", "https://github.com/getsentry/sentry-cli/releases/download/1.77.3/sentry-cli-Linux-x86_64", "-o", legacy]);
+    }
+    const { createHash } = await import("node:crypto");
+    if (createHash("sha256").update(await readFile(legacy)).digest("hex") !== "3188668e55aad1fec58d13ca695d2c31131ba90f30ea39885778cfba64429288") throw Error("Unexpected CLI binary");
+    await exec("chmod", ["700", legacy]);
+  }
+  const command = version === "1" ? legacy : process.execPath;
+  const argv = version === "1" ? args : [join(import.meta.dirname, "node_modules", clis[version]), ...args];
   return new Promise<{ code: number; output: string }>((resolve) => {
-    execFile(process.execPath, [join(import.meta.dirname, "node_modules", clis[version]), ...args], { env, timeout: 60_000 }, (error, stdout, stderr) =>
+    execFile(command, argv, { cwd: server.cwd, env, timeout: 60_000 }, (error, stdout, stderr) =>
       resolve({ code: error ? Number(error.code ?? -1) : 0, output: stdout + stderr }),
     );
   });
