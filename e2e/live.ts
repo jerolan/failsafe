@@ -7,6 +7,7 @@
 //
 // The file has FAILSAFE_URL, FAILSAFE_EMAIL, and FAILSAFE_PASSWORD. Keep it out
 // of the repository, readable only by you.
+import { randomBytes } from "node:crypto";
 import { readFile } from "node:fs/promises";
 import { parseEnv } from "node:util";
 import { chromium } from "@playwright/test";
@@ -39,12 +40,20 @@ const exists = (await get<Project[]>("/projects")).some((project) => project.slu
 const project = exists ? await get<Project>(`/projects/${slug}`) : await createProject(server, session, "", "Smoke test");
 if (new URL(project.dsn).host !== new URL(url).host) throw new Error("The DSN does not have the public address");
 
-const text = `Smoke test ${new Date().toISOString()}`;
-for (const count of [1, 2]) {
-  await runSdk("python", "message", dsnFor(project, server), { TEXT: text });
-  await until(`the issue has ${count} events`, async () => (await listIssues(server, session)).find((issue) => issue.title === text)?.event_count === count);
-  console.log(`"${text}": ${count}`);
-}
+// The Python SDK sends the stack with a message, and the stack decides the issue.
+// So each run adds to the issue of the last run, and gives it a new title. The
+// word has letters that are not hex digits: without a stack, messages that
+// differ only in a date, a number, or a hex value are also one issue.
+const word = Array.from(randomBytes(12), (byte) => "ghijklmnopqrstuv"[byte % 16]).join("");
+const text = `Smoke test ${word}`;
+const send = () => runSdk("python", "message", dsnFor(project, server), { TEXT: text });
+const smoke = async () => (await listIssues(server, session)).find((issue) => issue.title === text);
+await send();
+const first = await until("the issue with the title of this run", smoke);
+await send();
+await until("one more event in the same issue", async () => (await smoke())?.event_count === first.event_count + 1);
+if ((await smoke())!.id !== first.id) throw new Error("Two equal messages made two issues");
+console.log(`"${text}": ${first.event_count} -> ${first.event_count + 1} events in issue ${first.id}`);
 // Spans, sessions, logs, and attachments must not add anything else.
 const events = async () => (await listIssues(server, session, "status=all")).reduce((sum, issue) => sum + issue.event_count, 0);
 const total = await events();
@@ -58,6 +67,8 @@ console.log(`telemetry of the Node.js SDK: ${total} -> ${total + 1} events`);
 const browser = await chromium.launch();
 try {
   const page = await browser.newPage({ baseURL: url });
+  page.on("requestfailed", (request) => console.log(`failed in the browser: ${new URL(request.url()).pathname} ${request.failure()?.errorText}`));
+  page.on("response", (response) => response.status() >= 400 && console.log(`answer in the browser: ${response.status()} ${new URL(response.url()).pathname}`));
   await page.goto("/issues");
   await page.getByLabel("Email").fill(settings.FAILSAFE_EMAIL!);
   await page.getByLabel("Password").fill(settings.FAILSAFE_PASSWORD!);
