@@ -86,7 +86,17 @@ func parseReport(it item, envelope string) (report, error) {
 	return f, err
 }
 
-func (s *Service) saveReport(ctx context.Context, project int64, f report, dialog bool) error {
+func (s *Service) saveReport(ctx context.Context, project destination, f report, dialog bool) error {
+	rules := project.rules
+	if rules.Enabled() {
+		f.Name = rules.Text("name", f.Name)
+		if rules.ScrubEmails {
+			f.Email = ""
+		} else {
+			f.Email = rules.Text("contact_email", rules.Text("email", f.Email))
+		}
+		f.Text = rules.Text("message", rules.Text("comments", f.Text))
+	}
 	// Only the legacy protocol revises an answer. A widget submission has
 	// its own identity, even if another submission names the same event.
 	tag, err := s.db.Exec(ctx, `insert into feedback(project_id,legacy,report_id,event_id,name,email,message)
@@ -94,7 +104,7 @@ func (s *Service) saveReport(ctx context.Context, project int64, f report, dialo
 		where $8 or not $2 or not exists (select from events where project_id=$1 and event_id=$4 and received_at < now()-interval '30 minutes')
 		on conflict(project_id,legacy,report_id) do update set name=excluded.name,email=excluded.email,message=excluded.message
 		where feedback.legacy and ($8 or feedback.created_at >= now()-interval '5 minutes')`,
-		project, f.legacy, f.id, f.event, f.Name, f.Email, f.Text, dialog)
+		project.id, f.legacy, f.id, f.event, f.Name, f.Email, f.Text, dialog)
 	if err == nil && tag.RowsAffected() == 0 && f.legacy {
 		return httpapi.Fail(409, "Feedback for this event cannot be changed")
 	}

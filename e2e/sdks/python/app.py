@@ -61,5 +61,14 @@ def telemetry():
     scope.end_session()
 
 
+def privacy():
+    request = {"x": "demo"}
+    try:
+        password = request["x"]
+        raise ValueError("Cannot validate password")
+    except ValueError as error:
+        sentry_sdk.capture_exception(error)
+
+
 globals()[case]()
 sentry_sdk.flush(10)

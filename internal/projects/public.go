@@ -93,6 +93,9 @@ func public(p Project) map[string]any {
 	return map[string]any{
 		"id": strconv.FormatInt(p.ID, 10), "name": p.Name, "slug": p.Slug, "platform": platform, "dateCreated": p.CreatedAt,
 		"firstEvent": p.FirstEventAt, "status": "active", "hasAccess": true, "isMember": true, "isBookmarked": false,
+		"dataScrubber": p.DataScrubber, "dataScrubberDefaults": p.DataScrubberDefaults,
+		"safeFields": p.SafeFields, "sensitiveFields": p.SensitiveFields,
+		"scrubEmails": p.ScrubEmails, "scrubIPAddresses": p.ScrubIPAddresses,
 		"isInternal": false, "isPublic": false, "features": []string{}, "teams": []string{},
 	}
 }

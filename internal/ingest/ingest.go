@@ -2,6 +2,7 @@
 package ingest
 
 import (
+	"bytes"
 	"context"
 	"crypto/rand"
 	"encoding/hex"
@@ -13,10 +14,12 @@ import (
 	"strings"
 	"time"
 
+	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
 
 	"github.com/jerolan/failsafe/internal/events"
 	"github.com/jerolan/failsafe/internal/httpapi"
+	"github.com/jerolan/failsafe/internal/privacy"
 	"github.com/jerolan/failsafe/internal/releases"
 	"github.com/jerolan/failsafe/internal/sourcemaps"
 )
@@ -53,16 +56,21 @@ func (s *Service) Register(mux *http.ServeMux) {
 // uploadTime is for a large attachment on a slow connection.
 const uploadTime = 5 * time.Minute
 
+type destination struct {
+	id    int64
+	rules privacy.Settings
+}
+
 // upload has the useful contents of a request.
 type upload struct {
-	project int64
+	project destination
 	id      string
 	events  []item
 }
 
 // receiver reads a request. The project is 0 if its address and its headers
 // have no key.
-type receiver func(r *http.Request, b *body, project int64) (upload, error)
+type receiver func(r *http.Request, b *body, project destination) (upload, error)
 
 // handle has the rules for ingestion. Browsers send events from other
 // sites, so all answers allow every origin, and also the errors.
@@ -89,7 +97,7 @@ func (s *Service) handle(receive receiver) http.Handler {
 		_ = control.SetWriteDeadline(time.Now().Add(uploadTime + 45*time.Second))
 
 		// A request with a key gets its answer before the server reads its body.
-		var project int64
+		var project destination
 		var err error
 		if key := publicKey(r.Header, r.URL.Query()); key != "" {
 			if project, err = s.authorize(r, key); err != nil {
@@ -100,14 +108,16 @@ func (s *Service) handle(receive receiver) http.Handler {
 		defer claimed.release()
 		body, err := openBody(r, claimed)
 		if err != nil {
-			s.outcomes.record(project, 0, 1, 0)
+			s.outcomes.record(project.id, 0, 1, 0)
 			return explain(w, err)
 		}
 		defer body.close()
 		sent, err := receive(r, body, project)
-		project = max(project, sent.project)
+		if sent.project.id != 0 {
+			project = sent.project
+		}
 		if err != nil {
-			s.outcomes.record(project, body.discarded, 1, 0)
+			s.outcomes.record(project.id, body.discarded, 1, 0)
 			return explain(w, err)
 		}
 		// The events are complete. A browser often closes its page now, and they
@@ -116,10 +126,10 @@ func (s *Service) handle(receive receiver) http.Handler {
 		defer cancel()
 		id, err := s.save(ctx, sent)
 		if err != nil {
-			s.outcomes.record(project, body.discarded, 1, 0)
+			s.outcomes.record(project.id, body.discarded, 1, 0)
 			return explain(w, err)
 		}
-		s.outcomes.record(project, body.discarded, 0, 0)
+		s.outcomes.record(project.id, body.discarded, 0, 0)
 		if id == "" {
 			return httpapi.Write(w, http.StatusOK, struct{}{})
 		}
@@ -152,23 +162,22 @@ var (
 )
 
 // authorize checks that the key belongs to the project in the address.
-func (s *Service) authorize(r *http.Request, text string) (int64, error) {
+func (s *Service) authorize(r *http.Request, text string) (destination, error) {
 	project, err := strconv.ParseInt(r.PathValue("project"), 10, 64)
 	if err != nil {
-		return 0, errDenied
+		return destination{}, errDenied
 	}
 	key, ok := parseID(text)
 	if !ok {
-		return 0, errDenied
+		return destination{}, errDenied
 	}
-	var valid bool
-	if err := s.db.QueryRow(r.Context(), "select exists (select from project_keys k join active_projects p on p.id = k.project_id where public_key = $1 and project_id = $2)", key, project).Scan(&valid); err != nil {
-		return 0, err
+	dest := destination{id: project}
+	err = s.db.QueryRow(r.Context(), `select p.privacy from project_keys k join active_projects p on p.id = k.project_id
+		where public_key = $1 and project_id = $2`, key, project).Scan(&dest.rules)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return destination{}, errDenied
 	}
-	if !valid {
-		return 0, errDenied
-	}
-	return project, nil
+	return dest, err
 }
 
 // publicKey finds the key of the DSN in the places that SDKs use.
@@ -197,7 +206,7 @@ func publicKey(header http.Header, query url.Values) string {
 
 // envelope reads the current format. An SDK can put its key into the body, and
 // the server checks the key before it reads more.
-func (s *Service) envelope(r *http.Request, b *body, project int64) (upload, error) {
+func (s *Service) envelope(r *http.Request, b *body, project destination) (upload, error) {
 	first, err := readHeader(b)
 	if errors.Is(err, errEnvelope) {
 		return upload{}, httpapi.Fail(http.StatusBadRequest, "The envelope header is not valid")
@@ -205,7 +214,7 @@ func (s *Service) envelope(r *http.Request, b *body, project int64) (upload, err
 	if err != nil {
 		return upload{}, err
 	}
-	if project == 0 {
+	if project.id == 0 {
 		if project, err = s.authorize(r, first.Key); err != nil {
 			return upload{}, err
 		}
@@ -215,8 +224,8 @@ func (s *Service) envelope(r *http.Request, b *body, project int64) (upload, err
 }
 
 // legacy is the older endpoint. Its body is one event.
-func (s *Service) legacy(_ *http.Request, b *body, project int64) (upload, error) {
-	if project == 0 {
+func (s *Service) legacy(_ *http.Request, b *body, project destination) (upload, error) {
+	if project.id == 0 {
 		return upload{}, errDenied
 	}
 	event, err := b.take(rest, maxEvent)
@@ -262,7 +271,7 @@ func (s *Service) save(ctx context.Context, sent upload) (string, error) {
 	return id, invalid
 }
 
-func (s *Service) add(ctx context.Context, project int64, payload []byte, envelopeID string) (string, error) {
+func (s *Service) add(ctx context.Context, project destination, payload []byte, envelopeID string) (string, error) {
 	event, err := events.Read(payload)
 	if err != nil {
 		return "", errEvent
@@ -275,15 +284,49 @@ func (s *Service) add(ctx context.Context, project int64, payload []byte, envelo
 		_, _ = rand.Read(id[:])
 	}
 	// The title and the issue of an event come from the source code.
-	originals := s.maps.Resolve(ctx, project, &event)
-	event.Apply(originals)
+	originals := s.maps.Resolve(ctx, project.id, &event)
+	payload, summary, err := prepare(payload, &event, originals, project.rules)
+	if err != nil {
+		return "", errEvent
+	}
 	release := string(event.Release)
 	if !releases.ValidVersion(release) {
 		release = ""
 	}
 	return hex.EncodeToString(id[:]), s.store.Add(ctx, events.Event{
-		ProjectID: project, ID: id, JSON: payload, Summary: event.Summary(), Tags: event.SearchTags(), Originals: originals, Release: release, Since: event.Since(time.Now()),
+		ProjectID: project.id, ID: id, JSON: payload, Summary: summary, Tags: event.SearchTags(), Originals: originals, Release: release, Since: event.Since(time.Now()),
 	})
+}
+
+// Compute both grouping digests in memory with the same inputs as before.
+// Derive every display and search field from the filtered event.
+func prepare(data []byte, event *events.Payload, originals events.Originals, rules privacy.Settings) ([]byte, events.Summary, error) {
+	event.Apply(originals)
+	group := event.Summary()
+	if !rules.Enabled() {
+		return data, group, nil
+	}
+	filtered := rules.Event(data)
+	if len(originals) == 0 && bytes.Equal(filtered, data) {
+		return data, group, nil
+	}
+	clean, err := events.Read(filtered)
+	if err != nil {
+		return nil, events.Summary{}, err
+	}
+	for _, stack := range originals {
+		for i, frame := range stack {
+			frame.File = rules.Text("filename", frame.File)
+			// Source lines and function names are code, not request fields.
+			frame.Problem = rules.Text("problem", frame.Problem)
+			stack[i] = frame
+		}
+	}
+	clean.Apply(originals)
+	*event = clean
+	summary := clean.Summary()
+	summary.Fingerprint, summary.System, summary.Variants = group.Fingerprint, group.System, group.Variants
+	return filtered, summary, nil
 }
 
 // parseID reads a UUID with or without dashes.

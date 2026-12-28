@@ -17,6 +17,7 @@ import (
 
 	"github.com/jerolan/failsafe/internal/httpapi"
 	"github.com/jerolan/failsafe/internal/identity"
+	"github.com/jerolan/failsafe/internal/privacy"
 )
 
 // Platforms are the values that have setup instructions in the UI. An empty
@@ -36,6 +37,7 @@ func New(db *pgxpool.Pool, publicURL string) *Service {
 
 // Project is one monitored application.
 type Project struct {
+	privacy.Settings
 	ID           int64      `json:"id"`
 	Name         string     `json:"name"`
 	Slug         string     `json:"slug"`
@@ -54,14 +56,14 @@ func (s *Service) Register(mux *http.ServeMux) {
 }
 
 const selectProject = `
-	select p.id, p.name, p.slug, p.platform, p.created_at, p.first_event_at,
+	select p.id, p.name, p.slug, p.platform, p.created_at, p.first_event_at, p.privacy,
 		coalesce((select replace(k.public_key::text, '-', '') from project_keys k where k.project_id = p.id and k.public_key is not null order by k.id limit 1), '')
 	from active_projects p where p.organization_id = $1`
 
 func (s *Service) scan(row pgx.CollectableRow) (Project, error) {
 	var p Project
 	var key string
-	err := row.Scan(&p.ID, &p.Name, &p.Slug, &p.Platform, &p.CreatedAt, &p.FirstEventAt, &key)
+	err := row.Scan(&p.ID, &p.Name, &p.Slug, &p.Platform, &p.CreatedAt, &p.FirstEventAt, &p.Settings, &key)
 	if key != "" {
 		p.DSN = s.dsn(p.ID, key)
 	}

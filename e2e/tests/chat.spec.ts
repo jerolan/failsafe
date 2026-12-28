@@ -102,6 +102,9 @@ test("chat receivers accept tests and alerts and explain refusals", async ({ dat
       }
       if (mode === "deliver") {
         for (const part of ["Checkout", "production", "acme", "/issues/"]) expect(text).toContain(part);
+        expect(raw).not.toContain("chatNeedle");
+        expect(text).toContain("account");
+        expect(text).toContain("email");
         expect(text).not.toContain("�");
         if (kind === "discord") {
           expect(text).toContain(String.raw`Checkout "@everyone" @\*\*all\*\* \<!channel\> \<users/all\> \<at user\_id="all"\> \[x\](https://evil.example)`);
@@ -186,7 +189,11 @@ test("chat receivers accept tests and alerts and explain refusals", async ({ dat
     const saved = await send("alert-rules", { project: project.slug, name: "Chat", quantity: 1, minutes: 1, recipients });
     expect(saved.status, await saved.text()).toBe(201);
     const event_id = newId();
-    const event = { event_id, message: hostile, environment: "production", tags: { customer: "acme" + "😀".repeat(50) } };
+    const privacy = await fetch(`${server.url}/internal/projects/shop`, {
+      method: "PUT", headers: { cookie }, body: JSON.stringify({ scrubEmails: true }),
+    });
+    expect(privacy.status).toBe(200);
+    const event = { event_id, message: hostile, environment: "production", tags: { customer: "acme account chatNeedle@example.com " + "😀".repeat(50) } };
     await post(dsnFor(project, server), `${JSON.stringify({ event_id })}\n{"type":"event"}\n${JSON.stringify(event)}\n`);
     await until("all chat retries", async () => errors.length > 0 || [...deliveries.values()].flat().length >= 14, 60000);
     expect(errors).toEqual([]);

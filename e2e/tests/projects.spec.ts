@@ -235,3 +235,50 @@ test("project settings work by keyboard on a dark phone and explain read-only ac
     await fits();
   }
 });
+
+test("privacy changes reach another replica and preserve grouping and old events", async ({ server, database }) => {
+  const session = await setUp(server);
+  const project = await createProject(server, session);
+  const token = await createToken(server, session, ["project:write", "project:read"]);
+  const api = (body?: unknown, key = token) => fetch(`${server.url}/api/0/projects/acme/shop/`, {
+    method: body ? "PUT" : "GET", headers: { Authorization: `Bearer ${key}` }, body: JSON.stringify(body),
+  });
+  const reader = await createToken(server, session, ["project:read"]);
+  expect((await api({ dataScrubber: false }, reader)).status).toBe(403);
+  expect((await api({ sensitiveFields: [""] })).status).toBe(400);
+  expect(await (await api()).json()).toMatchObject({ dataScrubber: true, safeFields: [], sensitiveFields: [] });
+  const replica = await Server.start(database);
+  try {
+    const send = async () => {
+      const event = { message: "Bearer sample", extra: { token: "sample" } };
+      expect((await post(dsnFor(project, replica), JSON.stringify(event), { endpoint: "store" })).status).toBe(200);
+    };
+    await send();
+    expect(await (await api({ dataScrubber: false })).json()).toMatchObject({ dataScrubber: false, dataScrubberDefaults: true });
+    await send();
+    expect(await (await api({ dataScrubber: true })).json()).toMatchObject({ dataScrubber: true });
+    await send();
+    expect(await listIssues(server, session)).toMatchObject([{ event_count: 3 }]);
+    const { zstdDecompressSync } = await import("node:zlib");
+    const rows = await database.sql("select encode(data, 'hex') from events order by received_at");
+    expect(rows.split("\n").map(hex => JSON.parse(zstdDecompressSync(Buffer.from(hex, "hex")).toString()).message))
+      .toEqual(["Bearer [token]", "Bearer sample", "Bearer [token]"]);
+  } finally {
+    await replica.kill();
+  }
+});
+
+test("privacy migration preserves projects and enables scrubbing for old writers creating projects", async ({ database }) => {
+  const { readFile, readdir } = await import("node:fs/promises");
+  const dir = new URL("../../internal/database/migrations/", import.meta.url);
+  const files = (await readdir(dir)).filter(f => f.endsWith(".sql")).sort();
+  const migration = files.findIndex(f => f.endsWith("_privacy.sql"));
+  expect(migration).toBeGreaterThan(0);
+  for (const file of files.slice(0, migration)) await database.sql(await readFile(new URL(file, dir), "utf8"));
+  const insert = (slug: string) => database.sql(`insert into projects (organization_id,name,slug) values (1,'Shop','${slug}')`);
+  await database.sql("insert into organizations (name,slug) values ('Acme','acme')");
+  await insert("before");
+  await database.sql(await readFile(new URL(files[migration]!, dir), "utf8"));
+  await insert("after");
+  expect(await database.sql("select privacy->>'dataScrubber' from active_projects order by id")).toBe("false\ntrue");
+});

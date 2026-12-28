@@ -4,6 +4,12 @@ import { createProject, createToken, dsnFor, expect, listIssues, logIn, owner, s
 import { cases, type Observation, observe, releases, type Resolved, searches, sourceMaps } from "../reference/cases.ts";
 
 /** Failsafe differs from GlitchTip here on purpose. */
+// Failsafe enables secret filtering for new projects, matches sensitive names by
+// substring and preserves text around matches. GlitchTip uses the installation default,
+// tokenizes field names and anonymizes IPs (projects.spec.ts, alerts.spec.ts).
+// Relay scrubs before Sentry groups. Failsafe retains only the original grouping
+// digests so a policy change cannot split an issue. We also filter matches in
+// exception values that Relay exempts, to keep secrets out of titles and search.
 // GlitchTip accepts only csp-report. We also accept Reporting API batches, filter noise,
 // and use Relay titles and violated policies as culprits (csp.spec.ts).
 // Chat uses bounded text instead of rich issue cards to keep event markup inert.

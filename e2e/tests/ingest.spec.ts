@@ -9,6 +9,25 @@ async function stored(database: Database) {
   return rows ? rows.split("\n").map((hex) => JSON.parse(zstdDecompressSync(Buffer.from(hex, "hex")).toString())) : [];
 }
 
+test("Python SDK keeps useful titles, search and source lines under privacy rules", async ({ server, database, page, context }) => {
+  const session = { cookie: await logIn(server, context) };
+  const dsn = dsnFor(await createProject(server, session), server);
+  expect((await fetch(`${server.url}/internal/projects/shop`, {
+    method: "PUT", headers: session, body: JSON.stringify({ scrubEmails: true }),
+  })).status).toBe(200);
+  expect((await runSdk("python", "message", dsn, { TEXT: "Cannot invoice ana@example.com" })).code).toBe(0);
+  await page.goto(`${server.url}/issues/SHOP-1`);
+  await expect(page.getByRole("heading", { level: 1 })).toHaveText("Cannot invoice [email]");
+  expect(await listIssues(server, session, "query=Cannot%20invoice")).toMatchObject([{ title: "Cannot invoice [email]" }]);
+  expect(await listIssues(server, session, "query=ana%40example.com")).toEqual([]);
+  expect((await runSdk("python", "privacy", dsn)).code).toBe(0);
+  const events = await stored(database);
+  expect(JSON.stringify(events)).not.toContain("ana@example.com");
+  const frames = events.find(event => event.exception).exception.values.at(-1).stacktrace.frames;
+  expect(frames.at(-1).pre_context.join("\n")).toContain('password = request["x"]');
+  expect(frames.at(-1).context_line).toContain("Cannot validate password");
+});
+
 for (const sdk of serverSdks) {
   test(`${sdk}: an unhandled error of the real SDK is stored`, async ({ server, database }) => {
     const project = await createProject(server, await setUp(server));
