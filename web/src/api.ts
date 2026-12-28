@@ -216,6 +216,7 @@ export interface Event {
   user: Field[] | null;
   request: HttpRequest | null;
   contexts: { name: string; fields: Field[] }[] | null;
+  csp: Field[] | null;
   extra: Field[] | null;
   packages: Field[] | null;
 }
