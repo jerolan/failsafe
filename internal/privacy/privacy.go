@@ -4,8 +4,6 @@ package privacy
 import (
 	"bytes"
 	"encoding/json"
-	"net/netip"
-	"net/url"
 	"regexp"
 	"slices"
 	"strings"
@@ -27,15 +25,21 @@ func (s Settings) Enabled() bool {
 }
 
 var (
-	secret = regexp.MustCompile(`password|passwd|passphrase|secret|token|auth|credentials?|(?:api|private)[-_ ]?key|session|^sid$|^phpsessid$|csrf|xsrf|^((mysql_)?pwd|pin|otp|cvv|cvc|ssn|two[-_]factor)$`)
-	card   = regexp.MustCompile(`\b[0-9](?:[ -]?[0-9]){12,18}\b`)
-	email  = regexp.MustCompile(`[^\s@<>]+@[^\s@<>]+\.[^\s@<>]+`)
-	login  = regexp.MustCompile(`://[^/@\s]*:[^/@\s]+@`)
-	token  = regexp.MustCompile(`(?i)\bbearer\s+\S+|-----begin [^\r\n-]*private key-----|\beyJ[\w-]+\.[\w-]+\.[\w-]+`)
-	ipv4   = regexp.MustCompile(`(?:[0-9]{1,3}\.){3}[0-9]{1,3}`)
+	secret = regexp.MustCompile(`password|passwd|secret|token|auth|credentials|(?:api|private)[-_]?key|mysql_pwd|^(otp|two[-_]factor)$`)
+	// Session and CSRF names identify credentials in cookies, but timing,
+	// tracing and other contexts use the same words for ordinary metadata.
+	cookieName = regexp.MustCompile(`^(?:.*session(?:id)?|.*[cx]srf|(?:connect\.|sentry)?sid|phpsessid|_vercel_jwt|su(?:do)?|symfony)$`)
 )
 
-func (s Settings) sensitive(key string) bool {
+func cookieField(key string) bool {
+	switch strings.ToLower(key) {
+	case "cookies", "cookie", "set-cookie", "http.request.header.cookie", "http.response.header.set-cookie":
+		return true
+	}
+	return false
+}
+
+func (s Settings) sensitive(key string, cookie bool) bool {
 	if key == "" {
 		return false
 	}
@@ -49,7 +53,7 @@ func (s Settings) sensitive(key string) bool {
 	if !s.DataScrubber || slices.ContainsFunc(s.SafeFields, func(field string) bool { return strings.EqualFold(field, key) }) {
 		return false
 	}
-	return s.DataScrubberDefaults && secret.MatchString(k) || slices.ContainsFunc(s.SensitiveFields, func(field string) bool {
+	return s.DataScrubberDefaults && (secret.MatchString(k) || cookie && cookieName.MatchString(k)) || slices.ContainsFunc(s.SensitiveFields, func(field string) bool {
 		return strings.Contains(k, strings.ToLower(field))
 	})
 }
@@ -73,64 +77,6 @@ func validCard(number string) bool {
 	return sum%10 == 0
 }
 
-// Drop the whole scalar: a token or a PEM block may contain delimiters.
-// Never splice together surviving pieces that could form a new match.
-func (s Settings) Text(key, value string) string {
-	if s.sensitive(key) {
-		return filtered
-	}
-	return s.value(value)
-}
-
-func (s Settings) value(value string) string {
-	text := value
-	if strings.Contains(value, "%") {
-		if decoded, err := url.QueryUnescape(value); err == nil {
-			text = decoded
-		} else if strings.Contains(value, "=") {
-			// A bad escape in one parameter must not expose another.
-			return filtered
-		}
-	}
-	if s.ScrubEmails && strings.Contains(text, "@") && email.MatchString(text) {
-		return filtered
-	}
-	if s.ScrubIPAddresses {
-		if strings.Contains(text, "{{auto}}") || strings.Contains(text, ".") && ipv4.MatchString(text) {
-			return filtered
-		}
-		if strings.Count(text, ":") >= 2 {
-			for candidate := range strings.FieldsFuncSeq(text, func(r rune) bool {
-				return !(r >= '0' && r <= '9' || r >= 'A' && r <= 'F' || r >= 'a' && r <= 'f' || r == ':')
-			}) {
-				if len(candidate) < 2 || len(candidate) > 39 {
-					continue
-				}
-				if _, err := netip.ParseAddr(candidate); err == nil {
-					return filtered
-				}
-			}
-		}
-	}
-	if s.DataScrubber && s.DataScrubberDefaults {
-		if (strings.ContainsAny(text, "BbEe-") && token.MatchString(text)) ||
-			(strings.Contains(text, "://") && login.MatchString(text)) {
-			return filtered
-		}
-		if len(text) >= 13 && strings.ContainsAny(text, "0123456789") && slices.ContainsFunc(card.FindAllString(text, -1), validCard) {
-			return filtered
-		}
-	}
-	if (s.DataScrubber || s.ScrubIPAddresses) && strings.Contains(text, "=") {
-		for part := range strings.FieldsFuncSeq(text, func(r rune) bool { return strings.ContainsRune("?&#;\n", r) }) {
-			if name, _, ok := strings.Cut(part, "="); ok && s.sensitive(strings.TrimSpace(name)) {
-				return filtered
-			}
-		}
-	}
-	return value
-}
-
 func decode(data []byte) (any, bool) {
 	var root any
 	d := json.NewDecoder(bytes.NewReader(data))
@@ -145,12 +91,14 @@ func (s Settings) Event(data []byte) []byte {
 	if !ok {
 		return nil
 	}
-	out, _ := json.Marshal(s.walk("", root, 0))
+	out, _ := json.Marshal(s.walk("", root, 0, ""))
 	return out
 }
 
-func (s Settings) walk(key string, v any, depth int) any {
-	if depth > 64 || s.sensitive(key) {
+func (s Settings) walk(key string, v any, depth int, parent string) any {
+	cookie := cookieField(parent)
+	_, object := v.(map[string]any)
+	if depth > 64 || !(parent == "contexts" && object) && s.sensitive(key, cookie) {
 		return filtered
 	}
 	switch x := v.(type) {
@@ -161,19 +109,25 @@ func (s Settings) walk(key string, v any, depth int) any {
 		for k, item := range x {
 			if strings.EqualFold(k, "key") || strings.EqualFold(k, "name") {
 				name, _ := item.(string)
-				mask = mask || s.sensitive(name)
+				mask = mask || s.sensitive(name, cookie)
 			}
 		}
 		if key == "message" || key == "logentry" {
 			// A template like "Bearer %s" would otherwise leave the credential
 			// in params even though the rendered title has been filtered.
 			for _, field := range []string{"message", "formatted"} {
-				if text, ok := x[field].(string); ok && s.Text(field, text) == filtered {
+				if text, ok := x[field].(string); ok && s.Text(field, text) != text {
 					delete(x, "params")
 				}
 			}
 		}
 		for k, item := range x {
+			if parent == "frames" {
+				switch k {
+				case "context_line", "pre_context", "post_context", "function", "raw_function":
+					continue
+				}
+			}
 			if _, scalar := item.(string); scalar && depth == 0 && (k == "event_id" || k == "release") {
 				continue
 			}
@@ -184,17 +138,19 @@ func (s Settings) walk(key string, v any, depth int) any {
 			if strings.EqualFold(k, "value") && mask {
 				x[k] = filtered
 			} else {
-				x[k] = s.walk(k, item, depth+1)
+				x[k] = s.walk(k, item, depth+1, key)
 			}
 		}
 	case []any:
 		for i, item := range x {
 			if pair, ok := item.([]any); ok && len(pair) == 2 {
-				if k, ok := pair[0].(string); ok && s.sensitive(k) {
-					pair[1] = filtered
+				if k, ok := pair[0].(string); ok {
+					pair[0] = s.value(k, false)
+					pair[1] = s.walk(k, pair[1], depth+1, key)
+					continue
 				}
 			}
-			x[i] = s.walk("", item, depth+1)
+			x[i] = s.walk("", item, depth+1, key)
 		}
 	case string:
 		trim := strings.TrimSpace(x)
@@ -206,13 +162,13 @@ func (s Settings) walk(key string, v any, depth int) any {
 			if !ok {
 				return filtered
 			}
-			out, _ := json.Marshal(s.walk("", inner, depth+1))
+			out, _ := json.Marshal(s.walk("", inner, depth+1, ""))
 			return string(out)
 		}
-		return s.value(x)
+		return s.value(x, cookie || cookieField(key))
 	case json.Number:
-		if s.value(string(x)) == filtered {
-			return filtered
+		if clean := s.value(string(x), false); clean != string(x) {
+			return clean
 		}
 	}
 	return v

@@ -262,7 +262,7 @@ test("privacy changes reach another replica and preserve grouping and old events
     const { zstdDecompressSync } = await import("node:zlib");
     const rows = await database.sql("select encode(data, 'hex') from events order by received_at");
     expect(rows.split("\n").map(hex => JSON.parse(zstdDecompressSync(Buffer.from(hex, "hex")).toString()).message))
-      .toEqual(["[Filtered]", "Bearer sample", "[Filtered]"]);
+      .toEqual(["Bearer [token]", "Bearer sample", "Bearer [token]"]);
   } finally {
     await replica.kill();
   }

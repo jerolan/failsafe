@@ -317,14 +317,8 @@ func prepare(data []byte, event *events.Payload, originals events.Originals, rul
 	for _, stack := range originals {
 		for i, frame := range stack {
 			frame.File = rules.Text("filename", frame.File)
-			frame.Function = rules.Text("function", frame.Function)
+			// Source lines and function names are code, not request fields.
 			frame.Problem = rules.Text("problem", frame.Problem)
-			frame.Code = rules.Text("context_line", frame.Code)
-			for _, lines := range [][]string{frame.Before, frame.After} {
-				for j, line := range lines {
-					lines[j] = rules.Text("context_line", line)
-				}
-			}
 			stack[i] = frame
 		}
 	}

@@ -41,7 +41,7 @@ func FuzzPrivacy(f *testing.F) {
 }
 
 func BenchmarkPrivacy(b *testing.B) {
-	for _, fill := range []string{"x", "9", ":", "@", "-----BEGIN PRIVATE KEY-----"} {
+	for _, fill := range []string{"x", "9", ":", "@", "-----BEGIN PRIVATE KEY-----", "a@b.com ", "password=abc&", "aaaa%40a.com/", "127.0.0.1 "} {
 		data := append([]byte(`{"message":"`), bytes.Repeat([]byte(fill), (maxEvent-14)/len(fill))...)
 		data = append(data, '"', '}')
 		for name, rules := range map[string]privacy.Settings{"off": {}, "defaults": defaults, "all": {DataScrubber: true, DataScrubberDefaults: true, ScrubEmails: true, ScrubIPAddresses: true}} {
@@ -95,15 +95,15 @@ func TestFilteredOriginals(t *testing.T) {
 	}
 	originals := events.Originals{"": {0: {
 		File: "https://example.com/app.ts?token=needleURL", Function: "pay",
-		Code: "Bearer needleCode", Before: []string{"password=needleBefore"},
-		After: []string{"secret=needleAfter"}, Problem: "Bearer needleProblem",
+		Code: "password = request.form[x]", Before: []string{"if password:"},
+		After: []string{"return password"}, Problem: "Bearer needleProblem",
 	}}}
 	_, summary, err := prepare(data, &p, originals, defaults)
 	if err != nil {
 		t.Fatal(err)
 	}
 	stored, err := json.Marshal([]any{summary, originals})
-	if err != nil || bytes.Contains(stored, []byte("needle")) || !bytes.Contains(stored, []byte("pay")) {
+	if err != nil || bytes.Contains(stored, []byte("needle")) || !bytes.Contains(stored, []byte("pay")) || !bytes.Contains(stored, []byte("password = request.form[x]")) {
 		t.Fatalf("wrong source context: %s (%v)", stored, err)
 	}
 }
