@@ -30,3 +30,38 @@ Access changes apply on the next request, including requests from open tabs and 
 Use `GET /api/0/organizations/{slug}/members/` to list members. Append `{memberId}/` for details, `PUT` with `{"orgRole":"admin"}` to change a role, or `DELETE` to remove a member (204). Use the membership ID from the list, distinct from the user ID. Roles are `member`, `admin`, `manager` and `owner`.
 
 Use `member:read` for GET, `member:write` for GET and PUT, or `member:admin` for all three methods. Deleting your own membership also requires `member:admin` on the token. A token never grants authority beyond the user's current role.
+
+## Teams and project access
+
+Open **Teams** to see the directory. Select a team to see members and the projects you can access. Admins, managers and owners can create a team. The creator joins automatically. In team settings, rename or delete the team. Deleting a team removes its grants and keeps its projects.
+
+**Open membership** is on by default. Everyone can join or leave teams and see all projects. To restrict access, assign projects and members first. A manager or owner can then turn off **Open membership** in **Organization** and save changes.
+
+- Managers and owners always see every project, including projects with no teams.
+- With membership closed, members and admins see projects shared with at least one of their teams. They can leave a team. To join, ask a manager directly. There is no request queue. The directory still lists team names, but hides inaccessible projects.
+- An admin with closed membership can manage teams they belong to. In **Project settings**, they can share a visible project with another team. To remove that grant, they must also have access to the team. Removing the last grant makes the project visible only to managers and owners while membership is closed.
+- Existing sessions and tokens use current grants on each request. Drain all old replicas before closing membership. Upgrades create one team per organization containing existing members and projects. During rollout, old writes join the first team while membership is open.
+
+### Team API
+
+All paths below start with `/api/0/`. A team has `id`, `slug`, `dateCreated`, `memberCount` and `isMember`. Team lists and details include visible `projects`.
+
+| Path | Operations |
+| --- | --- |
+| `organizations/{org}/teams/` | GET list, POST `{"slug":"mobile"}` |
+| `teams/{org}/{team}/` | GET, PUT `{"slug":"apps"}`, DELETE |
+| `teams/{org}/{team}/members/` | GET members |
+| `organizations/{org}/members/{memberId}/teams/{team}/` | POST add, DELETE remove. Use `me` for yourself. |
+| `teams/{org}/{team}/projects/` | GET projects, POST `{"name":"Shop"}` to create a project for this team |
+| `projects/{org}/{project}/teams/` | GET teams |
+| `projects/{org}/{project}/teams/{team}/` | POST grant, DELETE revoke |
+
+Filter `organizations/{org}/projects/` with `?query=team:mobile` or `?query=!team:mobile` to list visible projects on or off a team.
+
+Use `team:read` for team lists and details, `team:write` for edits and membership, and `team:admin` for deletion. Each higher scope includes the preceding ones. Member and project lists require `member:read` and `project:read` respectively. Project creation and grants require `project:write`. Set `openMembership` on the organization with `org:write`.
+
+Releases can span teams. Creating a release with an existing version adds your projects. You see only your projects and their deployments. Commits and metadata belong to the version. To create it again, change it, or delete it, you need access to every active project on it. Without that access, `sentry-cli releases new` fails, but events and `sentry-cli sourcemaps upload --release` still work and add your project to the version.
+
+Each project keeps its own uploaded files, even when several projects use the same version, path or debug ID. A new upload replaces only the bindings of its target projects. The upgrade assigns old release files to the projects already on that version. Attaching a project later gives it no old files.
+
+Finish upgrading all replicas before closing membership. Older replicas cannot enforce team permissions. They can still accept uploads, but a shared release upload from an old replica has no identifiable target. Repeat it on an upgraded replica. Older debug ID bundles work only with open membership. If Organization shows a warning next to Open membership, re-upload those bundles for each project before closing membership.

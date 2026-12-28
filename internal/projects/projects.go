@@ -8,6 +8,7 @@ import (
 	"net/http"
 	"net/url"
 	"slices"
+	"strconv"
 	"strings"
 	"time"
 
@@ -38,6 +39,8 @@ func New(db *pgxpool.Pool, publicURL string) *Service {
 // Project is one monitored application.
 type Project struct {
 	privacy.Settings
+	Teams []map[string]string `json:"teams"`
+	IsMember bool `json:"isMember"`
 	ID           int64      `json:"id"`
 	Name         string     `json:"name"`
 	Slug         string     `json:"slug"`
@@ -57,15 +60,19 @@ func (s *Service) Register(mux httpapi.Registrar) {
 	mux.Handle("GET /internal/projects/{slug}", httpapi.Handler(s.get))
 }
 
-const selectProject = `
+func selectProject(ctx context.Context) string {
+	return `
 	select p.id, p.name, p.slug, p.platform, p.created_at, p.first_event_at, p.privacy,
+		coalesce((select jsonb_agg(jsonb_build_object('id',t.id::text,'slug',t.slug) order by t.slug) from teams t join team_projects tp on tp.team_id=t.id where tp.project_id=p.id),'[]'),
+		exists(select from team_members tm join team_projects tp using(team_id) where tp.project_id=p.id and tm.member_id=` + strconv.FormatInt(identity.From(ctx).ID, 10) + `),
 		coalesce((select replace(k.public_key::text, '-', '') from project_keys k where k.project_id = p.id and k.public_key is not null order by k.id limit 1), '')
-	from active_projects p where p.organization_id = $1`
+	from ` + identity.Projects(ctx) + ` p where p.organization_id = $1`
+}
 
 func (s *Service) scan(row pgx.CollectableRow) (Project, error) {
 	var p Project
 	var key string
-	err := row.Scan(&p.ID, &p.Name, &p.Slug, &p.Platform, &p.CreatedAt, &p.FirstEventAt, &p.Settings, &key)
+	err := row.Scan(&p.ID, &p.Name, &p.Slug, &p.Platform, &p.CreatedAt, &p.FirstEventAt, &p.Settings, &p.Teams, &p.IsMember, &key)
 	if key != "" {
 		p.DSN = s.dsn(p.ID, key)
 	}
@@ -83,7 +90,7 @@ func (s *Service) dsn(id int64, key string) string {
 }
 
 func (s *Service) list(w http.ResponseWriter, r *http.Request) error {
-	rows, err := s.db.Query(r.Context(), selectProject+" order by lower(p.name), p.id", identity.From(r.Context()).Organization.ID)
+	rows, err := s.db.Query(r.Context(), selectProject(r.Context())+" order by lower(p.name), p.id", identity.From(r.Context()).Organization.ID)
 	if err != nil {
 		return err
 	}
@@ -103,7 +110,7 @@ func (s *Service) get(w http.ResponseWriter, r *http.Request) error {
 }
 
 func (s *Service) find(ctx context.Context, organizationID int64, slug string) (Project, error) {
-	rows, err := s.db.Query(ctx, selectProject+` and (p.slug = $2 or p.id = (
+	rows, err := s.db.Query(ctx, selectProject(ctx)+` and (p.slug = $2 or p.id = (
 		select project_id from project_aliases where organization_id = $1 and slug = $2
 	)) order by p.slug = $2 desc limit 1`, organizationID, slug)
 	if err != nil {
@@ -117,7 +124,7 @@ func (s *Service) find(ctx context.Context, organizationID int64, slug string) (
 }
 
 func (s *Service) create(w http.ResponseWriter, r *http.Request) error {
-	var input struct{ Name, Platform string }
+	var input struct{ Name, Platform, Team, Slug string }
 	if err := httpapi.Read(w, r, &input); err != nil {
 		return err
 	}
@@ -133,17 +140,58 @@ func (s *Service) create(w http.ResponseWriter, r *http.Request) error {
 		base = strings.TrimPrefix(base+"-project", "-")
 	}
 
-	organizationID := identity.From(r.Context()).Organization.ID
+	if input.Slug != "" {
+		if !slugPattern.MatchString(input.Slug) || reserved(input.Slug) {
+			return httpapi.Invalid("slug", "Choose a valid project slug")
+		}
+		base = input.Slug
+	}
+	ctx := r.Context()
+	actor := identity.From(ctx)
+	organizationID := actor.Organization.ID
+	if r.PathValue("team") != "" {
+		input.Team = r.PathValue("team")
+	}
 	for attempt := 1; attempt <= 100; attempt++ {
 		slug := base
 		if attempt > 1 {
 			slug = fmt.Sprintf("%s-%d", base, attempt)
 		}
-		_, err := s.db.Exec(r.Context(), `
-			with p as (insert into projects (organization_id, name, slug, platform) values ($1, $2, $3, $4) returning id)
-			insert into project_keys (project_id) select id from p`, organizationID, name, slug, input.Platform)
+		err := pgx.BeginFunc(ctx, s.db, func(tx pgx.Tx) error {
+			if err := identity.LockAccess(ctx, tx, identity.WriteProjects); err != nil {
+				return err
+			}
+			var team int64
+			err := tx.QueryRow(ctx, `select t.id from teams t where organization_id=$1 and ($2='' or slug=$2)
+				and ($3 or exists(select from team_members where team_id=t.id and member_id=$4)) order by id limit 1`,
+				organizationID, input.Team, actor.Global(), actor.ID).Scan(&team)
+			if errors.Is(err, pgx.ErrNoRows) {
+				if input.Team != "" {
+					return httpapi.ErrNotFound
+				}
+				return httpapi.Invalid("team", "Create or join a team first.")
+			}
+			if err != nil {
+				return err
+			}
+			var id int64
+			err = tx.QueryRow(ctx, `insert into projects (organization_id, name, slug, platform) values ($1,$2,$3,$4) returning id`, organizationID, name, slug, input.Platform).Scan(&id)
+			if err != nil {
+				return err
+			}
+			// Replace the compatibility grant before the new project is visible.
+			if _, err := tx.Exec(ctx, "delete from team_projects where project_id=$1 and team_id<>$2", id, team); err != nil {
+				return err
+			}
+			_, err = tx.Exec(ctx, `with grant_team as (insert into team_projects values ($1,$2) on conflict do nothing)
+				insert into project_keys (project_id) values ($2)`, team, id)
+			return err
+		})
 		var conflict *pgconn.PgError
 		if errors.As(err, &conflict) && conflict.ConstraintName == "projects_organization_id_slug_key" {
+			if input.Slug != "" {
+				return httpapi.Fail(409, "A project with this slug already exists.")
+			}
 			continue
 		}
 		if err != nil {
@@ -152,6 +200,9 @@ func (s *Service) create(w http.ResponseWriter, r *http.Request) error {
 		project, err := s.find(r.Context(), organizationID, slug)
 		if err != nil {
 			return err
+		}
+		if r.PathValue("org") != "" {
+			return httpapi.Write(w, 201, public(project))
 		}
 		return httpapi.Write(w, http.StatusCreated, project)
 	}

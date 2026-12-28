@@ -173,17 +173,23 @@ func unreadable(err error) error {
 // The names of a file go when no upload or event used the file for a number of
 // days. A script stays with its source map, because events use only the map.
 func (s *Service) DeleteExpired(ctx context.Context, db schedule.DB, days int) error {
-	if _, err := db.Exec(ctx, `
-		with unused as materialized (select id from source_files where used_on < current_date - $1::int)
-		delete from source_names n using unused where n.file_id = unused.id
-		and not exists (
-			select from source_names m join source_files f on f.id = m.file_id
-			where f.used_on >= current_date - $1::int and m.organization_id = n.organization_id and m.debug_id = n.debug_id
-		) and not exists (
-			select from source_names m join source_files f on f.id = m.file_id
-			where f.used_on >= current_date - $1::int and m.release_id = n.release_id and m.dist = n.dist and m.name = n.map_name
-		)`, days); err != nil {
-		return err
+	for _, table := range []string{"source_names", "project_sources"} {
+		sameProject := ""
+		if table == "project_sources" {
+			sameProject = "m.project_id=n.project_id and m.bundle=n.bundle and "
+		}
+		if _, err := db.Exec(ctx, `
+			with unused as materialized (select id from source_files where used_on < current_date - $1::int)
+			delete from `+table+` n using unused where n.file_id = unused.id
+			and not exists (
+				select from `+table+` m join source_files f on f.id = m.file_id
+				where f.used_on >= current_date - $1::int and `+sameProject+` m.organization_id = n.organization_id and m.debug_id = n.debug_id
+			) and not exists (
+				select from `+table+` m join source_files f on f.id = m.file_id
+				where f.used_on >= current_date - $1::int and `+sameProject+` m.release_id = n.release_id and m.dist = n.dist and m.name = n.map_name
+			)`, days); err != nil {
+			return err
+		}
 	}
 	if _, err := db.Exec(ctx, "delete from upload_chunks where created_at < now() - $1::interval", chunkLife); err != nil {
 		return err
@@ -192,7 +198,8 @@ func (s *Service) DeleteExpired(ctx context.Context, db schedule.DB, days int) e
 	// today can belong to an upload in progress.
 	_, err := db.Exec(ctx, `
 		delete from source_files f where used_on < current_date - 1
-		and not exists (select from source_names n where n.file_id = f.id)`)
+		and not exists (select from source_names n where n.file_id = f.id)
+		and not exists (select from project_sources n where n.file_id = f.id)`)
 	return err
 }
 
@@ -284,7 +291,7 @@ func (s *Service) assemble(w http.ResponseWriter, r *http.Request) error {
 		// Someone removed the last other use of an equal file after this
 		// upload found it. The next attempt stores the file again.
 		var pgErr *pgconn.PgError
-		if !errors.As(err, &pgErr) || pgErr.ConstraintName != "source_names_file_id_fkey" {
+		if !errors.As(err, &pgErr) || pgErr.ConstraintName != "project_sources_file_id_fkey" {
 			break
 		}
 		if attempt < 2 {
@@ -428,20 +435,23 @@ func (s *Service) store(ctx context.Context, to target, file *chunkReader) error
 			releaseID = &id
 		}
 		batch := &pgx.Batch{}
-		for _, n := range all {
-			if n.debugID == nil {
+		slices.Sort(to.projects)
+		for _, project := range to.projects {
+			for _, n := range all {
+				if n.debugID == nil {
+					batch.Queue(`
+						insert into project_sources (file_id, organization_id, is_map, release_id, dist, name, map_name, project_id) values ($1, $2, $3, $4, $5, $6, $7, $8)
+						on conflict (project_id, release_id, dist, name)
+						do update set uploaded_at = now(), file_id = excluded.file_id, is_map = excluded.is_map, map_name = excluded.map_name, bundle = excluded.bundle`,
+						n.file, to.organizationID, n.isMap, releaseID, n.dist, n.name, n.mapName, project)
+					continue
+				}
 				batch.Queue(`
-					insert into source_names (file_id, organization_id, is_map, release_id, dist, name, map_name) values ($1, $2, $3, $4, $5, $6, $7)
-					on conflict (release_id, dist, name) where release_id is not null
-					do update set uploaded_at = now(), file_id = excluded.file_id, is_map = excluded.is_map, map_name = excluded.map_name`,
-					n.file, to.organizationID, n.isMap, releaseID, n.dist, n.name, n.mapName)
-				continue
+					insert into project_sources (file_id, organization_id, is_map, debug_id, name, map_name, project_id) values ($1, $2, $3, $4, $5, $6, $7)
+					on conflict (project_id, debug_id, is_map)
+					do update set file_id = excluded.file_id, name = excluded.name, map_name = excluded.map_name, bundle = excluded.bundle`,
+					n.file, to.organizationID, n.isMap, n.debugID, n.name, n.mapName, project)
 			}
-			batch.Queue(`
-				insert into source_names (file_id, organization_id, is_map, debug_id, name, map_name) values ($1, $2, $3, $4, $5, $6)
-				on conflict (organization_id, debug_id, is_map) where debug_id is not null
-				do update set file_id = excluded.file_id, name = excluded.name, map_name = excluded.map_name`,
-				n.file, to.organizationID, n.isMap, n.debugID, n.name, n.mapName)
 		}
 		return tx.SendBatch(ctx, batch).Close()
 	})

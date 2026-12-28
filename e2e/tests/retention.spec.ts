@@ -227,7 +227,7 @@ test("source maps stay while events use them", async ({ server, database }) => {
   const folder = await buildMinifiedApp();
   const upload = await runCli("3", { url: server.url, token, org: "acme", project: "shop" }, "sourcemaps", "upload", "--release", "web@1", folder);
   expect(upload.code, upload.output).toBe(0);
-  const names = () => database.sql("select count(*) filter (where is_map), count(*) filter (where not is_map) from source_names");
+  const names = () => database.sql("select count(*) filter (where is_map), count(*) filter (where not is_map) from project_sources");
   const before = await names();
   expect(before).toBe("1|1");
   const cleaned = async () => {

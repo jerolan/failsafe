@@ -9,6 +9,7 @@ import (
 	"encoding/base64"
 	"errors"
 	"net/http"
+	"slices"
 	"net/mail"
 	"strings"
 	"time"
@@ -46,6 +47,8 @@ func New(db *pgxpool.Pool, publicURL, mfaKey string, creation bool) *Service {
 
 // Member is the person who makes a request, in their organization.
 type Member struct {
+	OpenMembership bool `json:"openMembership"`
+	LegacyDebugIDs bool `json:"legacyDebugIDs,omitempty"`
 	ID           int64        `json:"-"`
 	Scopes       []string     `json:"scopes"`
 	Assignable   []string     `json:"assignable"`
@@ -126,15 +129,15 @@ func (s *Service) member(r *http.Request) (*Member, error) {
 	}
 	var m Member
 	err = s.db.QueryRow(r.Context(), `
-		select u.timezone, u.clock_24, u.theme, u.stack_order, coalesce(o.membership,0), u.id, u.email, u.name, coalesce(o.role,''), coalesce(o.id,0), coalesce(o.name,''), coalesce(o.slug,'')
+		select u.timezone, u.clock_24, u.theme, u.stack_order, coalesce(o.open_membership,false), coalesce(o.membership,0), u.id, u.email, u.name, coalesce(o.role,''), coalesce(o.id,0), coalesce(o.name,''), coalesce(o.slug,'')
 		from sessions s join users u on u.id = s.user_id
 		left join lateral (
-			select o.id, o.name, o.slug, m.role, m.id as membership from members m join organizations o on o.id = m.organization_id
+			select o.id, o.name, o.slug, o.open_membership, m.role, m.id as membership from members m join organizations o on o.id = m.organization_id
 			where m.user_id = u.id and ($2 = '' or o.slug = $2 or o.id = (select organization_id from organization_aliases where slug = $2))
 			order by m.created_at, o.id limit 1
 		) o on true
 		where s.token_hash = $1 and s.expires_at > now()`, hashToken(cookie.Value), slug).
-		Scan(&m.Options.Timezone, &m.Options.Clock24Hours, &m.Options.PreferredTheme, &m.Options.StackOrder, &m.ID, &m.UserID, &m.Email, &m.Name, &m.Role, &m.Organization.ID, &m.Organization.Name, &m.Organization.Slug)
+		Scan(&m.Options.Timezone, &m.Options.Clock24Hours, &m.Options.PreferredTheme, &m.Options.StackOrder, &m.OpenMembership, &m.ID, &m.UserID, &m.Email, &m.Name, &m.Role, &m.Organization.ID, &m.Organization.Name, &m.Organization.Slug)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return nil, nil
 	}
@@ -154,6 +157,12 @@ func (s *Service) getSession(w http.ResponseWriter, r *http.Request) error {
 	code, err := s.SetupCode(r.Context())
 	if err != nil {
 		return err
+	}
+	if member != nil && slices.Contains(managingRoles, member.Role) {
+		err := s.db.QueryRow(r.Context(), `select exists(select from source_names where organization_id=$1 and debug_id is not null)`, member.Organization.ID).Scan(&member.LegacyDebugIDs)
+		if err != nil {
+			return err
+		}
 	}
 	result := map[string]any{"member": member, "setup_required": code != ""}
 	if member != nil {

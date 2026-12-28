@@ -38,8 +38,9 @@ type script struct {
 	mapping *sourceMap
 }
 
-// name is a row of source_names.
+// A script and its map must come from the same upload.
 type name struct {
+	bundle  int64
 	file    int64
 	debugID *[16]byte
 	dist    string
@@ -179,27 +180,30 @@ func (s *Service) locate(ctx context.Context, project int64, release, dist strin
 		return nil
 	}
 	rows, err := s.db.Query(ctx, `
-		with released as (
-			select r.id from releases r join active_projects p on p.organization_id = r.organization_id
-			where p.id = $1 and r.version = $3 and exists (
-				select from release_projects rp join active_projects owner on owner.id = rp.project_id where rp.release_id = r.id
-			)
-		), found as (
-			select n.* from source_names n where n.release_id = (select id from released) and n.base = any($4)
+		with found as (
+			select n.* from project_sources n join releases r on r.id=n.release_id
+			where n.project_id=$1 and r.version=$3 and n.base=any($4)
+		), debug as (
+			select * from project_sources where project_id=$1 and debug_id=any($2)
 		)
-		select file_id, debug_id, dist, name, map_name, is_map from source_names
-		where organization_id = (select organization_id from active_projects where id = $1) and debug_id = any($2)
+		select file_id, debug_id, dist, name, map_name, is_map, bundle from debug
 		union all
-		select file_id, debug_id, dist, name, map_name, is_map from found
+		select n.file_id, n.debug_id, n.dist, n.name, n.map_name, n.is_map, 0 from source_names n
+		join organizations o on o.id=n.organization_id join active_projects p on p.organization_id=o.id
+		where p.id=$1 and o.open_membership and n.debug_id=any($2)
+		and not exists(select from debug d where d.debug_id=n.debug_id)
+		union all
+		select file_id, debug_id, dist, name, map_name, is_map, bundle from found
 		union
-		select n.file_id, n.debug_id, n.dist, n.name, n.map_name, n.is_map from found f
-		join source_names n on n.release_id = f.release_id and n.dist = f.dist and n.name = f.map_name`,
+		select n.file_id, n.debug_id, n.dist, n.name, n.map_name, n.is_map, n.bundle from found f
+		join project_sources n on n.release_id=f.release_id and n.dist=f.dist and n.name=f.map_name
+		and n.project_id=f.project_id and n.bundle=f.bundle`,
 		project, ids, release, bases)
 	if err != nil {
 		return err
 	}
 	names, err := pgx.CollectRows(rows, func(row pgx.CollectableRow) (n name, err error) {
-		err = row.Scan(&n.file, &n.debugID, &n.dist, &n.name, &n.mapName, &n.isMap)
+		err = row.Scan(&n.file, &n.debugID, &n.dist, &n.name, &n.mapName, &n.isMap, &n.bundle)
 		return n, err
 	})
 	if err != nil {
@@ -224,6 +228,9 @@ func (s *script) choose(names []name, release, dist string) {
 		}
 	}
 	if s.mapped != nil {
+		if s.source != nil && s.source.bundle != s.mapped.bundle {
+			s.source = nil
+		}
 		return
 	}
 	s.source = nil
@@ -257,7 +264,7 @@ func (s *script) choose(names []name, release, dist string) {
 		s.problem = "The uploaded file does not name its source map."
 	default:
 		for i, n := range names {
-			if n.debugID == nil && n.dist == s.source.dist && n.name == *s.source.mapName {
+			if n.debugID == nil && n.bundle == s.source.bundle && n.dist == s.source.dist && n.name == *s.source.mapName {
 				s.mapped = &names[i]
 			}
 		}

@@ -32,7 +32,7 @@ const (
 
 const WriteOrganization = "org:write"
 
-var scopes = []string{ReadMembers, WriteMembers, AdminMembers, ReadOrganization, WriteOrganization, ReadProjects, ManageReleases, WriteProjects, AdminProjects, ReadEvents, WriteEvents, AdminEvents}
+var scopes = []string{ReadTeams, WriteTeams, AdminTeams, ReadMembers, WriteMembers, AdminMembers, ReadOrganization, WriteOrganization, ReadProjects, ManageReleases, WriteProjects, AdminProjects, ReadEvents, WriteEvents, AdminEvents}
 
 // Token lets a program use the public API for its user.
 type Token struct {
@@ -147,16 +147,16 @@ func (s *Service) Public(mux httpapi.Registrar, route, scope string, next httpap
 		}
 		if strings.EqualFold(kind, "Bearer") {
 			err = s.db.QueryRow(r.Context(), `
-				select t.scopes, coalesce(o.membership,0), u.id, u.email, u.name, o.role, o.id, o.name, o.slug
+				select t.scopes, coalesce(o.open_membership,false), coalesce(o.membership,0), u.id, u.email, u.name, o.role, o.id, o.name, o.slug
 				from api_tokens t join users u on u.id = t.user_id
 				left join lateral (
-					select o.id, o.name, o.slug, m.role, m.id as membership from members m join organizations o on o.id = m.organization_id
+					select o.id, o.name, o.slug, o.open_membership, m.role, m.id as membership from members m join organizations o on o.id = m.organization_id
 					where m.user_id = u.id and ($2 = '' or o.slug = $2 or o.id::text = $2 or o.id = (select organization_id from organization_aliases where slug = $2))
 					and ($3::bigint = 0 or o.id = (select p.organization_id from issues i join projects p on p.id = i.project_id where i.id = $3::bigint))
 					order by o.slug = $2 desc, m.created_at limit 1
 				) o on true
 				where t.token_hash = $1`, hashToken(strings.TrimSpace(secret)), org, issue).
-				Scan(&granted, &m.ID, &m.UserID, &m.Email, &m.Name, &role, &id, &name, &slug)
+				Scan(&granted, &m.OpenMembership, &m.ID, &m.UserID, &m.Email, &m.Name, &role, &id, &name, &slug)
 		}
 		if errors.Is(err, pgx.ErrNoRows) {
 			return httpapi.Fail(http.StatusUnauthorized, "The API token is not valid. Create a token in Failsafe and set SENTRY_AUTH_TOKEN")
@@ -167,7 +167,9 @@ func (s *Service) Public(mux httpapi.Registrar, route, scope string, next httpap
 		orgRead := scope == ReadOrganization && slices.Contains(granted, WriteOrganization)
 		memberScope := scope == ReadMembers && slices.Contains(granted, WriteMembers) ||
 			(scope == ReadMembers || scope == WriteMembers) && slices.Contains(granted, AdminMembers)
-		if scope != "" && !memberScope && !orgRead && !slices.Contains(granted, scope) && !higherProjectScope(granted, scope) && !higherEventScope(granted, scope) {
+		teamScope := scope == ReadTeams && slices.Contains(granted, WriteTeams) ||
+			(scope == ReadTeams || scope == WriteTeams) && slices.Contains(granted, AdminTeams)
+		if scope != "" && !teamScope && !memberScope && !orgRead && !slices.Contains(granted, scope) && !higherProjectScope(granted, scope) && !higherEventScope(granted, scope) {
 			return httpapi.Fail(http.StatusForbidden, fmt.Sprintf("The API token does not have the scope %s", scope))
 		}
 		if id == nil && route != "GET /api/0/organizations/" && route != "POST /api/0/organizations/" && route != "GET /api/0/" && route != "GET /api/0/users/me/" && route != "GET /api/0/users/" {

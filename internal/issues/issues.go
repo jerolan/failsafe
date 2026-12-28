@@ -2,6 +2,7 @@
 package issues
 
 import (
+	"context"
 	"encoding/hex"
 	"errors"
 	"fmt"
@@ -84,7 +85,8 @@ func (s *Service) Register(mux httpapi.Registrar) {
 
 // An issue has no events if two different events with one ID arrived at the
 // same time.
-const selectIssues = `
+func selectIssues(ctx context.Context) string {
+	return `
 	select i.id, n.number, i.title, i.culprit, i.level, i.status, p.id, p.name, p.slug, i.event_count, i.first_seen, i.last_seen, i.regressed_at,
 		exists(select from issue_moves where source=i.id or destination=i.id),
 		coalesce(f.kind,''), case when f.kind='next' then coalesce((
@@ -92,9 +94,10 @@ const selectIssues = `
 			where rp.project_id=f.project_id and r.created_at>f.created_at
 			order by r.created_at,r.id limit 1),'') else coalesce(f.version,'') end,
 		(select count(*) from issue_comments where issue_id=i.id)
-	from issues i join issue_numbers n on n.issue_id = i.id join active_projects p on p.id = i.project_id
+	from issues i join issue_numbers n on n.issue_id = i.id join ` + identity.Projects(ctx) + ` p on p.id = i.project_id
 	left join issue_resolutions f on f.issue_id=i.id
 	where p.organization_id = $1 and i.event_count > 0 `
+}
 
 func scan(row pgx.CollectableRow) (i Issue, err error) {
 	var number int64
@@ -124,13 +127,13 @@ func (s *Service) lookup(r *http.Request, key string) (Issue, error) {
 	id, err := strconv.ParseInt(key, 10, 64)
 	var rows pgx.Rows
 	if err == nil {
-		rows, err = s.db.Query(r.Context(), selectIssues+"and i.id = coalesce((select redirected_to from issue_numbers where issue_id = $2), $2)", org, id)
+		rows, err = s.db.Query(r.Context(), selectIssues(r.Context())+"and i.id = coalesce((select redirected_to from issue_numbers where issue_id = $2), $2)", org, id)
 	} else {
 		slug, number := parseNumber(key)
 		if number == 0 {
 			return Issue{}, httpapi.ErrNotFound
 		}
-		rows, err = s.db.Query(r.Context(), selectIssues+byNumber, org, number, slug)
+		rows, err = s.db.Query(r.Context(), selectIssues(r.Context())+byNumber, org, number, slug)
 	}
 	if err != nil {
 		return Issue{}, err
@@ -199,11 +202,14 @@ func (s *Service) setStatus(r *http.Request, ids []int64, status string, details
 	// order as ingestion, even if the client sent the IDs in reverse.
 	ctx := r.Context()
 	return pgx.BeginFunc(ctx, s.db, func(tx pgx.Tx) error {
+		if err := identity.LockAccess(ctx, tx, identity.WriteEvents); err != nil {
+			return err
+		}
 		if _, err := tx.Exec(ctx, lockForChange); err != nil {
 			return err
 		}
 		rows, err := tx.Query(ctx, `
-			select i.id from issues i join active_projects p on p.id = i.project_id
+			select i.id from issues i join `+identity.Projects(r.Context())+` p on p.id = i.project_id
 			where p.organization_id = $1 and i.id = any($2) and i.event_count > 0
 				and ($3::bigint = 0 or p.id = $3)
 			order by i.id for no key update of i`, identity.From(ctx).Organization.ID, ids, project)
@@ -352,7 +358,7 @@ func (s *Service) page(r *http.Request, after, before string) (Page, error) {
 		return Page{}, err
 	}
 	rows, err := s.db.Query(r.Context(), fmt.Sprintf("%s%s order by %s %s, i.id %s limit %d",
-		selectIssues, find.where.String(), sort.column, direction, direction, pageSize+1), find.args...)
+		selectIssues(r.Context()), find.where.String(), sort.column, direction, direction, pageSize+1), find.args...)
 	if err != nil {
 		return Page{}, err
 	}
@@ -382,7 +388,7 @@ func (s *Service) environments(w http.ResponseWriter, r *http.Request) error {
 		return httpapi.Write(w, http.StatusOK, []string{})
 	}
 	rows, err := s.db.Query(r.Context(), `
-		select distinct e.name from project_environments e join active_projects p on p.id = e.project_id
+		select distinct e.name from project_environments e join `+identity.Projects(r.Context())+` p on p.id = e.project_id
 		where not e.is_hidden and p.organization_id = $1 and ($2 = '' or p.slug = $2)
 		order by 1 limit 1000`, identity.From(r.Context()).Organization.ID, project)
 	if err != nil {
