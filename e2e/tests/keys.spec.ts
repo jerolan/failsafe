@@ -217,8 +217,8 @@ test("a different account's credential cannot finish the password step", async (
 
 test("TOTP and keys preserve each other's recovery codes across upgrade", async ({ database, page }) => {
   const config = { ...env, FAILSAFE_MFA_KEY: randomBytes(32).toString("base64") };
-  // For a rolling upgrade, point this at the image built from 59da76e.
-  const old = await Server.start(database, { env: config, image: process.env.FAILSAFE_MFA_ANCESTOR });
+  // The last version before security keys.
+  const old = await Server.start(database, { env: config, image: "ghcr.io/jerolan/failsafe:e81b3e86706f8b2caa1757c3b783f6ac7c37f8c0" });
   const initial = (await setUp(old)).cookie;
   const { secret } = await (await send(old, initial, "/internal/mfa/setup")).json();
   const result = await send(old, initial, status + "/totp", { code: otp(secret, Math.floor(Date.now() / 30000) - 1) });

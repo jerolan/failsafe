@@ -62,7 +62,7 @@ test("project visibility survives new events on another replica and preserves sa
 });
 
 test("an upgrade discovers old tags, follows a renamed project and cleans up on deletion", async ({ database }) => {
-  const old = await Server.start(database, { image: process.env.FAILSAFE_PUBLISHED_IMAGE ?? "ghcr.io/jerolan/failsafe:b7d68d6669ee49457e1653649580e2bb30008689" });
+  const old = await Server.start(database, { image: "ghcr.io/jerolan/failsafe:b7d68d6669ee49457e1653649580e2bb30008689" });
   const session = await setUp(old);
   const shop = await createProject(old, session);
   const send = async (environment: string) => {

@@ -112,8 +112,9 @@ test("concurrent join, leave and deletion cannot restore a grant", async ({ serv
   expect(await database.sql("select count(*) from projects")).toBe("1");
 });
 
-test("a published replica can still create projects after migration", async ({ database }) => {
-  const old = await Server.start(database, { image: process.env.FAILSAFE_PUBLISHED_IMAGE ?? "ghcr.io/jerolan/failsafe:main" });
+test("a replica from before teams can still create projects after migration", async ({ database }) => {
+  // The last version before teams.
+  const old = await Server.start(database, { image: "ghcr.io/jerolan/failsafe:e81b3e86706f8b2caa1757c3b783f6ac7c37f8c0" });
   const session = await setUp(old);
   await createProject(old, session);
   const current = await Server.start(database);

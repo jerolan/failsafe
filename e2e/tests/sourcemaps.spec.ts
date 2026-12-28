@@ -529,7 +529,8 @@ for (const debug of [true, false]) test(`independent uploads by project: ${debug
 });
 
 test("independent uploads: a version of a hidden project accepts files, but no change of its data", async ({ database, page }) => {
-  const old = await Server.start(database, { image: process.env.FAILSAFE_PUBLISHED_IMAGE ?? "ghcr.io/jerolan/failsafe:main" });
+  // The last version before teams.
+  const old = await Server.start(database, { image: "ghcr.io/jerolan/failsafe:e81b3e86706f8b2caa1757c3b783f6ac7c37f8c0" });
   const { session, token, project } = await prepare(old);
   const worker = await createProject(old, session, "", "Worker");
   const folder = await buildMinifiedApp();
@@ -558,7 +559,8 @@ test("independent uploads: a version of a hidden project accepts files, but no c
 });
 
 test("independent uploads: warn before disabling legacy debug IDs", async ({ database, page, context }) => {
-  const old = await Server.start(database, { image: process.env.FAILSAFE_PUBLISHED_IMAGE ?? "ghcr.io/jerolan/failsafe:main" });
+  // The last version before teams.
+  const old = await Server.start(database, { image: "ghcr.io/jerolan/failsafe:e81b3e86706f8b2caa1757c3b783f6ac7c37f8c0" });
   const cookie = await logIn(old, context);
   await createProject(old, { cookie });
   const token = await createToken(old, { cookie }, scope);
