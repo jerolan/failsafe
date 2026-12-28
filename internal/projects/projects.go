@@ -154,9 +154,6 @@ func (s *Service) create(w http.ResponseWriter, r *http.Request) error {
 	}
 	for attempt := 1; attempt <= 100; attempt++ {
 		slug := base
-		if attempt > 1 {
-			slug = fmt.Sprintf("%s-%d", base, attempt)
-		}
 		err := pgx.BeginFunc(ctx, s.db, func(tx pgx.Tx) error {
 			if err := identity.LockAccess(ctx, tx, identity.WriteProjects); err != nil {
 				return err
@@ -173,6 +170,16 @@ func (s *Service) create(w http.ResponseWriter, r *http.Request) error {
 			}
 			if err != nil {
 				return err
+			}
+			if input.Slug == "" {
+				// Take the first free number in one query. Another request can take it first; then try again.
+				err := tx.QueryRow(ctx, `select c.slug from generate_series(1, (select count(*)+1 from projects where organization_id=$1)) n
+					cross join lateral (select case n when 1 then $2::text else $2::text||'-'||n end as slug) c
+					where not exists (select from projects p where p.organization_id=$1 and p.slug=c.slug) order by n limit 1`,
+					organizationID, base).Scan(&slug)
+				if err != nil {
+					return err
+				}
 			}
 			var id int64
 			err = tx.QueryRow(ctx, `insert into projects (organization_id, name, slug, platform) values ($1,$2,$3,$4) returning id`, organizationID, name, slug, input.Platform).Scan(&id)
