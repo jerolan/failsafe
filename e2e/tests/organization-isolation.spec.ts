@@ -112,7 +112,9 @@ const noObject = [
   "GET /internal/teams", "POST /internal/teams", `GET ${org}/teams`, `POST ${org}/teams`,
   // Account and user-scoped credentials (tokens belong to a user across organizations).
   "GET /internal/session", "POST /internal/login", "POST /internal/logout", "POST /internal/setup",
-  "POST /internal/register", "POST /internal/confirm-email", "POST /internal/resend-confirmation",
+  "GET /api/0/users/{account}/emails", "POST /api/0/users/{account}/emails", "PUT /api/0/users/{account}/emails",
+  "DELETE /api/0/users/{account}/emails", "POST /api/0/users/{account}/emails/confirm",
+  "POST /internal/recover", "POST /internal/register", "POST /internal/confirm-email", "POST /internal/resend-confirmation",
   "POST /internal/keys/start", "POST /internal/keys", "PUT /internal/keys/{key}", "DELETE /internal/keys/{key}",
   "POST /internal/login/key", "POST /internal/passkey/start", "POST /internal/passkey",
   "POST /internal/mfa/setup", "POST /_allauth/browser/v1/auth/2fa/authenticate",
@@ -209,13 +211,13 @@ for (const closed of [false, true]) test(closed ? "each route isolates closed pr
     const destination = await fetch(`${server.url}/internal/session?from=/issues/${issue.id}`, { headers: session });
     expect((await destination.json()).destination).toBe("");
     for (const route of noObject.filter(route => route.startsWith("GET "))) {
-      const path = route.slice(4).replace("{org}", active);
+      const path = route.slice(4).replace("{org}", active).replace("{account}", "me");
       let response = await request(active, path);
       if (path.startsWith("/api/0/accept/")) {
         expect(response.status).toBe(404);
         continue;
       }
-      if (path === "/_allauth/browser/v1/account/authenticators") {
+      if (path === "/_allauth/browser/v1/account/authenticators" || path === "/api/0/users/me/emails") {
         expect(response.status, path).toBe(401);
         response = await fetch(server.url + path, { headers: { cookie: session.cookie, "X-Organization": active } });
       }

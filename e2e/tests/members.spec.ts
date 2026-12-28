@@ -56,8 +56,10 @@ function changes() {
   add("POST", "/internal/alert-rules");
   add("PUT DELETE", "/internal/alert-rules/{rule}");
   add("POST", "/internal/alert-tests");
+  add("POST PUT DELETE", "/api/0/users/{account}/emails");
+  add("POST", "/api/0/users/{account}/emails/confirm");
   // These account operations do not require an organization role.
-  for (const path of ["/internal/register", "/internal/confirm-email", "/internal/resend-confirmation", "/internal/setup", "/internal/login", "/internal/logout", "/internal/organizations", "/api/0/organizations", "/internal/tokens"]) add("POST", path);
+  for (const path of ["/internal/recover", "/internal/register", "/internal/confirm-email", "/internal/resend-confirmation", "/internal/setup", "/internal/login", "/internal/logout", "/internal/organizations", "/api/0/organizations", "/internal/tokens"]) add("POST", path);
   add("DELETE", "/internal/tokens/{id}");
   for (const [teams, team, people, projects] of [
     ["/internal/teams", "/internal/teams/{team}", "/internal/members", "/internal/projects/{project}"],
@@ -97,7 +99,7 @@ test("every mutation checks the current role before decoding or looking up a mis
     await database.sql(`update members set role='${role}'; delete from rate_limits`);
     for (const [route, minimum] of routes) {
       const [method, pattern] = route.split(" ") as [string, string];
-      const path = pattern.replace("{org}", "acme").replaceAll(/\{\w+\}/g, "99999");
+      const path = pattern.replace("{account}", "me").replace("{org}", "acme").replaceAll(/\{\w+\}/g, "99999");
       const response = await fetch(server.url + path, { method, headers: {
         "X-Organization": "acme", ...(path.startsWith("/api") && !path.startsWith("/api/0/users/me") ? { authorization: `Bearer ${token}` } : path.endsWith("/logout") ? {} : session),
       }, body: method === "DELETE" ? undefined : "{" });

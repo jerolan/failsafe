@@ -72,7 +72,7 @@ The current behavior of Sentry decides how each feature behaves. Where it differ
 | Feature | Status | Test |
 | --- | --- | --- |
 | Registration and email confirmation | in progress | [registration](../e2e/tests/registration.spec.ts) |
-| Password reset | pending | |
+| Password reset | in progress | |
 | Profile, several email addresses, and preferences | in progress | [profile](../e2e/tests/profile.spec.ts) |
 | Create, edit, and delete several organizations | in progress | [organizations](../e2e/tests/organizations.spec.ts), [organization-isolation](../e2e/tests/organization-isolation.spec.ts) |
 | Invite members and assign roles | published | [members](../e2e/tests/members.spec.ts), [invitations](../e2e/tests/invitations.spec.ts) |

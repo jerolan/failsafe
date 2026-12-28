@@ -100,6 +100,7 @@ func (s *Service) SetupCode(ctx context.Context) (string, error) {
 // Register adds the routes that work without a session.
 func (s *Service) Register(mux httpapi.Registrar) {
 	s.registerOperator(mux)
+	mux.Handle("POST /internal/recover", http.NewCrossOriginProtection().Handler(httpapi.Handler(s.recoverPassword)))
 	mux.Handle("POST /internal/register", http.NewCrossOriginProtection().Handler(httpapi.Handler(s.registerUser)))
 	mux.Handle("POST /internal/confirm-email", httpapi.Handler(s.confirmEmail))
 	mux.Handle("POST /internal/resend-confirmation", s.account(s.resendConfirmation))
@@ -307,7 +308,7 @@ func (s *Service) postLogin(w http.ResponseWriter, r *http.Request) error {
 		return httpapi.Fail(http.StatusBadRequest, "The email or password is not correct")
 	}
 
-	return s.beginLogin(w, r, userID, hash)
+	return s.beginLogin(w, r, userID, hash, email)
 }
 
 func (s *Service) postLogout(w http.ResponseWriter, r *http.Request) error {

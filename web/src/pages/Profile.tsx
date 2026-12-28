@@ -22,8 +22,8 @@ export function Profile({ member }: { member: Member }) {
   });
   return <div className="narrow profile">
     <h1>Profile</h1>
-    <p>{member.email}</p>
-    <EmailStatus member={member} />
+    <Addresses member={member} />
+    <h2>Preferences</h2>
     <form onSubmit={form.onSubmit} onChange={() => setSaved(false)}>
       <Field label="Display name" name="name" defaultValue={member.name} maxLength={255} error={form.errorFor("name")} />
       <Field label="Time zone" name="timezone" list="zones" defaultValue={o.timezone} placeholder="Browser time zone" error={form.errorFor("timezone")} />
@@ -88,5 +88,52 @@ function Sessions({ email }: { email: string }) {
     {end.error && <ErrorMessage error={end.error} />}
     {list.data?.map(s => <p key={s.id}><ExactTime at={s.started} /> · {s.current ? "This browser" :
       <button className="link" disabled={end.isPending} onClick={() => end.mutate(s.id)}>End session</button>}</p>)}
+  </section>;
+}
+
+interface Address {
+  email: string;
+  isPrimary: boolean;
+  isVerified: boolean;
+}
+
+function Addresses({ member }: { member: Member }) {
+  const path = "/api/0/users/me/emails/";
+  const client = useQueryClient();
+  const list = useQuery({ queryKey: ["addresses", member.email], queryFn: () => api<Address[]>(path) });
+  const [message, setMessage] = useState("");
+  const [value, setValue] = useState("");
+  const change = useMutation({
+    mutationFn: ({ email, method }: { email: string; method: string }) =>
+      api(method === "resend" ? path + "confirm/" : path, { method: method === "resend" ? "POST" : method, body: { email } }),
+    onMutate: () => setMessage(""),
+    onSuccess: async (_, { method }) => {
+      if (method === "POST") setValue("");
+      if (method === "PUT") await client.invalidateQueries({ queryKey: ["session"] });
+      await list.refetch();
+      setMessage(method === "PUT" ? "Primary address changed." : method === "DELETE" ? "Address removed." : "Confirmation email queued. Only the latest link works, for 48 hours.");
+    },
+  });
+  return <section>
+    <h2>Email addresses</h2>
+    <p style={{ overflowWrap: "anywhere" }}>{member.email} · Primary</p>
+    <EmailStatus member={member} />
+    {!member.mail && <p>Adding an address or changing your primary address requires SMTP. Ask your server operator to configure it.</p>}
+    {member.mail && member.confirmed && <p>Use your primary address to sign in and reset your password. Changing it ends other sessions, cancels reset links and notifies the old address.</p>}
+    {list.error && <ErrorMessage error={list.error} />}
+    {list.data?.filter(a => !a.isPrimary).map(({ email, isVerified }) => <div key={email} role="group" aria-label={email}>
+      <p style={{ overflowWrap: "anywhere" }}>{email} · {isVerified ? "Confirmed" : "Unconfirmed"}</p>
+      {member.mail && <button disabled={change.isPending} onClick={() => change.mutate({ email, method: isVerified ? "PUT" : "resend" })}>{isVerified ? "Make primary" : "Resend confirmation"}</button>}{" "}
+      <button disabled={change.isPending} onClick={() => change.mutate({ email, method: "DELETE" })}>Remove address</button>
+    </div>)}
+    {member.mail && member.confirmed && <form onSubmit={event => {
+      event.preventDefault();
+      change.mutate({ email: value, method: "POST" });
+    }}>
+      <Field label="Additional email" name="email" type="email" required maxLength={254} value={value} onChange={event => setValue(event.target.value)} />
+      <button disabled={change.isPending}>Add address</button>
+    </form>}
+    {change.error && <ErrorMessage error={change.error} />}
+    {message && <p role="status">{message}</p>}
   </section>;
 }

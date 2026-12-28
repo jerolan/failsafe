@@ -1,3 +1,4 @@
+import { Smtp } from "../smtp.ts";
 import { AxeBuilder } from "@axe-core/playwright";
 import { readFile } from "node:fs/promises";
 import type { Page } from "@playwright/test";
@@ -91,6 +92,23 @@ test("axe finds no accessibility problem on any screen", async ({ server, page, 
   await page.goto(open.url + "/register");
   await expect(page.getByRole("heading", { name: "Register" })).toBeVisible();
   found.push(...await check(page, "/register"));
+  const smtp = await Smtp.start();
+  try {
+    const mail = await Server.start(database, smtp.options());
+    await page.goto(mail.url + "/login");
+    await page.getByRole("button", { name: "Forgot password?" }).click();
+    found.push(...await check(page, "password recovery"));
+    await page.request.post(mail.url + "/internal/login", { data: owner });
+    await page.request.post(mail.url + "/internal/resend-confirmation", { data: {} });
+    await expect.poll(() => smtp.mails.length).toBe(1);
+    const token = new URL(smtp.mails[0]!.mail.text!.match(/https?:\/\/\S+/)![0]).hash.slice(1);
+    expect((await page.request.post(mail.url + "/internal/confirm-email", { data: { token } })).status()).toBe(204);
+    await page.goto(mail.url + "/profile");
+    await page.getByLabel("Additional email").fill("extra@example.com");
+    await page.getByRole("button", { name: "Add address" }).click();
+    await expect(page.getByRole("button", { name: "Resend confirmation" })).toBeVisible();
+    found.push(...await check(page, "additional addresses"));
+  } finally { await smtp.stop(); }
   expect(found).toEqual([]);
 });
 

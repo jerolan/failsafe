@@ -1,3 +1,4 @@
+// GlitchTip uses allauth path keys. Recovery here uses fragments, operator fallback and clears unverified credentials (recovery.spec.ts).
 // Unlike GlitchTip, registration defaults to closed even on a new server. Setup requires the operator code. See registration.spec.ts.
 // GlitchTip 7 delegates instance administration to Django and exposes public
 // settings. Failsafe uses session-only operator pages and a fixed state summary.
@@ -77,6 +78,15 @@ const ingest: Record<string, Partial<Observation> & { why: string }> = {
 };
 
 const decisions = {
+  addresses: {
+    pending: "List pending addresses like GlitchTip, unlike Sentry signed additions. Give the same response for other accounts’ addresses to prevent enumeration. Only mailbox proof can claim a secondary.",
+    unique: "Reserve primary logins even before confirmation for upgrade compatibility. Unlike Sentry, confirmed secondaries also exclude registration and confirmation by other accounts.",
+    security: "Require a recent browser session, a confirmed primary and SMTP for additions and switches. This keeps unproven accounts out of invitations by alias and guarantees a queued notice. Use Sentry 400 for protected changes.",
+    proof: "Keep single-use 48-hour links and the existing confirmation page. Reject replay instead of Sentry’s idempotent success. Limit changes by IP and user because accounts can lack an organization.",
+    invite: "Allow the login or a confirmed secondary, even for copied invitations. Sentry permits an existing signed-in account; forwarding must not grant access here.",
+    authors: "Sentry resolves commit authors through verified mailboxes. Failsafe displays repository metadata without linking authors to accounts, so an added address cannot expose a member identity.",
+    login: "Keep login, operator lookup and recovery on the primary. A secondary never authenticates or receives a password link. Failsafe has no separate Sentry username or per-project mailbox preference.",
+  },
   // GlitchTip has no recorded invitation cases. invitations.spec.ts exercises these decisions.
   invitations: {
     existingAccount: "Require full login and the invited address: forwarding a link must not admit another account.",
@@ -89,7 +99,9 @@ const decisions = {
 test("Failsafe answers, stores, and groups like GlitchTip", async ({ server, database }) => {
   const session = await setUp(server);
   const projects = [];
-  for (let i = 0; i <= (await cases()).length; i++) projects.push(await createProject(server, session));
+  // One project for each case, and one more. The cases take time to build.
+  const { length } = await cases();
+  for (let i = 0; i <= length; i++) projects.push(await createProject(server, session));
   const observed = await observe(
     projects.map((project) => dsnFor(project, server)),
     async () => {

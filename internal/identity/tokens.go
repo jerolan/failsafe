@@ -86,8 +86,11 @@ func (s *Service) createToken(w http.ResponseWriter, r *http.Request) error {
 	secret := make([]byte, 32)
 	_, _ = rand.Read(secret) // It never returns an error.
 	text := hex.EncodeToString(secret)
-	err := s.db.QueryRow(r.Context(), "insert into api_tokens (user_id, name, token_hash, scopes) select id, $2, $3, $4 from users where id=$1 and not suspended for share returning id, created_at",
-		From(r.Context()).UserID, token.Name, hashToken(text), token.Scopes).Scan(&token.ID, &token.CreatedAt)
+	cookie, _ := r.Cookie(sessionCookie)
+	err := s.db.QueryRow(r.Context(), `with actor as materialized (select id from users where id=$1 and not suspended for share)
+		insert into api_tokens (user_id, name, token_hash, scopes) select a.id,$2,$3,$4 from actor a join sessions s on s.user_id=a.id
+		where s.token_hash=$5 and s.expires_at>clock_timestamp() for share of s returning id, created_at`,
+		From(r.Context()).UserID, token.Name, hashToken(text), token.Scopes, hashToken(cookie.Value)).Scan(&token.ID, &token.CreatedAt)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return httpapi.Fail(401, "Log in to continue")
 	}
