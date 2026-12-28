@@ -107,6 +107,7 @@ func serve() error {
 	defer store.Close()
 
 	identities := identity.New(pool, cfg.URL, cfg.MFAKey, cfg.EnableOrganizationCreation)
+	identities.Mailer = cfg.Email
 	setupCode, err := identities.SetupCode(ctx)
 	if err != nil {
 		return err
