@@ -6,6 +6,8 @@ import { cases, type Observation, observe, releases, type Resolved, searches, so
 /** Failsafe differs from GlitchTip here on purpose. */
 // Membership follows Sentry: no primary owner or set_owner, no changing your own
 // role, and the last owner or manager must remain (members.spec.ts).
+// Profile updates merge validated options. Only sessions can write. Operators can issue
+// single-use links without email and users can revoke active sessions (profile.spec.ts).
 // GlitchTip accepts only name. Like Sentry, owners can change the slug too;
 // old organization addresses redirect (organizations.spec.ts).
 // Archived events retain navigation and tags through PostgreSQL indexes. Each

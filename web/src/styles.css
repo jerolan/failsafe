@@ -1090,3 +1090,9 @@ small .regression {
   max-width: 800px;
   align-items: start;
 }
+
+:root[data-theme="light"] { color-scheme: light; }
+:root[data-theme="dark"] { color-scheme: dark; }
+.profile { padding-top: 24px; overflow-wrap: anywhere; }
+.profile h2 { margin-top: 12px; }
+.profile section p { margin-top: 8px; }

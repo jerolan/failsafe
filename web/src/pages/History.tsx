@@ -1,3 +1,4 @@
+import { usePreferences } from "../preferences";
 import { useQuery } from "@tanstack/react-query";
 import { useState } from "react";
 import { Link, useParams, useSearchParams } from "react-router";
@@ -77,14 +78,14 @@ function line(f: Frame, platform: string) {
   return `  ${source}${f.line ? `, line ${f.line}` : ""}${!python && f.column ? `, col ${f.column}` : ""}${f.function ? `, in ${fn}` : ""}${python && f.code ? `\n    ${f.code.trim()}` : ""}`;
 }
 
-function trace(event: Event) {
-  const python = event.platform === "python";
+function trace(event: Event, order: number) {
+  const last = order === 1 || (order === -1 && event.platform === "python");
   const errors = (event.exceptions ?? []).map(error => {
     const summary = [error.type, error.value].filter(Boolean).join(": ");
     const frames = (error.frames ?? []).map(f => line(f, event.platform));
-    return (python ? ["Traceback (most recent call last):", ...frames.reverse(), summary] : [summary, ...frames]).filter(Boolean).join("\n");
+    return (last ? [event.platform === "python" ? "Traceback (most recent call last):" : "", ...frames.reverse(), summary] : [summary, ...frames]).filter(Boolean).join("\n");
   });
-  return python ? errors.reverse().join("\n\nThe above exception was the direct cause of the following exception:\n\n") : errors.join("\nCaused by: ");
+  return last ? errors.reverse().join("\n\nThe above exception was the direct cause of the following exception:\n\n") : errors.join("\nCaused by: ");
 }
 
 function CopyText({ label, text }: { label: string; text: string }) {
@@ -104,11 +105,12 @@ function CopyText({ label, text }: { label: string; text: string }) {
 
 export function Evidence({ path, event }: { path: string; event: Event }) {
   const [open, setOpen] = useState(false);
+  const { stacktraceOrder } = usePreferences();
   const [raw, setRaw] = useState(false);
   const json = useQuery({ queryKey: ["issue", path, event.id, "json"], enabled: open,
     queryFn: ({ signal }) => api<object>(`${path}/events/${event.id}/json`, { signal }) });
   return <>
-    {!!event.exceptions?.length && <details onToggle={e => setRaw(e.currentTarget.open)}><summary>Raw stack trace</summary>{raw && <CopyText label="raw stack trace" text={trace(event)} />}</details>}
+    {!!event.exceptions?.length && <details onToggle={e => setRaw(e.currentTarget.open)}><summary>Raw stack trace</summary>{raw && <CopyText label="raw stack trace" text={trace(event, stacktraceOrder)} />}</details>}
     <details onToggle={e => setOpen(e.currentTarget.open)}><summary>Event JSON</summary>
       {open && (json.error ? <ErrorMessage error={json.error} onRetry={() => json.refetch()} /> : json.data ? <CopyText label="event JSON" text={JSON.stringify(json.data, null, 2)} /> : <Loading />)}
     </details>

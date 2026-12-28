@@ -60,7 +60,7 @@ func New(o Options) http.Handler {
 
 	mux.Handle("/api/", notFound)
 	o.Ingest.Register(mux)
-	mux.Handle("/", web.Handler())
+	mux.Handle("/", web.Handler(o.Identity.Theme))
 	return mux
 }
 

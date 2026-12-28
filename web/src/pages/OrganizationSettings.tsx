@@ -10,6 +10,7 @@ export function OrganizationSettings({ session }: { session: Session }) {
   if (!org.slug) return (
     <main className="narrow">
       <h1>No organization yet</h1>
+      <a href="/profile">Profile</a>
       <p>Ask an organization owner to add you to their organization.</p>
       {session.canCreate && <OrganizationForm />}
       <button className="link" onClick={async () => {

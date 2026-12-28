@@ -1,3 +1,4 @@
+import { usePreferences } from "../preferences";
 import { useEffect, useState } from "react";
 
 const units = [
@@ -24,7 +25,7 @@ export function Time({ at }: { at: string }) {
   }, []);
   const date = new Date(at);
   return (
-    <time dateTime={at} title={date.toLocaleString()}>
+    <time dateTime={at} title={usePreferences().format(date)}>
       {ago(date, now)}
     </time>
   );

@@ -54,6 +54,9 @@ function changes() {
   // These account operations do not require an organization role.
   for (const path of ["/internal/setup", "/internal/login", "/internal/logout", "/internal/organizations", "/api/0/organizations", "/internal/tokens"]) add("POST", path);
   add("DELETE", "/internal/tokens/{id}");
+  add("DELETE", "/internal/sessions/{id}");
+  for (const path of ["/internal/reset-password", "/api/0/users/me", "/api/0/users/me/password"]) add("PUT", path);
+  add("POST", "/_allauth/browser/v1/account/password/change");
   return routes;
 }
 
@@ -67,12 +70,13 @@ test("every mutation checks the current role before decoding or looking up a mis
   const roles = ["member", "admin", "manager", "owner"];
   const baseline = new Map<string, number>();
   for (const role of [...roles].reverse()) {
-    await database.sql(`update members set role='${role}'`);
+    // Password routes share five attempts an hour. That limit has its own test.
+    await database.sql(`update members set role='${role}'; delete from rate_limits`);
     for (const [route, minimum] of routes) {
       const [method, pattern] = route.split(" ") as [string, string];
       const path = pattern.replace("{org}", "acme").replaceAll(/\{\w+\}/g, "99999");
       const response = await fetch(server.url + path, { method, headers: {
-        "X-Organization": "acme", ...(path.startsWith("/api") ? { authorization: `Bearer ${token}` } : path.endsWith("/logout") ? {} : session),
+        "X-Organization": "acme", ...(path.startsWith("/api") && !path.startsWith("/api/0/users/me") ? { authorization: `Bearer ${token}` } : path.endsWith("/logout") ? {} : session),
       }, body: method === "DELETE" ? undefined : "{" });
       if (role === "owner") {
         expect([204, 400, 404, 409, 415, 422], route).toContain(response.status);

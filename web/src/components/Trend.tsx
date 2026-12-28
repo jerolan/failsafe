@@ -1,3 +1,4 @@
+import { usePreferences } from "../preferences";
 import type { Issue } from "../api";
 
 export function Period({ value, change, label = "Trend period" }: { label?: string; value: string; change: (period: string) => void }) {
@@ -15,8 +16,8 @@ export function Trend({ stats }: Pick<Issue, "stats">) {
   const counts = points.map(([, count]) => count);
   const total = counts.reduce((a, b) => a + b, 0);
   const peak = Math.max(1, ...counts);
-  const start = new Date(points[0]![0] * 1000).toISOString().slice(0, daily ? 10 : 16).replace("T", " ");
-  const label = `${total} ${total === 1 ? "event" : "events"} in ${daily ? "14 days" : "24 hours"}. Counts per ${daily ? "day" : "hour"} from ${start} UTC: ${counts.join(", ")}`;
+  const start = usePreferences().format(points[0]![0] * 1000, daily ? "day" : "hour");
+  const label = `${total} ${total === 1 ? "event" : "events"} in ${daily ? "14 days" : "24 hours"}. Counts per ${daily ? "day" : "hour"} from ${start}: ${counts.join(", ")}`;
   return <svg className="trend" role="img" aria-label={label} viewBox={`0 0 ${points.length * 6} 26`} preserveAspectRatio="none">
     <title>{label}</title>
     <path d={`M0 25.5 H${points.length * 6}`} stroke="currentColor" />

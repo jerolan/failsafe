@@ -15,8 +15,12 @@ const contentSecurityPolicy = "default-src 'self'; img-src 'self' data:; style-s
 
 // Handler serves the built files, and the application page for each route that
 // the browser handles.
-func Handler() http.Handler {
+func Handler(theme func(*http.Request) string) http.Handler {
 	files, err := fs.Sub(dist, "dist")
+	if err != nil {
+		panic(err)
+	}
+	index, err := fs.ReadFile(files, "index.html")
 	if err != nil {
 		panic(err)
 	}
@@ -45,6 +49,17 @@ func Handler() http.Handler {
 			static.ServeHTTP(w, r)
 			return
 		}
-		http.ServeFileFS(w, r, files, "index.html")
+		header.Set("Content-Type", "text/html; charset=utf-8")
+		header.Set("Cache-Control", "private, no-cache")
+		if name == "reset-password" {
+			header.Set("Referrer-Policy", "no-referrer")
+			header.Set("Cache-Control", "no-store")
+		}
+		page := string(index)
+		if color := theme(r); color == "light" || color == "dark" {
+			page = strings.Replace(page, `content="light dark"`, `content="`+color+`"`, 1)
+			page = strings.Replace(page, `<html `, `<html data-theme="`+color+`" `, 1)
+		}
+		_, _ = w.Write([]byte(page))
 	})
 }

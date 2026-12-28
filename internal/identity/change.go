@@ -1,0 +1,141 @@
+package identity
+
+import (
+	"context"
+	"errors"
+	"net/http"
+	"strconv"
+	"strings"
+	"time"
+
+	"github.com/jackc/pgx/v5"
+
+	"github.com/jerolan/failsafe/internal/httpapi"
+)
+
+// PasswordLink replaces any outstanding link. Fragments stay out of HTTP requests.
+func (s *Service) PasswordLink(ctx context.Context, email string) (string, error) {
+	token := NewToken()
+	tag, err := s.db.Exec(ctx, `insert into password_links(user_id, token_hash, expires_at)
+		select id, $2, now() + interval '1 hour' from users where lower(email) = lower($1) for update
+		on conflict (user_id) do update set token_hash = excluded.token_hash, expires_at = excluded.expires_at`,
+		strings.TrimSpace(email), hashToken(token))
+	if err != nil {
+		return "", err
+	}
+	if tag.RowsAffected() == 0 {
+		return "", errors.New("no user with that email address")
+	}
+	return "/reset-password#" + token, nil
+}
+
+func (s *Service) changePassword(w http.ResponseWriter, r *http.Request) error {
+	ctx := r.Context()
+	member := From(ctx)
+	var id int64
+	if member != nil {
+		id = member.UserID
+		ok, err := s.allow(ctx, "password:"+strconv.FormatInt(id, 10), 5, time.Hour)
+		if err != nil {
+			return err
+		}
+		if !ok {
+			return httpapi.Fail(429, "Too many password changes. Try again in an hour")
+		}
+	}
+	var input struct {
+		Password       string
+		PasswordNew    string
+		PasswordVerify string
+		Token          string
+		Current        string `json:"current_password"`
+		New            string `json:"new_password"`
+	}
+	if err := httpapi.Read(w, r, &input); err != nil {
+		return err
+	}
+	if r.Method == http.MethodPost {
+		// GlitchTip's browser submits the two allauth fields without a confirmation.
+		input.Password, input.PasswordNew, input.PasswordVerify = input.Current, input.New, input.New
+	}
+	if input.PasswordNew != input.PasswordVerify {
+		return httpapi.Invalid("passwordVerify", "The passwords do not match")
+	}
+	invalid := httpapi.Fail(400, "This link is invalid or expired. Ask for another link")
+	var old, email, name string
+	if member == nil {
+		err := s.db.QueryRow(ctx, `select u.id, u.email, u.name from password_links l join users u on u.id=l.user_id
+			where l.token_hash=$1 and l.expires_at>now()`, hashToken(input.Token)).Scan(&id, &email, &name)
+		if errors.Is(err, pgx.ErrNoRows) {
+			return invalid
+		}
+		if err != nil {
+			return err
+		}
+	} else {
+		if err := s.db.QueryRow(ctx, "select password_hash,email,name from users where id=$1", id).Scan(&old, &email, &name); err != nil {
+			return err
+		}
+		correct, err := checkPassword(ctx, input.Password, old)
+		if err != nil {
+			return err
+		}
+		if !correct {
+			return httpapi.Invalid("password", "The current password is not correct")
+		}
+	}
+	if problem := passwordProblem(input.PasswordNew, email, name); problem != "" {
+		field := "passwordNew"
+		if r.Method == http.MethodPost {
+			field = "new_password"
+		}
+		return httpapi.Invalid(field, problem)
+	}
+	hash, err := hashPassword(ctx, input.PasswordNew)
+	if err != nil {
+		return err
+	}
+	var token string
+	err = pgx.BeginFunc(ctx, s.db, func(tx pgx.Tx) error {
+		// Serialize with logins and link issuance. Recheck the credential after waiting.
+		var current string
+		if err := tx.QueryRow(ctx, "select password_hash from users where id=$1 for update", id).Scan(&current); err != nil {
+			return err
+		}
+		if member == nil {
+			tag, err := tx.Exec(ctx, "delete from password_links where user_id=$1 and token_hash=$2 and expires_at>clock_timestamp()", id, hashToken(input.Token))
+			if err != nil {
+				return err
+			}
+			if tag.RowsAffected() == 0 {
+				return invalid
+			}
+		} else {
+			cookie, _ := r.Cookie(sessionCookie)
+			tag, err := tx.Exec(ctx, "delete from sessions where user_id=$1 and token_hash=$2 and expires_at>clock_timestamp()", id, hashToken(cookie.Value))
+			if err != nil {
+				return err
+			}
+			if current != old || tag.RowsAffected() == 0 {
+				return httpapi.Fail(409, "This session has ended. Log in again")
+			}
+		}
+		_, err := tx.Exec(ctx, `with links as (delete from password_links where user_id=$1),
+			ended as (delete from sessions where user_id=$1) update users set password_hash=$2 where id=$1`, id, hash)
+		if err == nil && member != nil {
+			token, err = createSession(ctx, tx, id)
+		}
+		return err
+	})
+	if err != nil {
+		return err
+	}
+	if member != nil {
+		s.setCookie(w, token, int(sessionLifetime.Seconds()))
+		if r.Method == http.MethodPost {
+			return httpapi.Write(w, 200, map[string]any{"status": 200, "meta": map[string]bool{"is_authenticated": true}})
+		}
+	}
+	w.WriteHeader(http.StatusNoContent)
+	return nil
+}

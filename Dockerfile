@@ -23,6 +23,7 @@ FROM gcr.io/distroless/static-debian13:nonroot
 LABEL org.opencontainers.image.source="https://github.com/jerolan/failsafe"
 LABEL org.opencontainers.image.licenses="MIT"
 COPY --from=build /out/failsafe /failsafe
+COPY internal/identity/common-passwords.LICENSE /licenses/common-passwords.LICENSE
 EXPOSE 8000
 HEALTHCHECK --interval=10s --timeout=5s --start-period=60s --start-interval=1s CMD ["/failsafe", "healthcheck"]
 ENTRYPOINT ["/failsafe"]
