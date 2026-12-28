@@ -36,5 +36,7 @@ Automated proof: `cd e2e && npx playwright test access`.
 1. Start a disposable instance with `FAILSAFE_MFA_KEY` set. Sign in as an owner and open Organization.
 2. Add a Google provider with disposable credentials. Verify the callback has a numeric suffix and the secret disappears. Register the callback with the provider before testing login.
 3. Open `/login/acme` in a fresh browser. Check that the provider appears there and stays off `/login`. Check the layout at 360 px in dark mode and on desktop in light mode.
-4. With a real test provider, sign in and verify the organization is the only destination, the sidebar says read-only and Profile and API tokens are absent. Test an explicitly connected member with a local second factor too.
-5. Remove the provider from the owner's browser. Reload the other session and verify access has ended. Compare `/login/acme` with `/login/missing`.
+4. Sign in through Dex. Check the sidebar names the provider. Assign, resolve and comment on an issue. Check Members, assignment history and comments show the provider and mark claims unverified. Make a release token and verify another organization returns 404.
+5. Open Profile and save preferences. With SMTP, confirm a separate address and reset the password. Use the provider again: settings, passwords, addresses and keys must now be protected. Without SMTP, verify Profile explains operator recovery.
+6. Connect an owner with MFA. Check the local challenge and the manager ceiling. Replace the provider secret in a separate ordinary manager session. Verify the callback stays the same and the existing session and token still work.
+7. Remove the provider. Verify the session and token stop working and compare `/login/acme` with `/login/missing`.
