@@ -111,6 +111,7 @@ const noObject = [
   "GET /api/0/accept/{member}/{token}", "POST /api/0/accept/{member}/{token}",
   "GET /internal/teams", "POST /internal/teams", `GET ${org}/teams`, `POST ${org}/teams`,
   // Account and user-scoped credentials (tokens belong to a user across organizations).
+  "POST /internal/oidc/start", "GET /internal/oidc/callback", "DELETE /internal/oidc",
   "GET /internal/session", "POST /internal/login", "POST /internal/logout", "POST /internal/setup",
   "GET /api/0/users/{account}/notifications", "PUT /api/0/users/{account}/notifications",
   "GET /api/0/users/{account}/notifications/alerts", "PUT /api/0/users/{account}/notifications/alerts",
@@ -215,6 +216,11 @@ for (const closed of [false, true]) test(closed ? "each route isolates closed pr
     for (const route of noObject.filter(route => route.startsWith("GET "))) {
       const path = route.slice(4).replace("{org}", active).replace("{account}", "me");
       let response = await request(active, path);
+      if (path === "/internal/oidc/callback") {
+        expect(response.status).toBe(303);
+        expect(response.headers.get("location")).toBe("/login?oidc=failed");
+        continue;
+      }
       if (path.startsWith("/api/0/accept/")) {
         expect(response.status).toBe(404);
         continue;

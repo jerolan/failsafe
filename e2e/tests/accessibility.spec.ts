@@ -94,7 +94,10 @@ test("axe finds no accessibility problem on any screen", async ({ server, page, 
   found.push(...await check(page, "/register"));
   const smtp = await Smtp.start();
   try {
-    const mail = await Server.start(database, smtp.options());
+    const mail = await Server.start(database, smtp.options({ FAILSAFE_URL: "http://localhost:8000", OIDC_ISSUER: "https://login.example.org", OIDC_CLIENT_ID: "failsafe", OIDC_CLIENT_SECRET: "fixture" }));
+    await page.goto(mail.url + "/login?oidc=failed");
+    await expect(page.getByRole("button", { name: "Log in with OpenID Connect" })).toBeVisible();
+    found.push(...await check(page, "OpenID login"));
     await page.goto(mail.url + "/login");
     await page.getByRole("button", { name: "Forgot password?" }).click();
     found.push(...await check(page, "password recovery"));

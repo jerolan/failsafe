@@ -46,8 +46,10 @@ test("pending passwords open no session route", async ({ database }) => {
   for (const route of new Set(routes.trim().split("\n"))) {
     const [method, path] = route.split(" ") as [string, string];
     if ([verify, "/internal/invitation", "/internal/passkey/start", "/internal/passkey", "/internal/login/key", "/internal/login", "/internal/logout", "/internal/setup", "/internal/reset-password"].includes(path)) continue;
-    const r = await fetch(s.url + path.replaceAll(/\{\w+\}/g, "123"), { method, headers });
+    const r = await fetch(s.url + path.replaceAll(/\{\w+\}/g, "123"), { method, headers, redirect: "manual" });
     if (path === "/internal/session") expect((await r.json()).member).toBeNull();
+    else if (path === "/internal/oidc/callback") expect(r.headers.get("location")).toBe("/login?oidc=failed");
+    else if (path === "/internal/oidc/start") expect(r.status).toBe(400);
     else if (["/internal/recover", "/internal/confirm-email", "/internal/register"].includes(path)) expect([400, 403], route).toContain(r.status);
     else if (!path.startsWith("/api/") || path.startsWith("/api/0/users")) expect(r.status, route).toBe(401);
     else expect(r.ok, route).toBe(false);
