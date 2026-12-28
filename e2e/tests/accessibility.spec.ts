@@ -45,6 +45,10 @@ test("axe finds no accessibility problem on any screen", async ({ server, page, 
   };
   for (const path of ["/issues", "/projects", "/feedback", "/alerts", "/releases", "/usage"]) await visit(path, `empty ${path}`);
   await visit("/reset-password#sample");
+  const invitation = await page.request.post(server.url + "/internal/members", { data: { email: "guest@example.com", orgRole: "member" } });
+  const { hash } = new URL((await invitation.json()).inviteLink);
+  await visit("/accept" + hash, "invitation for another address");
+  await visit("/accept#invalid", "invalid invitation");
   const project = await createProject(server, session);
   const dsn = dsnFor(project, server);
   await runSdk("python", "rich", dsn);
@@ -74,6 +78,7 @@ test("axe finds no accessibility problem on any screen", async ({ server, page, 
     await visit(`/organizations/acme${path}`, route);
   }
   await context.clearCookies();
+  await visit("/accept" + hash, "invitation without session");
   await page.goto(`${server.url}/login`);
   await page.getByLabel("Email").fill(owner.email);
   await page.getByLabel("Password").fill("wrong password");

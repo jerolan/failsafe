@@ -38,7 +38,7 @@ import { cases, type Observation, observe, releases, type Resolved, searches, so
 // GlitchTip stores key limits without enforcing them and samples projects randomly.
 // Enforce fixed windows and reserve monthly shares as Sentry does so a loop
 // cannot spend another project's allocation (limits.spec.ts).
-const decisions: Record<string, Partial<Observation> & { why: string }> = {
+const ingest: Record<string, Partial<Observation> & { why: string }> = {
   "envelope without a final slash": { status: 200, issues: ["Case 2 | error | 1"], why: "GlitchTip fails with an internal error" },
   "event of 4 MB": { status: 413, issues: [], why: "Sentry has a limit of 1 MB for an event" },
   "event id is not valid": { issues: ["Case 10 | error | 1"], why: "A new ID keeps an error that GlitchTip drops without a message" },
@@ -69,6 +69,16 @@ const decisions: Record<string, Partial<Observation> & { why: string }> = {
   "group: message with more than one line": { issues: ["Line 1 | error | 1"], why: "Sentry uses the first line as the issue title" },
 };
 
+const decisions = {
+  // GlitchTip has no recorded invitation cases. invitations.spec.ts exercises these decisions.
+  invitations: {
+    existingAccount: "Require full login and the invited address: forwarding a link must not admit another account.",
+    newAccount: "Bind registration to the invited address but leave it unconfirmed: the manager can copy the link without sending email.",
+    inviter: "Recheck current authority at acceptance: a departed or demoted manager must not retain a way to grant access.",
+  },
+  ingest,
+};
+
 test("Failsafe answers, stores, and groups like GlitchTip", async ({ server, database }) => {
   const session = await setUp(server);
   const projects = [];
@@ -83,7 +93,7 @@ test("Failsafe answers, stores, and groups like GlitchTip", async ({ server, dat
     },
   );
   const expected = JSON.parse(await readFile(new URL("../reference/ingest.json", import.meta.url), "utf8")) as Record<string, Observation>;
-  for (const [name, { why: _, ...change }] of Object.entries(decisions)) {
+  for (const [name, { why: _, ...change }] of Object.entries(decisions.ingest)) {
     const decided = { ...expected[name]!, ...change };
     expect(expected[name], `${name} is not a difference anymore`).not.toEqual(decided);
     expected[name] = decided;
