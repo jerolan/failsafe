@@ -10,6 +10,7 @@ test("a member writes safe Markdown, edits in place and deletes", async ({ serve
   page.on("request", request => { if (request.url().includes("leak.invalid")) requests.push(request.url()); });
   await page.setViewportSize({ width: 360, height: 740 });
   await page.goto(`${server.url}/issues`);
+  await expect(page.getByRole("row").filter({ hasText: "Invoice missing" })).not.toContainText("comment");
   await page.getByRole("link", { name: "Invoice missing" }).click();
   const comments = page.getByRole("region", { name: "Comments" });
   const input = comments.getByRole("textbox", { name: "New comment" });
