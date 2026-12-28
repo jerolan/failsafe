@@ -72,7 +72,7 @@ try {
   await page.goto("/issues");
   await page.getByLabel("Email").fill(settings.FAILSAFE_EMAIL!);
   await page.getByLabel("Password").fill(settings.FAILSAFE_PASSWORD!);
-  await page.getByRole("button", { name: "Log in" }).click();
+  await page.getByRole("button", { name: "Log in", exact: true }).click();
   await page.getByRole("link", { name: text }).click();
   await page.getByRole("link", { name: "First" }).click();
   await page.getByRole("link", { name: "Last" }).click();
@@ -89,7 +89,7 @@ try {
   await page.getByText("Resolved", { exact: true }).waitFor();
   console.log("resolved, regression after a new event, and resolved again");
   await page.getByRole("button", { name: "Log out" }).click();
-  await page.getByRole("button", { name: "Log in" }).waitFor();
+  await page.getByRole("button", { name: "Log in", exact: true }).waitFor();
 } finally {
   await browser.close();
 }
