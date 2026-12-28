@@ -31,6 +31,7 @@ type Detail struct {
 	Request     *Request     `json:"request"`
 	Contexts    []Group      `json:"contexts"`
 	Extra       []Field      `json:"extra"`
+	CSP         []Field      `json:"csp"`
 	Packages    []Field      `json:"packages"`
 	// The page has these in other places. The public API returns them.
 	Title       string  `json:"-"`
@@ -177,6 +178,7 @@ type details struct {
 		Data      fields `json:"data"`
 	}] `json:"breadcrumbs"`
 	Extra     fields `json:"extra"`
+	CSP       fields `json:"csp"`
 	Modules   fields `json:"modules"`
 	SDK       fields `json:"sdk"`
 	originals Originals
@@ -225,6 +227,7 @@ func ReadDetail(data, originals []byte) (Detail, error) {
 		Request:    payload.request(),
 		Contexts:   payload.contexts(),
 		Extra:      d.Extra,
+		CSP:        d.CSP,
 		Packages:   d.Modules,
 
 		Transaction: payload.Transaction,

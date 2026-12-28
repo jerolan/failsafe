@@ -43,7 +43,7 @@ func New(db *pgxpool.Pool, store *events.Store, maps *sourcemaps.Service) *Servi
 // Register adds the public routes.
 func (s *Service) Register(mux *http.ServeMux) {
 	mux.Handle("/api/embed/error-page/{$}", httpapi.Handler(s.dialog))
-	for path, receive := range map[string]receiver{"envelope": s.envelope, "store": s.legacy} {
+	for path, receive := range map[string]receiver{"envelope": s.envelope, "store": s.legacy, "security": s.security} {
 		for _, end := range []string{"", "/{$}"} {
 			mux.Handle("/api/{project}/"+path+end, s.handle(receive))
 		}
@@ -64,7 +64,7 @@ type upload struct {
 // have no key.
 type receiver func(r *http.Request, b *body, project int64) (upload, error)
 
-// handle has the rules for both endpoints. Browsers send events from other
+// handle has the rules for ingestion. Browsers send events from other
 // sites, so all answers allow every origin, and also the errors.
 func (s *Service) handle(receive receiver) http.Handler {
 	return httpapi.Handler(func(w http.ResponseWriter, r *http.Request) error {
@@ -100,14 +100,14 @@ func (s *Service) handle(receive receiver) http.Handler {
 		defer claimed.release()
 		body, err := openBody(r, claimed)
 		if err != nil {
-			s.outcomes.record(project, 0, 1)
+			s.outcomes.record(project, 0, 1, 0)
 			return explain(w, err)
 		}
 		defer body.close()
 		sent, err := receive(r, body, project)
 		project = max(project, sent.project)
 		if err != nil {
-			s.outcomes.record(project, body.discarded, 1)
+			s.outcomes.record(project, body.discarded, 1, 0)
 			return explain(w, err)
 		}
 		// The events are complete. A browser often closes its page now, and they
@@ -116,10 +116,10 @@ func (s *Service) handle(receive receiver) http.Handler {
 		defer cancel()
 		id, err := s.save(ctx, sent)
 		if err != nil {
-			s.outcomes.record(project, body.discarded, 1)
+			s.outcomes.record(project, body.discarded, 1, 0)
 			return explain(w, err)
 		}
-		s.outcomes.record(project, body.discarded, 0)
+		s.outcomes.record(project, body.discarded, 0, 0)
 		if id == "" {
 			return httpapi.Write(w, http.StatusOK, struct{}{})
 		}

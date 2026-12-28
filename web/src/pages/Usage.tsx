@@ -11,6 +11,7 @@ interface Totals {
   accepted: number;
   discarded: number;
   refused: number;
+  filtered: number;
 }
 
 export function Usage() {
@@ -26,17 +27,18 @@ export function Usage() {
       <h1>Usage</h1>
       <Period value={period} change={statsPeriod => setParams({ statsPeriod })} />
     </div>
-    <p>Includes the current UTC {period === "14d" ? "day" : "hour"}. Accepted counts stored events. Discarded counts errors the SDK reports dropping. Refused counts failed requests with a valid DSN.</p>
-    <p>Discarded and refused counts are estimates and may take a few seconds to appear.</p>
+    <p>Includes the current UTC {period === "14d" ? "day" : "hour"}. Accepted counts stored events. Discarded counts errors the SDK reports dropping. Refused counts failed requests with a valid DSN and invalid reports in browser batches. Filtered counts CSP reports from known noise sources.</p>
+    <p>Discarded, refused and filtered counts are estimates and may take a few seconds to appear.</p>
     {usage.isError ? <ErrorMessage error={usage.error} onRetry={() => usage.refetch()} />
       : !usage.data ? <Loading /> : !usage.data.length ? <Empty title="No projects yet">Create a project to see usage.</Empty>
       : <table className="list">
-        <thead><tr><th scope="col">Project</th>{["Accepted", "Discarded", "Refused"].map(name => <th key={name} scope="col" className="number">{name}</th>)}</tr></thead>
+        <thead><tr><th scope="col">Project</th>{["Accepted", "Discarded", "Refused", "Filtered"].map(name => <th key={name} scope="col" className="number">{name}</th>)}</tr></thead>
         <tbody>{usage.data.map(row => <tr key={row.slug}>
           <td className="wrap"><Link to={`/projects/${row.slug}`}>{row.name} ({row.slug})</Link></td>
           <td className="number" data-label="Accepted">{row.accepted.toLocaleString("en")}</td>
           <td className="number" data-label="Discarded">{row.discarded.toLocaleString("en")}</td>
           <td className="number" data-label="Refused">{row.refused.toLocaleString("en")}</td>
+          <td className="number" data-label="Filtered">{row.filtered.toLocaleString("en")}</td>
         </tr>)}</tbody>
       </table>}
   </>;

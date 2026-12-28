@@ -46,6 +46,7 @@ type Payload struct {
 	CSP struct {
 		Directive string `json:"effective_directive"`
 		Blocked   string `json:"blocked_uri"`
+		Violated  string `json:"violated_directive"`
 	} `json:"csp"`
 	HPKP         report `json:"hpkp"`
 	ExpectCT     report `json:"expectct"`

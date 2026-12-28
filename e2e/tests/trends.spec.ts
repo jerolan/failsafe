@@ -31,7 +31,7 @@ test("trends and usage survive duplicate delivery and restart", async ({ server,
     expect.objectContaining({ accepted: 1, discarded: 1, refused: 1 }),
   ]);
   await page.getByLabel("Trend period").selectOption("14d");
-  await expect(page.locator("td[data-label]")).toHaveText(["1", "1", "1"]);
+  await expect(page.locator("td[data-label]")).toHaveText(["1", "1", "1", "0"]);
   expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(360);
   await server.kill();
   await server.restart();

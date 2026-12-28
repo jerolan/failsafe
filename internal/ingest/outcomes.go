@@ -12,7 +12,7 @@ type bucket struct {
 	hour    time.Time
 }
 
-type counts struct{ discarded, refused int64 }
+type counts struct{ discarded, refused, filtered int64 }
 
 type outcomes struct {
 	sync.Mutex
@@ -23,8 +23,8 @@ type outcomes struct {
 
 // Never make a sender wait for the database to record a rejection. Limit
 // memory and the size of each flush even if every project sends bad data.
-func (o *outcomes) record(project, discarded, refused int64) {
-	if project == 0 || discarded+refused == 0 {
+func (o *outcomes) record(project, discarded, refused, filtered int64) {
+	if project == 0 || discarded+refused+filtered == 0 {
 		return
 	}
 	key := bucket{project, time.Now().UTC().Truncate(time.Hour)}
@@ -36,6 +36,7 @@ func (o *outcomes) record(project, discarded, refused int64) {
 	}
 	c.discarded += discarded
 	c.refused += refused
+	c.filtered += filtered
 	o.pending[key] = c
 }
 
@@ -68,23 +69,24 @@ func (s *Service) flush() {
 	if len(pending) == 0 {
 		return
 	}
-	var projects, discarded, refused []int64
+	var projects, discarded, refused, filtered []int64
 	var hours []time.Time
 	for k, c := range pending {
 		projects = append(projects, k.project)
 		hours = append(hours, k.hour)
 		discarded = append(discarded, c.discarded)
 		refused = append(refused, c.refused)
+		filtered = append(filtered, c.filtered)
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
 	defer cancel()
 	// A failed commit may have reached PostgreSQL. Retrying could double it.
 	_, err := s.db.Exec(ctx, `insert into ingestion_outcomes as o
-		select p.id, n.hour, n.discarded, n.refused
-		from unnest($1::bigint[], $2::timestamptz[], $3::bigint[], $4::bigint[]) n(project, hour, discarded, refused)
+		select p.id, n.hour, n.discarded, n.refused, n.filtered
+		from unnest($1::bigint[], $2::timestamptz[], $3::bigint[], $4::bigint[], $5::bigint[]) n(project, hour, discarded, refused, filtered)
 		join active_projects p on p.id=n.project order by 1,2 for key share of p
-		on conflict(project_id,bucket) do update set discarded=o.discarded+excluded.discarded, refused=o.refused+excluded.refused`,
-		projects, hours, discarded, refused)
+		on conflict(project_id,bucket) do update set discarded=o.discarded+excluded.discarded, refused=o.refused+excluded.refused, filtered=o.filtered+excluded.filtered`,
+		projects, hours, discarded, refused, filtered)
 	if err != nil {
 		slog.Warn("lost ingestion outcomes", "buckets", len(pending), "error", err)
 	}

@@ -77,7 +77,7 @@ func (p Payload) group(s *Summary, message string) int {
 		case p.Template.File != "" || p.Template.Code != "":
 			app = key("template", p.Template.File, p.Template.Code)
 		case p.CSP.Directive != "":
-			app = key("csp", p.CSP.Directive, p.CSP.Blocked)
+			app = key("csp", p.CSP.Directive, p.cspKey())
 		case p.HPKP.Host != "":
 			app = key("hpkp", p.HPKP.Host)
 		case p.ExpectStaple.Host != "":
