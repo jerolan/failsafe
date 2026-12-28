@@ -25,6 +25,7 @@ type report struct {
 	Issues   []reported
 	Rule     string
 	RuleLink string
+	Settings string
 }
 
 type reported struct {

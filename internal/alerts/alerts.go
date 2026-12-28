@@ -121,7 +121,7 @@ func selectRules(ctx context.Context) string {
 	select r.id, r.name, jsonb_build_object('name', p.name, 'slug', p.slug), r.quantity, r.minutes, r.environments,
 		(select coalesce(jsonb_agg(jsonb_build_object('kind', t.kind, 'address', t.address, 'tags', t.tags, 'zulip', t.zulip) order by t.id), '[]') from alert_recipients t where t.rule_id = r.id),
 		last.created_at,
-		exists (select from alert_deliveries d where d.alert_id = last.id and d.next_attempt_at is null and d.delivered_at is null)
+		exists (select from alert_delivery_history d where d.alert_id = last.id and d.member_due is null and d.next_attempt_at is null and d.delivered_at is null)
 	from alert_rules r
 	join ` + identity.Projects(ctx) + ` p on p.id = r.project_id
 	left join lateral (select a.id, a.created_at from alerts a where a.rule_id = r.id order by a.id desc limit 1) last on true
@@ -225,6 +225,9 @@ func (s *Service) check(ctx context.Context, recipient *Recipient) error {
 		recipient.Zulip = nil
 	}
 	switch recipient.Kind {
+	case "members":
+		recipient.Address = ""
+		return nil
 	case "email":
 		if s.email == nil {
 			return httpapi.Invalid("recipients", sentence(errNoEmail))
@@ -362,9 +365,9 @@ func (s *Service) alerts(w http.ResponseWriter, r *http.Request) error {
 		select a.id, a.created_at, (select count(*) from alert_issues n where n.alert_id = a.id),
 			(select coalesce(jsonb_agg(jsonb_build_object('id', i.id, 'title', i.title) order by i.id), '[]')
 			from (select i.id, i.title from alert_issues n join issues i on i.id = n.issue_id where n.alert_id = a.id order by i.id limit 5) i),
-			(select coalesce(jsonb_agg(jsonb_build_object('id', d.id, 'kind', t.kind, 'address', t.address, 'attempts', d.attempts,
-				'next_attempt_at', d.next_attempt_at, 'delivered_at', d.delivered_at, 'problem', d.problem) order by t.id), '[]')
-			from alert_deliveries d join alert_recipients t on t.id = d.recipient_id where d.alert_id = a.id)
+			(select coalesce(jsonb_agg(jsonb_build_object('id', d.id, 'kind', t.kind, 'address', case when d.member_id is null then t.address else 'Member ' || d.member_id end, 'attempts', d.attempts,
+				'next_attempt_at', coalesce(d.member_due,d.next_attempt_at), 'delivered_at', d.delivered_at, 'problem', d.problem) order by t.id), '[]')
+			from alert_delivery_history d join alert_recipients t on t.id = d.recipient_id where d.alert_id = a.id)
 		from alerts a where a.rule_id = $1 order by a.id desc limit $2`, rule.ID, maxAlerts)
 	if err != nil {
 		return err
@@ -389,6 +392,9 @@ func (s *Service) test(w http.ResponseWriter, r *http.Request) error {
 	if err := s.check(r.Context(), &in.Recipient); err != nil {
 		return err
 	}
+	if in.Kind == "members" {
+		return httpapi.Invalid("recipients", "Test a single email address")
+	}
 	var project int64
 	var id string
 	err := s.db.QueryRow(r.Context(), `select id, gen_random_uuid()::text from `+identity.Projects(r.Context())+` where organization_id = $1 and slug = $2`,
@@ -403,7 +409,7 @@ func (s *Service) test(w http.ResponseWriter, r *http.Request) error {
 	if err != nil {
 		return err
 	}
-	if _, problem := s.send(r.Context(), in.Recipient, id, about); problem != nil {
+	if _, problem := s.send(r.Context(), in.Recipient, id, about, nil); problem != nil {
 		return httpapi.Invalid("recipients", sentence(problem))
 	}
 	w.WriteHeader(http.StatusNoContent)

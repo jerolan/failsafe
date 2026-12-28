@@ -75,6 +75,13 @@ const ingest: Record<string, Partial<Observation> & { why: string }> = {
 };
 
 const decisions = {
+  notifications: {
+    audience: "Keep GlitchTip team membership and default-on project overrides. Recheck access, suspension and preferences before every attempt so departed members cannot receive pending alerts.",
+    mailbox: "Use the login address like GlitchTip, including unconfirmed upgraded accounts. Sentry falls back to the primary address and requires verification for custom notification addresses. We offer no alternate destination.",
+    fixed: "Keep existing fixed destinations independent of subscriptions, including when both routes match. Send a separate message per address for privacy and retry only failed deliveries.",
+    access: "Require a session like other profile settings. Check current project visibility before listing or changing overrides to avoid disclosing private projects.",
+    history: "Show membership numbers instead of private mailboxes. Use a Profile link instead of Sentry signed unsubscribe tokens so changes require a session. Fixed recipients may not have accounts.",
+  },
   addresses: {
     pending: "List pending addresses like GlitchTip, unlike Sentry signed additions. Give the same response for other accounts’ addresses to prevent enumeration. Only mailbox proof can claim a secondary.",
     unique: "Reserve primary logins even before confirmation for upgrade compatibility. Unlike Sentry, confirmed secondaries also exclude registration and confirmation by other accounts.",
