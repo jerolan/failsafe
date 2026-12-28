@@ -34,3 +34,10 @@ Automated proof: `cd e2e && npx playwright test event reference`. The second one
 - The most recent call is at the top.
 - Browser SDKs send only the user agent. The browser and operating system come from it, so their names can differ a little from GlitchTip, for example "Safari" for "Mobile Safari".
 - Values are text exactly as the SDK sent them. `null` is a value too, but a tag that is `null` does not show.
+
+## Follow a short ID and inspect the history
+
+1. After sending the Python example twice, copy the short ID from the issue list. Enter it in Search issues. Check that the issue opens. Open `/issues/<short ID>` too.
+2. Open All tags. Check that `payment` shows `card` twice and 100%. Open All events and search for `payment:card`. Follow the older event.
+3. Expand Raw stack trace. Check both Python exceptions and the call to `charge`. Tab to Copy raw stack trace and press Enter. Check the announced result. Repeat with Event JSON and verify the event ID in the copied text.
+4. Rename the project. Reopen the old address and check the new prefix. Run `npx playwright test details.spec.ts` in `e2e` for the page boundary and token checks.

@@ -20,6 +20,9 @@ import (
 
 // Scopes of an API token. The names are the same as in Sentry.
 const (
+	ReadEvents       = "event:read"
+	WriteEvents      = "event:write"
+	AdminEvents      = "event:admin"
 	ReadOrganization = "org:read"
 	ReadProjects     = "project:read"
 	WriteProjects    = "project:write"
@@ -27,7 +30,7 @@ const (
 	ManageReleases   = "project:releases"
 )
 
-var scopes = []string{ReadOrganization, ReadProjects, ManageReleases, WriteProjects, AdminProjects}
+var scopes = []string{ReadOrganization, ReadProjects, ManageReleases, WriteProjects, AdminProjects, ReadEvents, WriteEvents, AdminEvents}
 
 // Token lets a program use the public API for its user.
 type Token struct {
@@ -145,7 +148,7 @@ func (s *Service) Public(mux *http.ServeMux, route, scope string, next httpapi.H
 		if err != nil {
 			return err
 		}
-		if scope != "" && !slices.Contains(granted, scope) && !higherProjectScope(granted, scope) {
+		if scope != "" && !slices.Contains(granted, scope) && !higherProjectScope(granted, scope) && !higherEventScope(granted, scope) {
 			return httpapi.Fail(http.StatusForbidden, fmt.Sprintf("The API token does not have the scope %s", scope))
 		}
 		if id == nil {
@@ -221,6 +224,11 @@ func (s *Service) getOrganization(w http.ResponseWriter, r *http.Request) error 
 		return err
 	}
 	return httpapi.Write(w, http.StatusOK, organization)
+}
+
+func higherEventScope(granted []string, scope string) bool {
+	return scope == ReadEvents && slices.Contains(granted, WriteEvents) ||
+		(scope == ReadEvents || scope == WriteEvents) && slices.Contains(granted, AdminEvents)
 }
 
 func higherProjectScope(granted []string, scope string) bool {

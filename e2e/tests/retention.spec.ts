@@ -61,6 +61,9 @@ test("expired events go, and current events stay", { tag: "@check-8" }, async ({
   await page.goto(`${server.url}/issues`);
   await expect(page.getByRole("table").locator(".title")).toHaveText(["Current", "Repeated old", "Limit"]);
   const repeated = (await listIssues(server, { cookie })).find(({ title }) => title === "Repeated old")!;
+  const counts = await (await fetch(`${server.url}/internal/issues/${repeated.id}/tags`, { headers: { cookie } })).json();
+  expect(repeated.event_count).toBe(2);
+  expect(counts).toMatchObject({ events: 1, tags: [{ key: "step", topValues: [{ value: "Repeated", count: 1 }] }] });
   await page.goto(`${server.url}/issues/${repeated.id}/events/${newId()}`);
   await expect(page.getByRole("heading", { name: "Event not found" })).toBeVisible();
   await page.getByRole("link", { name: "Open the latest event" }).click();

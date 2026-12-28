@@ -1,5 +1,5 @@
 import { readFile } from "node:fs/promises";
-import { corpus, replay } from "../corpus.ts";
+import { corpus, envelope, newId, post, replay } from "../corpus.ts";
 import { createProject, createToken, dsnFor, expect, listIssues, setUp, test, until } from "../harness.ts";
 import { cases, type Observation, observe, releases, type Resolved, searches, sourceMaps } from "../reference/cases.ts";
 
@@ -81,9 +81,18 @@ test("a developer reads and finds the same data of real SDK events as in GlitchT
     for (const request of all) expect((await replay(request, dsnFor(project, server))).status).toBe(200);
   }
   const observed: Record<string, Record<string, Contents>> = Object.fromEntries([...names.values()].map((name) => [name, {}]));
+  const headers = { authorization: `Bearer ${await createToken(server, session, ["event:read"])}` };
   for (const { id, title, project } of await listIssues(server, session)) {
     const event = await (await fetch(`${server.url}/internal/issues/${id}/events/latest`, { headers: { cookie: session.cookie } })).json();
     const object = (fields: Field[] | null) => Object.fromEntries((fields ?? []).map(({ key, value }) => [key, value]));
+    const base = `${server.url}/api/0/organizations/acme/issues/${id}`;
+    const latest = await (await fetch(`${base}/events/latest/`, { headers })).json();
+    const json = await (await fetch(`${base}/events/${event.id}/json/`, { headers })).json();
+    // The JSON uses the same visible fields as the page. The public event uses GlitchTip camel case.
+    expect(latest.eventID).toBe(event.id);
+    expect(json.event_id).toBe(event.id);
+    expect(object(latest.tags)).toEqual(object(event.tags));
+    expect(json.tags).toEqual(object(event.tags));
     observed[names.get(project.slug)!]![title] = {
       tags: object(event.tags),
       user: object(event.user),
@@ -197,6 +206,27 @@ test("source maps give the same places as in GlitchTip", async ({ server }) => {
     Object.assign(expected[name]!, { frames, culprit });
   }
   expect(observed).toEqual(expected);
+});
+
+// GlitchTip 7.0.0 selects the largest ID and accepts event:write for deletion.
+// Sentry selects the oldest issue and requires event:admin to delete.
+test("project bulk merge returns the oldest issue ID and preserves its status", async ({ server, database }) => {
+  const session = await setUp(server);
+  const project = await createProject(server, session);
+  const dsn = dsnFor(project, server);
+  for (const name of ["First", "Second"]) await post(dsn, envelope(newId(), name));
+  const [second, first] = await listIssues(server, session);
+  const times = await database.sql("select min(first_seen),max(last_seen) from issues");
+  const token = await createToken(server, session, ["event:write"]);
+  const url = `${server.url}/api/0/projects/acme/${project.slug}/issues/`;
+  const put = (query: string, body: object) => fetch(url + query, {
+    method: "PUT", headers: { authorization: `Bearer ${token}`, "content-type": "application/json" }, body: JSON.stringify(body),
+  });
+  expect((await put(`?id=${first!.id}`, { status: "ignored" })).status).toBe(200);
+  const result = await put(`?id=${second!.id}&id=${first!.id}`, { merge: 1 });
+  expect(await result.json()).toMatchObject({ merge: first!.id });
+  expect(await listIssues(server, session, "status=all")).toMatchObject([{ id: first!.id, status: "ignored", event_count: 2 }]);
+  expect(await database.sql("select first_seen,last_seen from issues where event_count>0")).toBe(times);
 });
 
 // GlitchTip 7.0.0's update_project_key returns the existing row without applying

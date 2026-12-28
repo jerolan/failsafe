@@ -3,6 +3,8 @@ package events
 import (
 	"context"
 	"encoding/hex"
+	"encoding/json"
+	"errors"
 	"time"
 
 	"github.com/jackc/pgx/v5"
@@ -63,4 +65,57 @@ func text32(id pgtype.UUID) string {
 		return ""
 	}
 	return hex.EncodeToString(id.Bytes[:])
+}
+
+// TagReader reuses the expansion buffer for a single history request. Reading
+// only labels skips exception stacks, source context, breadcrumbs and extras.
+type TagReader struct{ plain []byte }
+
+func (r *TagReader) Read(data []byte) ([]Field, error) {
+	var err error
+	r.plain, err = decoder.DecodeAll(data, r.plain[:0])
+	if err != nil {
+		return nil, err
+	}
+	var l labels
+	var wrongType *json.UnmarshalTypeError
+	if err := json.Unmarshal(r.plain, &l); err != nil && !errors.As(err, &wrongType) {
+		return nil, err
+	}
+	return (Payload{labels: l}).SearchTags(), nil
+}
+
+// StoredDetail reads one row of the event list.
+func StoredDetail(data, originals []byte) (Detail, error) {
+	plain, err := decoder.DecodeAll(data, nil)
+	if err != nil {
+		return Detail{}, err
+	}
+	places, err := decoder.DecodeAll(originals, nil)
+	if err != nil {
+		return Detail{}, err
+	}
+	return ReadDetail(plain, places)
+}
+
+// Stored restores the payload used for search and the issue summary.
+func Stored(data, originals []byte) (Payload, error) {
+	raw, err := decoder.DecodeAll(data, nil)
+	if err != nil {
+		return Payload{}, err
+	}
+	p, err := Read(raw)
+	if err != nil || len(originals) == 0 {
+		return p, err
+	}
+	raw, err = decoder.DecodeAll(originals, nil)
+	if err != nil {
+		return p, err
+	}
+	var places Originals
+	if err := json.Unmarshal(raw, &places); err != nil {
+		return p, err
+	}
+	p.Apply(places)
+	return p, nil
 }

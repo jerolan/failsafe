@@ -53,6 +53,7 @@ test("equal new errors that arrive at the same time at two replicas make one iss
   }
   const issues = await listIssues(server, session);
   expect(new Set(issues.map(({ title }) => title)).size).toBe(rounds * 4);
+  expect(new Set(issues.map(({ shortId }) => shortId))).toEqual(new Set([..."123456789ABCDEFGHJKMNPQRSTVWXYZ", ...Array.from({ length: 9 }, (_, i) => `1${i}`)].map(n => `SHOP-${n}`)));
   expect(issues.map(({ event_count }) => event_count)).toEqual(Array(rounds * 4).fill(10));
   await docker("rm", "-f", second.container);
 });

@@ -1,7 +1,7 @@
 import { readFile } from "node:fs/promises";
 import type { Page } from "@playwright/test";
 import { newId, post, problem } from "../corpus.ts";
-import { createProject, docker, dsnFor, expect, type Issue, listIssues, logIn, Server, setUp, test } from "../harness.ts";
+import { createProject, createToken, docker, dsnFor, expect, type Issue, listIssues, logIn, Server, setUp, test } from "../harness.ts";
 import { lifecycle } from "../reference/cases.ts";
 
 const envelope = (message: string, id = newId()) => `{"event_id":"${id}"}\n{"type":"event"}\n${JSON.stringify({ event_id: id, message })}\n`;
@@ -149,3 +149,24 @@ test("a member can change only issues of the organization", async ({ server, dat
   expect((await change(server, session.cookie, { ids: [id], status: "resolved" })).status).toBe(404);
   expect(await database.sql("select status from issues")).toBe("unresolved");
 });
+
+for (const method of ["PATCH", "PUT"] as const) {
+  test(`${method} skips a missing issue during a status change`, async ({ server }) => {
+    const session = await setUp(server);
+    const project = await createProject(server, session);
+    await post(dsnFor(project, server), envelope("Payment failed"));
+    const [issue] = await listIssues(server, session);
+    const ids = [issue!.id, 999999];
+    if (method === "PATCH") {
+      expect((await change(server, session.cookie, { ids, status: "resolved" })).status).toBe(204);
+    } else {
+      const token = await createToken(server, session, ["event:write"]);
+      const url = `${server.url}/api/0/projects/acme/${project.slug}/issues/?id=${ids.join("&id=")}`;
+      const response = await fetch(url, {
+        method, headers: { authorization: `Bearer ${token}`, "content-type": "application/json" }, body: JSON.stringify({ status: "resolved" }),
+      });
+      expect(response.status).toBe(200);
+    }
+    expect(await listIssues(server, session, "status=all")).toMatchObject([{ id: issue!.id, status: "resolved" }]);
+  });
+}

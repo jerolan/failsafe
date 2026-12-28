@@ -72,7 +72,7 @@ test("a developer gets one email with a link for a new issue, and so does each o
   expect(toAna.list).toBe(`<${project.slug}.localhost>`);
   expect(Math.abs(mail.date!.getTime() - Date.now())).toBeLessThan(60_000);
   expect(mail.text!.trim()).toBe(
-    `${title}\ncheckout\n${link}\n\nProject: Käse & Co\nEnvironment: production\ncustomer: acme\n\n--\nYou get this email because of the alert rule "New issues":\nhttp://localhost:8000/alerts/${rule}`,
+    `${title}\ncheckout\n${link}\n\nProject: Käse & Co\nIssue: K-SE-CO-1\nEnvironment: production\ncustomer: acme\n\n--\nYou get this email because of the alert rule "New issues":\nhttp://localhost:8000/alerts/${rule}`,
   );
   expect(new Set(smtp.mails.map(({ mail: { messageId } }) => messageId)).size).toBe(2);
 

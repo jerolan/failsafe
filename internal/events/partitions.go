@@ -93,7 +93,7 @@ func (s *Store) DeleteExpired(ctx context.Context, db schedule.DB, days int) err
 }
 
 func (s *Store) deleteIssues(ctx context.Context, db schedule.DB, days int) error {
-	const old = "last_seen < ((now() at time zone 'utc')::date - $1::int) at time zone 'utc'"
+	const old = "not exists (select from issue_moves where source = issues.id or destination = issues.id) and last_seen < ((now() at time zone 'utc')::date - $1::int) at time zone 'utc'"
 	total := int64(0)
 	for {
 		rows, err := db.Query(ctx, "select id from issues where "+old+" limit 100", days)

@@ -1,3 +1,4 @@
+import { Fingerprints } from "../components/IssueMoves";
 import { useQuery } from "@tanstack/react-query";
 import { Link, useParams } from "react-router";
 import { ApiError, api, type Event, type Issue } from "../api";
@@ -7,6 +8,7 @@ import { StatusButtons } from "../components/StatusButtons";
 import { Time } from "../components/Time";
 import { useTitle } from "../title";
 import { NotFound } from "./NotFound";
+import { Evidence, HistoryLinks } from "./History";
 
 export function IssuePage() {
   const params = useParams();
@@ -32,6 +34,7 @@ export function IssuePage() {
         <h1>{title}</h1>
         {culprit && <p className="facts">{culprit}</p>}
         <p className="facts">
+          <code>{issue.data.shortId}</code>
           <span className="level" data-level={level}>
             {level}
           </span>
@@ -53,6 +56,8 @@ export function IssuePage() {
         <div className="actions">
           <StatusButtons ids={[issue.data.id]} current={status} />
         </div>
+        <HistoryLinks path={path} />
+        {issue.data.moving ? <p role="status">Moving events and tags. Refresh to see the updated history.</p> : <Fingerprints key={path} path={path} />}
       </header>
       {event.data ? (
         <>
@@ -62,6 +67,7 @@ export function IssuePage() {
             </span>
             <Pager issue={issue.data.id} event={event.data} />
           </div>
+          <Evidence key={event.data.id} path={path} event={event.data} />
           <EventDetail key={event.data.id} event={event.data} />
         </>
       ) : noEvent && eventID === "latest" ? (
