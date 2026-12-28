@@ -26,7 +26,9 @@ type inviteInput struct {
 
 const selectInvitations = `select i.id::text, '', i.email, '', i.role, i.created_at,
 	array(select t.slug from invitation_teams it join teams t on t.id=it.team_id where it.invitation_id=i.id order by t.slug),
-	false, i.expires_at, coalesce(m.role,'') from invitations i left join members m on m.id=i.inviter_id where true`
+	false, i.expires_at, case when not inviter.suspended then m.role else '' end
+	from invitations i left join members m on m.id=i.inviter_id
+	left join users inviter on inviter.id=m.user_id where true`
 
 func invitation(ctx context.Context, tx pgx.Tx, org, id int64) (membership, error) {
 	rows, err := tx.Query(ctx, selectInvitations+` and i.organization_id=$1 and i.id=$2`, org, id)

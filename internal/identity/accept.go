@@ -37,6 +37,7 @@ func lookupOffer(ctx context.Context, db queryer, token, member string) (offer, 
 	err := db.QueryRow(ctx, `select i.id, o.id, o.name, o.slug, i.email, i.role, m.role
 		from invitations i join organizations o on o.id=i.organization_id
 		join members m on m.id=i.inviter_id and m.organization_id=o.id
+		join users inviter on inviter.id=m.user_id and not inviter.suspended
 		where i.token_hash=$1 and ($2='' or i.id::text=$2) and i.expires_at>clock_timestamp()`, hashToken(token), member).
 		Scan(&o.id, &o.org.ID, &o.org.Name, &o.org.Slug, &o.address, &o.role, &o.inviterRole)
 	if errors.Is(err, pgx.ErrNoRows) || (err == nil && !slices.Contains(assignable(o.inviterRole), o.role)) {
@@ -97,6 +98,8 @@ func (s *Service) acceptInvitation(w http.ResponseWriter, r *http.Request) error
 			o = current
 			var user int64
 			if actor == nil {
+				// The unique address also covers suspended accounts. Never replace
+				// an existing account or disclose its status to a link holder.
 				err = tx.QueryRow(ctx, `insert into users(email,password_hash) values ($1,$2) on conflict do nothing returning id`, o.address, password).Scan(&user)
 				if errors.Is(err, pgx.ErrNoRows) {
 					return httpapi.Fail(409, "Log in with the invited address to continue.")
@@ -116,7 +119,7 @@ func (s *Service) acceptInvitation(w http.ResponseWriter, r *http.Request) error
 				}
 				var address string
 				err = tx.QueryRow(ctx, `select u.id, u.email from users u join sessions s on s.user_id=u.id
-					where u.id=$1 and s.token_hash=$2 and s.expires_at>clock_timestamp() for share of u,s`,
+					where u.id=$1 and not u.suspended and s.token_hash=$2 and s.expires_at>clock_timestamp() for share of u,s`,
 					actor.UserID, hashToken(cookie.Value)).Scan(&user, &address)
 				if errors.Is(err, pgx.ErrNoRows) || (err == nil && !matchesInvitation(address, o.address)) {
 					return httpapi.Fail(401, "Log in with the invited address to continue.")

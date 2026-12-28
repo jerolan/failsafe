@@ -271,3 +271,42 @@ test("revoking a session while it waits for the organization lock blocks accepta
   expect((await join).status).toBe(401);
   expect(await database.sql("select count(*) from members")).toBe("1");
 });
+
+for (const suspended of ["inviter", "recipient"]) test(`suspending the ${suspended} while acceptance waits blocks the invitation across replicas`, async ({ database, server }) => {
+  const { cookie } = await setUp(server);
+  const replica = await Server.start(database);
+  await database.sql(`insert into users(email,password_hash) select '${address}',password_hash from users`);
+  const account = (await send(replica, "/internal/login", "", { ...owner, email: address })).headers.get("set-cookie")!.split(";")[0]!;
+  const inviter = suspended === "inviter";
+  if (inviter) await database.sql("insert into members(organization_id,user_id,role) values (1,2,'manager')");
+  const { id, token } = await invite(server, inviter ? account : cookie, inviter ? "guest@example.org" : address);
+  const path = "/internal/invitation";
+  expect((await send(replica, path, "", { token })).status).toBe(200);
+  const count = inviter ? "2" : "1";
+  const holding = "from pg_stat_activity where datname=current_database() and application_name='hold_invitation' and wait_event='PgSleep'";
+  const holder = database.sql("begin; set application_name='hold_invitation'; select id from organizations where id=1 for update; select pg_sleep(40); rollback").catch(() => undefined);
+  let joining: Promise<Response>;
+  try {
+    await expect.poll(() => database.sql(`select count(*) ${holding}`)).toBe("1");
+    joining = inviter ? accept(replica, token, "guest@example.org") : send(replica, path, account, { token, acceptInvite: true });
+    await expect.poll(() => database.sql("select count(*) from pg_stat_activity where datname=current_database() and wait_event_type='Lock'")).toBe("1");
+    expect((await send(server, "/internal/operator/users/2", cookie, { action: "suspend" }, "PUT")).status).toBe(204);
+  } finally {
+    await database.sql(`select pg_terminate_backend(pid) ${holding}`);
+    await holder;
+  }
+  expect((await joining).status).toBe(inviter ? 404 : 401);
+  if (inviter) {
+    expect((await send(replica, path, "", { token })).status).toBe(404);
+    expect((await send(server, `/api/0/accept/${id}/${token}/`)).status).toBe(404);
+    expect((await accept(server, token, "guest@example.org")).status).toBe(404);
+    expect(await (await send(replica, members, cookie)).json()).toContainEqual(expect.objectContaining({ id, pending: true, needsNewLink: true }));
+  } else {
+    expect((await accept(replica, token)).status).toBe(409);
+    expect((await send(server, path, account, { token, acceptInvite: true })).status).toBe(403);
+  }
+  expect((await send(server, `/internal/operator/organizations/1/members/${id}`, cookie, undefined, "DELETE")).status).toBe(404);
+  expect(await database.sql("select count(*) from users")).toBe("2");
+  expect(await database.sql("select count(*) from members")).toBe(count);
+  expect(await database.sql("select count(*) from invitations")).toBe("1");
+});
