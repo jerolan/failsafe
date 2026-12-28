@@ -4,6 +4,8 @@ import { createProject, createToken, dsnFor, expect, listIssues, logIn, owner, s
 import { cases, type Observation, observe, releases, type Resolved, searches, sourceMaps } from "../reference/cases.ts";
 
 /** Failsafe differs from GlitchTip here on purpose. */
+// GlitchTip accepts one step of drift and previews recovery codes. We follow Sentry's two steps,
+// issue ten codes on confirmation and store only hashes, so they cannot be displayed again (mfa.spec.ts).
 // Membership follows Sentry: no primary owner or set_owner, no changing your own
 // role, and the last owner or manager must remain (members.spec.ts).
 // Profile updates merge validated options. Only sessions can write. Operators can issue

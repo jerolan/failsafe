@@ -42,12 +42,12 @@ func main() {
 		err = serve()
 	case "healthcheck":
 		err = healthcheck()
-	case "password-link":
-		err = passwordLink()
+	case "password-link", "remove-mfa":
+		err = accountCommand()
 	case "version":
 		fmt.Println(version)
 	default:
-		err = fmt.Errorf("unknown command %q. Use serve, password-link, healthcheck, or version", command)
+		err = fmt.Errorf("unknown command %q. Use serve, password-link, remove-mfa, healthcheck, or version", command)
 	}
 	if err != nil {
 		fmt.Fprintln(os.Stderr, "failsafe:", err)
@@ -55,9 +55,9 @@ func main() {
 	}
 }
 
-func passwordLink() error {
+func accountCommand() error {
 	if len(os.Args) != 3 {
-		return errors.New("usage: /failsafe password-link <email>")
+		return fmt.Errorf("usage: /failsafe %s <email>", os.Args[1])
 	}
 	cfg, err := config.Load(os.Getenv)
 	if err != nil {
@@ -70,7 +70,11 @@ func passwordLink() error {
 		return err
 	}
 	defer pool.Close()
-	path, err := identity.New(pool, cfg.URL, false).PasswordLink(ctx, os.Args[2])
+	accounts := identity.New(pool, cfg.URL, cfg.MFAKey, false)
+	if os.Args[1] == "remove-mfa" {
+		return accounts.RemoveMFA(ctx, os.Args[2])
+	}
+	path, err := accounts.PasswordLink(ctx, os.Args[2])
 	if err != nil {
 		return err
 	}
@@ -102,7 +106,7 @@ func serve() error {
 	}
 	defer store.Close()
 
-	identities := identity.New(pool, cfg.URL, cfg.EnableOrganizationCreation)
+	identities := identity.New(pool, cfg.URL, cfg.MFAKey, cfg.EnableOrganizationCreation)
 	setupCode, err := identities.SetupCode(ctx)
 	if err != nil {
 		return err

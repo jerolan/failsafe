@@ -15,6 +15,7 @@ import (
 // Config holds valid settings.
 type Config struct {
 	DatabaseURL  string
+	MFAKey       string
 	Port         int
 	URL          string // public address, without a trailing slash
 	URLIsDefault bool
@@ -40,6 +41,7 @@ func Load(getenv func(string) string) (Config, error) {
 		problems = append(problems, fmt.Errorf("%s %s", name, problem))
 	}
 
+	cfg.MFAKey = getenv("FAILSAFE_MFA_KEY")
 	cfg.DatabaseURL = getenv("DATABASE_URL")
 	if cfg.DatabaseURL == "" {
 		invalid("DATABASE_URL", "is not set. Set it to your PostgreSQL address, for example postgres://user:password@host:5432/failsafe")

@@ -7,6 +7,7 @@ services:
     environment:
       DATABASE_URL: postgres://failsafe:${POSTGRES_PASSWORD:?Set POSTGRES_PASSWORD to a random value of letters and digits}@postgres:5432/failsafe
       FAILSAFE_URL: ${FAILSAFE_URL:-http://localhost:8000}
+      FAILSAFE_MFA_KEY: ${FAILSAFE_MFA_KEY:-}
       ENABLE_ORGANIZATION_CREATION: ${ENABLE_ORGANIZATION_CREATION:-false}
       RETENTION_DAYS: ${RETENTION_DAYS:-90}
       ALLOW_PRIVATE_WEBHOOKS: ${ALLOW_PRIVATE_WEBHOOKS:-false}

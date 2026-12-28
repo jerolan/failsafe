@@ -110,6 +110,10 @@ func (s *Service) changePassword(w http.ResponseWriter, r *http.Request) error {
 			if tag.RowsAffected() == 0 {
 				return invalid
 			}
+			user := strconv.FormatInt(id, 10)
+			if _, err := tx.Exec(ctx, "delete from rate_limits where key in ($1,$2)", "mfa:short:"+user, "mfa:hour:"+user); err != nil {
+				return err
+			}
 		} else {
 			cookie, _ := r.Cookie(sessionCookie)
 			tag, err := tx.Exec(ctx, "delete from sessions where user_id=$1 and token_hash=$2 and expires_at>clock_timestamp()", id, hashToken(cookie.Value))
