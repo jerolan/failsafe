@@ -14,6 +14,8 @@ import (
 
 // Only state crosses this boundary. Never serialize the server configuration.
 type SystemInfo struct {
+	OpenID bool `json:"openID,omitempty"`
+	SocialSignup bool `json:"socialRegistration,omitempty"`
 	Version  string `json:"version"`
 	Timezone string `json:"timezone"`
 	Signup   bool   `json:"registration"`

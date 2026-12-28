@@ -14,19 +14,27 @@ import (
 
 const challengeLifetime = 5 * time.Minute
 
-func (s *Service) beginLogin(w http.ResponseWriter, r *http.Request, id int64, hash, email string) error {
+func (s *Service) beginLogin(w http.ResponseWriter, r *http.Request, id int64, hash, email string, proof *identityProof) error {
 	ctx := r.Context()
 	var pending, keys bool
 	var token string
 	err := pgx.BeginFunc(ctx, s.db, func(tx pgx.Tx) error {
-		// Recheck the password after waiting, then read factors in a fresh
-		// statement so concurrent enrollment cannot be missed.
-		tag, err := tx.Exec(ctx, "select id from users where id=$1 and password_hash=$2 and lower(email)=$3 and not suspended for update", id, hash, email)
-		if err != nil {
-			return err
-		}
-		if tag.RowsAffected() == 0 {
-			return httpapi.Fail(400, "The email or password is not correct")
+		var err error
+		if proof != nil {
+			id, hash, err = s.identityUser(ctx, tx, proof)
+			if err != nil {
+				return err
+			}
+		} else {
+			// Recheck the password after waiting, then read factors in a fresh
+			// statement so concurrent enrollment cannot be missed.
+			tag, err := tx.Exec(ctx, "select id from users where id=$1 and password_hash=$2 and lower(email)=$3 and not suspended for update", id, hash, email)
+			if err != nil {
+				return err
+			}
+			if tag.RowsAffected() == 0 {
+				return httpapi.Fail(400, "The email or password is not correct")
+			}
 		}
 		if err := tx.QueryRow(ctx, "select exists(select from authenticators where user_id=$1), exists(select from authenticators where user_id=$1 and kind='webauthn')", id).Scan(&pending, &keys); err != nil {
 			return err
@@ -50,9 +58,21 @@ func (s *Service) beginLogin(w http.ResponseWriter, r *http.Request, id int64, h
 	}
 	if pending {
 		s.setCookie(w, token, int(challengeLifetime.Seconds()))
+		if proof != nil {
+			path := "/login?oidc=mfa"
+			if keys {
+				path += "&keys=1"
+			}
+			http.Redirect(w, r, path, http.StatusSeeOther)
+			return nil
+		}
 		return httpapi.Write(w, 202, map[string]bool{"mfa": true, "keys": keys})
 	}
 	s.setCookie(w, token, int(sessionLifetime.Seconds()))
+	if proof != nil {
+		http.Redirect(w, r, "/", http.StatusSeeOther)
+		return nil
+	}
 	w.WriteHeader(204)
 	return nil
 }

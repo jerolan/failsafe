@@ -71,6 +71,7 @@ func accountCommand() error {
 	}
 	defer pool.Close()
 	accounts := identity.New(pool, cfg.URL, cfg.MFAKey, false)
+	accounts.OpenID.Issuer = cfg.Issuer
 	if os.Args[1] == "make-operator" {
 		return accounts.MakeOperator(ctx, os.Args[2])
 	}
@@ -110,6 +111,7 @@ func serve() error {
 	defer store.Close()
 
 	identities := identity.New(pool, cfg.URL, cfg.MFAKey, cfg.EnableOrganizationCreation)
+	identities.OpenID = identity.OpenID{Issuer: cfg.Issuer, ClientID: cfg.ClientID, Secret: cfg.ClientSecret, Signup: cfg.SocialRegistration}
 	kind := "off"
 	if age > 0 {
 		kind = "filesystem"
@@ -117,7 +119,7 @@ func serve() error {
 			kind = "s3"
 		}
 	}
-	identities.System = identity.SystemInfo{Signup: cfg.EnableRegistration, Version: version, Timezone: "UTC", Creation: cfg.EnableOrganizationCreation,
+	identities.System = identity.SystemInfo{OpenID: cfg.Issuer != "", SocialSignup: cfg.Issuer != "" && cfg.SocialRegistration, Signup: cfg.EnableRegistration, Version: version, Timezone: "UTC", Creation: cfg.EnableOrganizationCreation,
 		Mail: cfg.Email != nil, Archive: kind, MFA: cfg.MFAKey != ""}
 	identities.Mailer = cfg.Email
 	identities.TrustedProxy = cfg.TrustedProxy

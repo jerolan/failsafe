@@ -27,6 +27,8 @@ type Config struct {
 	AllowPrivateWebhooks       bool
 	EnableOrganizationCreation bool
 	EnableRegistration bool
+	Issuer, ClientID, ClientSecret string
+	SocialRegistration bool
 	TrustedProxy netip.Prefix
 	// Email is nil if the operator does not configure an SMTP server.
 	Email *email.Server
@@ -97,6 +99,24 @@ func Load(getenv func(string) string) (Config, error) {
 			invalid("ENABLE_USER_REGISTRATION", "Use true or false")
 		}
 		cfg.EnableRegistration = allow
+	}
+	cfg.SocialRegistration = cfg.EnableRegistration
+	if value := getenv("ENABLE_SOCIAL_APPS_USER_REGISTRATION"); value != "" {
+		allow, err := strconv.ParseBool(value)
+		if err != nil {
+			invalid("ENABLE_SOCIAL_APPS_USER_REGISTRATION", "Use true or false")
+		}
+		cfg.SocialRegistration = allow
+	}
+	cfg.Issuer, cfg.ClientID, cfg.ClientSecret = getenv("OIDC_ISSUER"), getenv("OIDC_CLIENT_ID"), getenv("OIDC_CLIENT_SECRET")
+	if cfg.Issuer != "" || cfg.ClientID != "" || cfg.ClientSecret != "" {
+		u, err := url.Parse(cfg.Issuer)
+		if err != nil || u.Hostname() == "" || (u.Scheme != "https" && u.Scheme != "http") || u.User != nil || strings.ContainsAny(cfg.Issuer, "?#") || len(cfg.Issuer) > 1024 {
+			invalid("OIDC_ISSUER", "Use the exact issuer URL without credentials, query or fragment")
+		}
+		if cfg.ClientID == "" || cfg.ClientSecret == "" || cfg.URLIsDefault {
+			invalid("OpenID Connect", "Set FAILSAFE_URL, OIDC_CLIENT_ID and OIDC_CLIENT_SECRET")
+		}
 	}
 	if value := getenv("TRUSTED_PROXY_CIDR"); value != "" {
 		prefix, err := netip.ParsePrefix(value)

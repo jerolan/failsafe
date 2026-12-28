@@ -87,7 +87,7 @@ func (s *Service) changePassword(w http.ResponseWriter, r *http.Request) error {
 		if err != nil {
 			return err
 		}
-		if !correct {
+		if old != "" && !correct {
 			return httpapi.Invalid("password", "The current password is not correct")
 		}
 	}
@@ -148,6 +148,11 @@ func (s *Service) changePassword(w http.ResponseWriter, r *http.Request) error {
 			}
 		} else {
 			cookie, _ := r.Cookie(sessionCookie)
+			if old == "" {
+				if err := recentLogin(ctx, tx, id, hashToken(cookie.Value)); err != nil {
+					return err
+				}
+			}
 			tag, err := tx.Exec(ctx, "delete from sessions where user_id=$1 and token_hash=$2 and expires_at>clock_timestamp()", id, hashToken(cookie.Value))
 			if err != nil {
 				return err

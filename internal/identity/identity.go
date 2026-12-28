@@ -37,6 +37,7 @@ const (
 
 // Service manages users and their sessions.
 type Service struct {
+	OpenID OpenID
 	TrustedProxy netip.Prefix
 	System   SystemInfo
 	Mailer *email.Server
@@ -55,6 +56,9 @@ func New(db *pgxpool.Pool, publicURL, mfaKey string, creation bool) *Service {
 
 // Member is the person who makes a request, in their organization.
 type Member struct {
+	OpenID string `json:"openID,omitempty"`
+	Connected bool `json:"connected,omitempty"`
+	Passwordless bool `json:"passwordless,omitempty"`
 	Confirmed bool `json:"confirmed"`
 	Mail bool `json:"mail"`
 	Operator bool `json:"operator"`
@@ -100,6 +104,9 @@ func (s *Service) SetupCode(ctx context.Context) (string, error) {
 // Register adds the routes that work without a session.
 func (s *Service) Register(mux httpapi.Registrar) {
 	s.registerOperator(mux)
+	mux.Handle("POST /internal/oidc/start", http.NewCrossOriginProtection().Handler(httpapi.Handler(s.startOIDC)))
+	mux.Handle("GET /internal/oidc/callback", httpapi.Handler(s.finishOIDC))
+	mux.Handle("DELETE /internal/oidc", s.account(s.disconnectOIDC))
 	mux.Handle("POST /internal/recover", http.NewCrossOriginProtection().Handler(httpapi.Handler(s.recoverPassword)))
 	mux.Handle("POST /internal/register", http.NewCrossOriginProtection().Handler(httpapi.Handler(s.registerUser)))
 	mux.Handle("POST /internal/confirm-email", httpapi.Handler(s.confirmEmail))
@@ -190,7 +197,15 @@ func (s *Service) getSession(w http.ResponseWriter, r *http.Request) error {
 		}
 	}
 	result := map[string]any{"member": member, "setup_required": code != "", "keyOrigin": s.keyOrigin(), "registration": s.System.Signup && code == "", "mail": s.Mailer != nil}
+	if code == "" && s.OpenID.Issuer != "" {
+		result["openID"] = true
+	}
 	if member != nil {
+		member.OpenID = s.OpenID.Issuer
+		err := s.db.QueryRow(r.Context(), `select password_hash='',exists(select from login_identities where user_id=$1 and issuer=$2) from users where id=$1`, member.UserID, s.OpenID.Issuer).Scan(&member.Passwordless, &member.Connected)
+		if err != nil {
+			return err
+		}
 		all, err := s.organizations(r, member.UserID)
 		if err != nil {
 			return err
@@ -308,7 +323,7 @@ func (s *Service) postLogin(w http.ResponseWriter, r *http.Request) error {
 		return httpapi.Fail(http.StatusBadRequest, "The email or password is not correct")
 	}
 
-	return s.beginLogin(w, r, userID, hash, email)
+	return s.beginLogin(w, r, userID, hash, email, nil)
 }
 
 func (s *Service) postLogout(w http.ResponseWriter, r *http.Request) error {
@@ -341,7 +356,7 @@ func allow(ctx context.Context, db queryer, key string, limit int, window time.D
 
 // DeleteExpired removes old sessions and rate limits.
 func (s *Service) DeleteExpired(ctx context.Context, db schedule.DB) error {
-	_, err := db.Exec(ctx, "with mail as (delete from identity_mail where expires_at<=now()), pk as (delete from passkey_logins where expires_at<=now()), p as (delete from pending_logins where expires_at<=now()), links as (delete from password_links where expires_at <= now()), s as (delete from sessions where expires_at <= now()) delete from rate_limits where resets_at <= now()")
+	_, err := db.Exec(ctx, "with flows as (delete from oidc_flows where expires_at<=now()), mail as (delete from identity_mail where expires_at<=now()), pk as (delete from passkey_logins where expires_at<=now()), p as (delete from pending_logins where expires_at<=now()), links as (delete from password_links where expires_at <= now()), s as (delete from sessions where expires_at <= now()) delete from rate_limits where resets_at <= now()")
 	return err
 }
 

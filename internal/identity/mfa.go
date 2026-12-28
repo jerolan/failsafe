@@ -111,6 +111,11 @@ func (s *Service) manageMFA(w http.ResponseWriter, r *http.Request) error {
 			if err := editKey(r, tx, id, input); err != nil {
 				return err
 			}
+			if r.Method == http.MethodDelete {
+				if err := s.requireLoginMethod(ctx, tx, id); err != nil {
+					return err
+				}
+			}
 		case r.Method == http.MethodDelete:
 			if !enabled {
 				return httpapi.ErrNotFound
@@ -209,6 +214,9 @@ func (s *Service) RemoveMFA(ctx context.Context, email string) error {
 			return err
 		}
 		if err := removeFactors(ctx, tx, id); err != nil {
+			return err
+		}
+		if err := s.requireLoginMethod(ctx, tx, id); err != nil {
 			return err
 		}
 		_, err = tx.Exec(ctx, `with pending as (delete from pending_logins where user_id=$1),
