@@ -18,6 +18,7 @@ import (
 	"time"
 
 	"github.com/jackc/pgx/v5"
+	"github.com/jackc/pgx/v5/pgconn"
 	"github.com/jackc/pgx/v5/pgxpool"
 	"github.com/klauspost/compress/zstd"
 
@@ -278,8 +279,17 @@ func (s *Service) assemble(w http.ResponseWriter, r *http.Request) error {
 	defer release()
 	target := target{organizationID: organizationID, projects: ids, version: in.Version, dist: in.Dist}
 	err = file.verify(checksum)
-	if err == nil {
+	for attempt := 0; err == nil && attempt < 3; attempt++ {
 		err = s.store(r.Context(), target, file)
+		// Someone removed the last other use of an equal file after this
+		// upload found it. The next attempt stores the file again.
+		var pgErr *pgconn.PgError
+		if !errors.As(err, &pgErr) || pgErr.ConstraintName != "source_names_file_id_fkey" {
+			break
+		}
+		if attempt < 2 {
+			err = nil
+		}
 	}
 	if file.err != nil {
 		return file.err // The file is not the problem.

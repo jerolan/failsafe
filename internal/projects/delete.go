@@ -123,6 +123,11 @@ func deleteBatch(ctx context.Context, tx pgx.Tx) error {
 		return err
 	}
 	if len(files) > 0 {
+		// An upload can be about to use an equal file. The next statement sees
+		// its names only if it starts after that upload ends.
+		if _, err := tx.Exec(ctx, `select from source_files where id = any($1) order by id for update`, files); err != nil {
+			return err
+		}
 		_, err = tx.Exec(ctx, `delete from source_files f where id = any($1) and not exists (select from source_names where file_id = f.id)`, files)
 	} else {
 		_, err = tx.Exec(ctx, `delete from releases where id = $1`, release)

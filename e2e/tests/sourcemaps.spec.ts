@@ -1,6 +1,7 @@
 import { envelope, newId, post } from "../corpus.ts";
 import { createHash, randomBytes } from "node:crypto";
-import { readFile, writeFile } from "node:fs/promises";
+import { mkdir, mkdtemp, readFile, writeFile } from "node:fs/promises";
+import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { setTimeout as sleep } from "node:timers/promises";
 import { gzipSync } from "node:zlib";
@@ -395,4 +396,68 @@ test("deleting the last release name removes its blob, while another release sti
     }
   }
   expect(await database.sql("select count(*) from source_files")).toBe("0");
+});
+
+test("an upload keeps files that a member or a project deletion removes elsewhere at the same time", async ({ server, database }) => {
+  const { session, token } = await prepare(server);
+  const other = await createProject(server, session, "go", "Worker");
+  const folder = await buildMinifiedApp();
+  const last = join(folder, "static/zzz.js");
+  await writeFile(last, "// old\n");
+  const upload = (project: string, version: string) =>
+    runCli("2", { url: server.url, token, org: "acme", project }, "sourcemaps", "upload", "--release", version, folder);
+  const files = async (version: string) => (await api(server, token, `releases/${version}/files/`)).json() as Promise<{ id: string; name: string }[]>;
+  const waits = (query: string) => until(`a wait of ${query}`, async () =>
+    (await database.sql(`select count(*) from pg_stat_activity where wait_event_type = 'Lock' and query ilike '%${query}%' and pid <> pg_backend_pid()`)) !== "0");
+  const hold = (name: string, lock: string) => {
+    const held = database.sql(`begin; set application_name = '${name}'; ${lock}; select pg_sleep(60); rollback`).catch(() => undefined);
+    return async () => {
+      await database.sql(`select pg_terminate_backend(pid) from pg_stat_activity where application_name = '${name}'`);
+      await held;
+    };
+  };
+  expect((await upload("shop", "first")).code).toBe(0);
+  const names = (await files("first")).map(f => f.name);
+  expect(names.length).toBeGreaterThan(2);
+
+  // The files are stored, but their names are not, when the last use goes away.
+  const release = hold("hold_releases", "lock table releases in share mode");
+  await until("the lock", async () => (await database.sql("select count(*) from pg_stat_activity where application_name = 'hold_releases' and query like '%pg_sleep%'")) === "1");
+  let running = upload(other.slug, "second");
+  await waits("insert into releases");
+  for (const file of await files("first")) {
+    expect((await api(server, token, `releases/first/files/${file.id}/`, { method: "DELETE" })).status).toBe(204);
+  }
+  await release();
+  let result = await running;
+  expect(result.code, result.output).toBe(0);
+  expect((await files("second")).map(f => f.name)).toEqual(names);
+
+  // The names are written, but not visible, when the deletion looks for them.
+  await database.sql("delete from source_names; delete from source_files");
+  expect((await upload("shop", "first")).code).toBe(0);
+  const only = await mkdtemp(join(tmpdir(), "failsafe-last-"));
+  await mkdir(join(only, "static"));
+  await writeFile(join(only, "static/zzz.js"), "// another\n");
+  result = await runCli("2", { url: server.url, token, org: "acme", project: other.slug }, "sourcemaps", "upload", "--release", "third", only);
+  expect(result.code, result.output).toBe(0);
+  // The deletion waits 200 ms at most, so the lock must end inside PostgreSQL.
+  const held = database.sql(`begin; set application_name = 'hold_name';
+    select from source_names where name like '%zzz.js' and release_id = (select id from releases where version = 'third') for update;
+    do $$ begin
+      for i in 1..6000 loop
+        perform pg_stat_clear_snapshot();
+        exit when exists (select from pg_stat_activity where wait_event_type = 'Lock' and query like '%source_files%' and pid <> pg_backend_pid());
+        perform pg_sleep(0.01);
+      end loop;
+    end $$; commit`);
+  await until("the lock", async () => (await database.sql("select count(*) from pg_stat_activity where application_name = 'hold_name' and wait_event = 'PgSleep'")) === "1");
+  running = upload(other.slug, "third");
+  await waits("insert into source_names");
+  expect((await fetch(`${server.url}/internal/projects/shop`, { headers: { cookie: session.cookie }, method: "DELETE", body: JSON.stringify({ name: "Shop" }) })).status).toBe(204);
+  await held;
+  result = await running;
+  expect(result.code, result.output).toBe(0);
+  await until("the deleted project is gone", async () => (await database.sql("select count(*) from projects")) === "1");
+  expect((await files("third")).map(f => f.name)).toEqual(names);
 });
