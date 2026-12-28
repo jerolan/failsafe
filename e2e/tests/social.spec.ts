@@ -30,13 +30,13 @@ async function fixture(database: Database, page: Page, real = false, mail = fals
     const name = url.host === "oauth2.googleapis.com" ? "Google" : names.find(n => issuers[n] && new URL(issuers[n]!).host === url.host) ?? (url.host.includes("github") ? "GitHub" : url.host.includes("digitalocean") ? "DigitalOcean" : "Nextcloud");
     const base = issuers[name];
     const email = name.toLowerCase() + (state.verified ? "" : "-unconfirmed") + "@example.org";
-    const send = (body: unknown) => { res.setHeader("Content-Type", "application/json"); res.end(JSON.stringify(body)); };
+    const send = (body: unknown) => { res.setHeader("Content-Type", "application/json"); res.end(JSON.stringify(body) + (name === "GitLab" && state.failure === "oversize" ? " ".repeat(1048577) : "")); };
     if (name === "GitLab") state.discovery++;
     if (name === "GitLab" && state.failure) {
       if (state.failure === "hang") return;
-      if (state.failure === "refused") return req.socket.destroy();
+      if (state.failure === "reset") return req.socket.destroy();
       if (state.failure === "500") res.statusCode = 500;
-      return res.end(state.failure === "oversize" ? "x".repeat(1048577) : "!");
+      if (state.failure === "garbage") return res.end("!");
     }
     const ms = name === "Microsoft";
     const keyURL = ms ? microsoft + "/common/discovery/v2.0/keys" : base + "/keys";
@@ -229,13 +229,18 @@ test("refused, hanging, 500, garbage and oversized discovery leave password and 
   await page.goto(origin);
   await expect(page.getByText("Log in with GitLab")).toBeVisible();
   expect(state.discovery).toBe(0);
-  for (const failure of ["refused", "hang", "500", "garbage", "oversize"]) {
+  for (const failure of ["reset", "hang", "500", "garbage", "oversize"]) {
     state.failure = failure;
     await page.goto(origin);
     await page.getByText("Log in with GitLab").click();
     await expect(page.getByRole("alert")).toContainText("unavailable");
   }
   await evidence(page, "failure");
+  // A closed TCP port inside the app container, without a proxy or a listener.
+  const replica = await Server.start(database, { env: { FAILSAFE_URL: origin, GITLAB_URL: "http://127.0.0.1:1", GITLAB_CLIENT_ID: "GitLab", GITLAB_CLIENT_SECRET: "fixture-secret" } });
+  const start = await fetch(replica.url + "/internal/oidc/start", { method: "POST", body: JSON.stringify({ social: "gitlab" }) });
+  expect(start.status).toBe(503);
+  expect((await fetch(replica.url + "/internal/login", { method: "POST", body: JSON.stringify(owner) })).status).toBe(204);
   await use(page, "Google");
   expect((await member(page, origin)).confirmed).toBe(true);
   await page.context().clearCookies();
