@@ -63,6 +63,9 @@ test("expired events go, and current events stay", { tag: "@check-8" }, async ({
   const repeated = (await listIssues(server, { cookie })).find(({ title }) => title === "Repeated old")!;
   const counts = await (await fetch(`${server.url}/internal/issues/${repeated.id}/tags`, { headers: { cookie } })).json();
   expect(repeated.event_count).toBe(2);
+  await expect(page.getByRole("img", { name: /1 event in 24 hours/ })).toHaveCount(2);
+  const usage = await fetch(`${server.url}/internal/usage?statsPeriod=14d`, { headers: { cookie } });
+  expect(await usage.json()).toMatchObject([{ accepted: 2 }]);
   expect(counts).toMatchObject({ events: 1, tags: [{ key: "step", topValues: [{ value: "Repeated", count: 1 }] }] });
   await page.goto(`${server.url}/issues/${repeated.id}/events/${newId()}`);
   await expect(page.getByRole("heading", { name: "Event not found" })).toBeVisible();

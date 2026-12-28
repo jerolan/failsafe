@@ -18,6 +18,8 @@ test("merge, split by fingerprint, and delete from the issue list", async ({ ser
   await page.getByRole("button", { name: "Merge" }).click();
   await expect(page.getByRole("table").getByRole("row")).toHaveCount(2);
   await expect.poll(() => database.sql("select count(*) from issues")).toBe("1");
+  await page.reload();
+  await expect(page.getByRole("img", { name: /2 events in 24 hours/ })).toBeVisible();
   for (const name of ["Coffee", "Tea"]) {
     expect((await listIssues(server, session, `query=kind:${name}`))[0]?.id).toBe(original[1]!.id);
     await post(dsn, sample(name));
@@ -35,6 +37,7 @@ test("merge, split by fingerprint, and delete from the issue list", async ({ ser
   await expect.poll(() => database.sql("select count(*) from issue_moves")).toBe("0");
   for (const name of ["Coffee", "Tea"]) expect((await listIssues(server, session, `query=kind:${name}`)).map(i => i.title)).toEqual([name]);
   await page.goto(`${server.url}/issues`);
+  await expect(page.getByRole("img", { name: /2 events in 24 hours/ })).toHaveCount(2);
   await all.check();
   await page.getByRole("button", { name: "Delete", exact: true }).click();
   await expect(page.getByText("No unresolved issues")).toBeVisible();

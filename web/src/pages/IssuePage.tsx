@@ -1,3 +1,5 @@
+import { useState } from "react";
+import { Period, Trend } from "../components/Trend";
 import { Fingerprints } from "../components/IssueMoves";
 import { useQuery } from "@tanstack/react-query";
 import { Link, useParams } from "react-router";
@@ -14,7 +16,8 @@ export function IssuePage() {
   const params = useParams();
   const path = `/issues/${encodeURIComponent(params.issue!)}`;
   const eventID = params.event ?? "latest";
-  const issue = useQuery({ queryKey: ["issue", params.issue], queryFn: ({ signal }) => api<Issue>(path, { signal }) });
+  const [period, setPeriod] = useState("24h");
+  const issue = useQuery({ queryKey: ["issue", params.issue, period], queryFn: ({ signal }) => api<Issue>(`${path}?statsPeriod=${period}`, { signal }) });
   const event = useQuery({
     queryKey: ["issue", params.issue, "event", eventID],
     queryFn: ({ signal }) => api<Event>(`${path}/events/${encodeURIComponent(eventID)}`, { signal }),
@@ -57,6 +60,8 @@ export function IssuePage() {
           <StatusButtons ids={[issue.data.id]} current={status} />
         </div>
         <HistoryLinks path={path} />
+        <Period value={period} change={setPeriod} />
+        <Trend stats={issue.data.stats} />
         {issue.data.moving ? <p role="status">Moving events and tags. Refresh to see the updated history.</p> : <Fingerprints key={path} path={path} />}
       </header>
       {event.data ? (

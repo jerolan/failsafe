@@ -56,6 +56,7 @@ export const projectsQuery = queryOptions({ queryKey: ["projects"], queryFn: ({ 
 export type Status = "unresolved" | "resolved" | "ignored";
 
 export interface Issue {
+  stats: Partial<Record<"24h" | "14d", [number, number][]>>;
   shortId: string;
   moving?: boolean;
   id: number;

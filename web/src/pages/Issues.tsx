@@ -1,3 +1,4 @@
+import { Period, Trend } from "../components/Trend";
 import { IssueMoves } from "../components/IssueMoves";
 import { keepPreviousData, useQuery } from "@tanstack/react-query";
 import { type FormEvent, useEffect, useRef, useState } from "react";
@@ -71,6 +72,7 @@ export function Issues() {
     <>
       <div className="page-header">
         <h1>Issues</h1>
+        <Period value={params.get("statsPeriod") ?? "24h"} change={statsPeriod => change({ statsPeriod })} />
       </div>
       <Filters params={params} projects={projectNames} onChange={change} />
       {list.isError ? (
@@ -241,6 +243,7 @@ function Table({ page, params, onChanged, notify }: { notify: (message: string) 
                       {issue.regressed_at && <span className="regression">Regression</span>}{" "}
                       {[issue.shortId, issue.moving && "Moving events", issue.level, issue.status !== "unresolved" && issue.status, issue.culprit].filter(Boolean).join(" · ")}
                     </small>
+                    <Trend stats={issue.stats} />
                   </div>
                 </div>
               </td>
