@@ -86,7 +86,7 @@ test("every mutation checks the current role before decoding or looking up a mis
   const registered = execFileSync("go", ["run", "./routes"], { cwd: new URL("../", import.meta.url), encoding: "utf8" });
   const routes = changes();
   expect([...routes.keys()].sort()).toEqual([...new Set(registered.trim().split(/\r?\n/).filter(r => !r.startsWith("GET ")))].sort());
-  const server = await Server.start(database, { env: { ENABLE_ORGANIZATION_CREATION: "true" } });
+  const server = await Server.start(database, { env: { ENABLE_ORGANIZATION_CREATION: "true", ENABLE_USER_REGISTRATION: "true" } });
   const session = await setUp(server);
   const token = await createToken(server, session, ["team:admin", "project:admin", "project:releases", "member:admin", "event:admin", "org:write"]);
   const roles = ["member", "admin", "manager", "owner"];
