@@ -7,11 +7,15 @@ interface Key extends Counts { name: string; id: string; rateLimit: { count: num
 interface Project extends Omit<Counts, "resets"> { name: string; slug: string; share: number | null; keys: Key[] }
 interface Quotas extends Counts { monthly: number | null; projects: Project[] }
 
-function status(name: string, count: number | null, { used, refused, resets }: Counts) {
+function status(name: string, count: number | null, { used, refused, resets }: Counts, key = name) {
   if (count === null) return null;
-  return <p className={used >= count ? "notice warning" : undefined}>
-    <strong>{name}{used >= count ? " limit active" : ""}</strong> · {used} of {count} accepted · {refused} refused · Resets {new Date(resets).toUTCString()}
-  </p>;
+  const active = used >= count;
+  return <tr key={key} className={active ? "limit-active" : undefined}>
+    <td className="wrap">{name}{active && <strong>Limit active</strong>}</td>
+    <td className="number" data-label="Accepted">{used.toLocaleString("en")} of {count.toLocaleString("en")}</td>
+    <td className="number" data-label="Refused">{refused.toLocaleString("en")}</td>
+    <td data-label="Resets"><time dateTime={resets}>{new Date(resets).toLocaleString()}</time></td>
+  </tr>;
 }
 
 function number(data: FormData, field: string) {
@@ -32,11 +36,15 @@ export function Limits({ canEdit }: { canEdit: boolean }) {
   return <section className="limits">
     <h2>Event limits</h2>
     <p>Blank means unlimited. A monthly quota of zero stops errors. Only owners and admins can change limits.</p>
-    {status("Organization", data.monthly, data)}
-    {data.projects.map(p => <div key={p.slug} className="wrap">
-      {status(p.name, data.monthly === null ? null : p.used + Math.max(0, pool + reserved(p) - data.used), { ...p, resets: data.resets })}
-      {p.keys.map(k => <div key={k.id}>{status(`${p.name} / ${k.name} DSN`, k.rateLimit?.count ?? null, k)}</div>)}
-    </div>)}
+    {(data.monthly !== null || data.projects.some(p => p.keys.some(k => k.rateLimit))) &&
+      <table className="list" aria-label="Event limits">
+        <thead><tr><th scope="col">Name</th><th className="number" scope="col">Accepted of limit</th><th className="number" scope="col">Refused</th><th scope="col">Resets</th></tr></thead>
+        <tbody>{status("Organization", data.monthly, data)}</tbody>
+        {data.projects.map(p => <tbody key={p.slug}>
+          {status(p.name, data.monthly === null ? null : p.used + Math.max(0, pool + reserved(p) - data.used), { ...p, resets: data.resets })}
+          {p.keys.map(k => status(`${p.name} / ${k.name} DSN`, k.rateLimit?.count ?? null, k, k.id))}
+        </tbody>)}
+      </table>}
     {save.isError && <ErrorMessage error={save.error} />}
     {save.isSuccess && <p role="status">{save.variables.path === "/limits" ? "Quotas saved" : "DSN limit saved"}</p>}
     <h3>Monthly quota</h3>

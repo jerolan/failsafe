@@ -1047,3 +1047,11 @@ small .regression {
   margin-top: 4px;
   color: var(--muted);
 }
+
+.limits .list { margin-top: 1rem; }
+.limits .limit-active { background: var(--warning-soft); }
+.limits .limit-active strong {
+  display: inline-block;
+  margin-inline-start: 0.75rem;
+  color: var(--warning);
+}

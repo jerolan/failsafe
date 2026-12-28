@@ -21,6 +21,15 @@ function readCart(cart) {
 }
 
 const cases = {
+  resume() {
+    const button = document.querySelector("button");
+    let attempts = 0;
+    button.onclick = async () => {
+      Sentry.captureMessage(`Attempt ${++attempts}`);
+      await Sentry.flush(10000);
+      button.textContent = `Finished ${attempts}`;
+    };
+  },
   async limits() {
     for (const message of ["First failure", "Second failure"]) {
       Sentry.captureMessage(message);

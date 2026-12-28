@@ -28,7 +28,9 @@ test("DSN windows and monthly shares survive concurrent delivery and process dea
   expect(+denied.headers.get("retry-after")!).toBeGreaterThan(0);
   expect(denied.headers.get("x-sentry-rate-limits")).toBe(`${denied.headers.get("retry-after")}:default;error;security:key:key_quota`);
   await page.goto(`${server.url}/usage`);
-  await expect(page.getByText(/21 refused/)).toBeVisible();
+  const active = page.getByRole("row", { name: /Default DSN.*Limit active/ });
+  await expect(active.getByRole("cell", { name: "21", exact: true })).toBeVisible();
+  await expect(active.locator("time")).toHaveCount(1);
   await set(1, 1);
   expect((await send()).status).toBe(200);
   await expect.poll(async () => (await send()).status).toBe(429);
@@ -74,6 +76,10 @@ test("SDKs stop sending errors after a 429", async ({ server, context, page }) =
   await app.open(page, "limits", dsn);
   await expect(page.locator("body")).toContainText("Finished");
   expect(await refused()).toBe(3);
+  // Usage flushes refused requests separately from the exact quota counts.
+  await expect.poll(async () => (await (await page.request.get(`${server.url}/internal/usage`)).json())[0].refused).toBe(3);
+  await page.goto(`${server.url}/usage`);
+  await expect(page.locator('.usage-table [data-label="Refused"]')).toHaveText("3");
 });
 
 test("monthly capacity resets at the UTC boundary and only admins can change it", async ({ server, database, page, context }) => {
@@ -122,4 +128,57 @@ test("a key limits errors independently and leaves other envelope categories alo
   expect(result.headers.get("access-control-expose-headers")).toMatch(/Retry-After.*X-Sentry-Rate-Limits/i);
   await page.goto(`${server.url}/feedback`);
   await expect(page.getByText("The checkout froze")).toBeVisible();
+});
+
+test("deleting a project releases its reservation but keeps the organization's spending", async ({ server, database, page, context }) => {
+  const cookie = await logIn(server, context);
+  const shop = await createProject(server, { cookie });
+  const worker = await createProject(server, { cookie }, "", "Worker");
+  const url = `${server.url}/internal/limits`;
+  expect((await page.request.put(url, { data: { monthly: 2, shares: { shop: 100 } } })).status()).toBe(204);
+  const send = () => post(dsnFor(worker, server), envelope(newId()));
+  expect((await post(dsnFor(shop, server), envelope(newId()))).status).toBe(200);
+  expect((await send()).status).toBe(429);
+  expect((await page.request.delete(`${server.url}/internal/projects/shop`, { data: { name: shop.name } })).status()).toBe(204);
+  expect(await (await page.request.get(url)).json()).toMatchObject({ used: 1 });
+  await expect.poll(() => database.sql("select count(*) from projects where deleting_at is not null"), { timeout: 30000 }).toBe("0");
+  expect((await send()).status).toBe(200);
+  expect((await send()).headers.get("x-sentry-rate-limits")).toContain(":organization:");
+  expect(await (await page.request.get(url)).json()).toMatchObject({ used: 2, projects: [{ slug: "worker", used: 1 }] });
+});
+
+test("the browser SDK resumes after Retry-After in the same session", async ({ server, context, page }) => {
+  const cookie = await logIn(server, context);
+  const project = await createProject(server, { cookie });
+  const dsn = dsnFor(project, server);
+  const key = `${server.url}/internal/projects/${project.slug}/keys/${new URL(dsn).username}`;
+  expect((await page.request.put(key, { data: { rateLimit: { count: 1, window: 3 } } })).status()).toBe(200);
+  await using app = await serveBrowserApp();
+  const statuses: number[] = [];
+  let wait = 0;
+  page.on("response", response => {
+    if (!response.request().postData()?.includes('"type":"event"')) return;
+    statuses.push(response.status());
+    if (response.status() === 429) wait = Number(response.headers()["retry-after"]);
+  });
+  await app.open(page, "resume", dsn);
+  const button = page.getByRole("button");
+  let attempts = 0;
+  async function capture() {
+    await button.click();
+    await expect(button).toHaveText(`Finished ${++attempts}`);
+  }
+  await capture();
+  expect(statuses).toEqual([200]);
+  // A fixed window can roll over between the first two clicks.
+  await capture();
+  if (statuses.at(-1) === 200) await capture();
+  expect(statuses.at(-1)).toBe(429);
+  expect(wait).toBeGreaterThan(0);
+  const sent = statuses.length;
+  await capture();
+  expect(statuses).toHaveLength(sent);
+  await new Promise(resolve => setTimeout(resolve, wait * 1000));
+  await capture();
+  expect(statuses.slice(sent)).toEqual([200]);
 });
