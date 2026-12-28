@@ -1,3 +1,4 @@
+import { ExactTime } from "../preferences";
 import { useMutation, useQuery } from "@tanstack/react-query";
 import { api } from "../api";
 import { ErrorMessage, Loading } from "../components/feedback";
@@ -14,7 +15,7 @@ function status(name: string, count: number | null, { used, refused, resets }: C
     <td className="wrap">{name}{active && <strong>Limit active</strong>}</td>
     <td className="number" data-label="Accepted">{used.toLocaleString("en")} of {count.toLocaleString("en")}</td>
     <td className="number" data-label="Refused">{refused.toLocaleString("en")}</td>
-    <td data-label="Resets"><time dateTime={resets}>{new Date(resets).toLocaleString()}</time></td>
+    <td data-label="Resets"><ExactTime at={resets} /></td>
   </tr>;
 }
 

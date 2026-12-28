@@ -1,3 +1,5 @@
+import { PreferencesProvider } from "./preferences";
+import { Profile, ResetPassword } from "./pages/Profile";
 import { Usage } from "./pages/Usage";
 import { FeedbackPage } from "./pages/Feedback";
 import { useQuery } from "@tanstack/react-query";
@@ -22,7 +24,17 @@ import { Releases } from "./pages/Releases";
 import { Setup } from "./pages/Setup";
 import { Tokens } from "./pages/Tokens";
 
+// Capture the fragment once, before mounting the router or sending a request.
+const reset = window.location.pathname === "/reset-password";
+const resetToken = reset ? window.location.hash.slice(1) : "";
+if (reset) window.history.replaceState(null, "", "/reset-password");
+
 export function App() {
+  if (reset) return <ResetPassword token={resetToken} />;
+  return <Account />;
+}
+
+function Account() {
   const location = useLocation();
   const from = (location.state as { from?: string } | null)?.from;
   const path = location.pathname === "/login" || location.pathname === "/setup" ? from ?? "/" : location.pathname + location.search + location.hash;
@@ -59,13 +71,16 @@ export function App() {
     );
   }
   const member = session.data.member;
-  if (!member.organization.slug) return <OrganizationSettings session={session.data} />;
+  if (!member.organization.slug) return <PreferencesProvider value={member.options}>
+    {location.pathname === "/profile" ? <main><a href="/">Back to organizations</a><Profile member={member} /></main> : <OrganizationSettings session={session.data} />}
+  </PreferencesProvider>;
   if (organizationSlug !== member.organization.slug) {
     const slug = session.data.destination || member.organization.slug;
     return <Redirect address={`/organizations/${slug}${path === "/" ? "/issues" : path}`} />;
   }
   const canEditProjects = ["admin", "owner"].includes(session.data.member.role);
   return (
+    <PreferencesProvider value={member.options}>
     <Routes>
       <Route path="/login" element={<Navigate to={(location.state as { from?: string } | null)?.from ?? "/"} replace />} />
       <Route path="/setup" element={<Navigate to="/" replace />} />
@@ -89,10 +104,12 @@ export function App() {
         <Route path="/usage" element={<Usage canEdit={canEditProjects} />} />
         <Route path="/feedback" element={<FeedbackPage />} />
         <Route path="/organization" element={<OrganizationSettings session={session.data} />} />
+        <Route path="/profile" element={<Profile member={member} />} />
         <Route path="/tokens" element={<Tokens />} />
         <Route path="*" element={<NotFound />} />
       </Route>
     </Routes>
+    </PreferencesProvider>
   );
 }
 

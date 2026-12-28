@@ -1,12 +1,14 @@
+import { usePreferences } from "../preferences";
 import { type ReactNode, useId, useState } from "react";
 import type { Breadcrumb, Event, Exception, Field, Frame, HttpRequest } from "../api";
 
 // Data from an event is always text here. Never use it as HTML or as a link.
 export function EventDetail({ event }: { event: Event }) {
+  const { format } = usePreferences();
   const exceptions = event.exceptions ?? [];
   const named = exceptions.some(({ type, value }) => type || value);
   const about = [
-    { key: "Occurred", value: event.timestamp ? new Date(event.timestamp).toLocaleString() : "" },
+    { key: "Occurred", value: event.timestamp ? format(event.timestamp) : "" },
     { key: "Level", value: event.level },
     { key: "Platform", value: event.platform },
     { key: "SDK", value: event.sdk },
@@ -94,7 +96,8 @@ function Fields({ fields }: { fields: Field[] }) {
 }
 
 function ExceptionDetail({ exception, cause }: { exception: Exception; cause: boolean }) {
-  const frames = exception.frames ?? [];
+  const original = exception.frames ?? [];
+  const frames = usePreferences().stacktraceOrder === 1 ? [...original].reverse() : original;
   const application = frames.filter(({ in_app }) => in_app);
   const libraries = frames.length - application.length;
   const [all, setAll] = useState(application.length === 0);
@@ -191,6 +194,7 @@ function FrameDetail({ frame, open }: { frame: Frame; open: boolean }) {
 }
 
 function Crumb({ crumb }: { crumb: Breadcrumb }) {
+  const { format } = usePreferences();
   return (
     <li>
       <small>{crumb.category || crumb.type || "default"}</small>
@@ -203,8 +207,8 @@ function Crumb({ crumb }: { crumb: Breadcrumb }) {
         {crumb.message}
       </p>
       {crumb.timestamp && (
-        <time dateTime={crumb.timestamp} title={new Date(crumb.timestamp).toLocaleString()}>
-          <small>{new Date(crumb.timestamp).toLocaleTimeString()}</small>
+        <time dateTime={crumb.timestamp} title={format(crumb.timestamp)}>
+          <small>{format(crumb.timestamp, "time")}</small>
         </time>
       )}
       {crumb.data && <Fields fields={crumb.data} />}
