@@ -46,3 +46,11 @@ create index deploys_recent on deploys (release_id, finished_at desc, id desc);
 -- Older uploaders don't know the legacy file checksum.
 alter table source_files add column sha1 bytea;
 alter table source_names add column uploaded_at timestamptz not null default now();
+
+create index deploys_by_release on deploys (release_id, id);
+create table deploy_projects (
+    deploy_id bigint not null references deploys on delete cascade,
+    project_id bigint not null references projects on delete cascade,
+    primary key (deploy_id, project_id)
+);
+create index deploy_projects_project on deploy_projects (project_id);

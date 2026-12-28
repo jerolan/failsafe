@@ -21,7 +21,13 @@ func (s *Service) commits(w http.ResponseWriter, r *http.Request) error {
 }
 
 func (s *Service) deploys(w http.ResponseWriter, r *http.Request) error {
-	return s.collection(w, r, deployQuery+" where d.release_id = $1 order by finished_at desc, d.id desc")
+	// Sentry lists the latest deployment of each project and environment,
+	// while deployCount counts every build.
+	return s.collection(w, r, deployQuery+` where d.release_id = $1 and d.id in (
+		select distinct on (p.id, a.environment) a.id from deploys a
+		join deploy_projects dp on dp.deploy_id = a.id join active_projects p on p.id = dp.project_id
+		where a.release_id = $1 order by p.id, a.environment, a.id desc
+	) order by finished_at desc, d.id desc`)
 }
 
 func (s *Service) repositories(w http.ResponseWriter, r *http.Request) error {
@@ -81,7 +87,7 @@ func (s *Service) collection(w http.ResponseWriter, r *http.Request, query strin
 // same path gets a different ID so a stale delete cannot remove it.
 const fileKey = `md5(row(n.file_id, n.dist, n.name)::text)`
 const fileQuery = `select json_build_object('id', ` + fileKey + `, 'name', n.name, 'dist', nullif(n.dist,''),
-	'size', f.size, 'sha1', encode(f.sha1,'hex'), 'dateCreated', n.uploaded_at, 'headers', json_build_object())
+	'size', f.size, 'sha1', coalesce(encode(f.sha1,'hex'),''), 'dateCreated', n.uploaded_at, 'headers', json_build_object())
 	from source_names n join source_files f on n.file_id = f.id where n.release_id = $1`
 
 func (s *Service) files(w http.ResponseWriter, r *http.Request) error {

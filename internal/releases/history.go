@@ -1,6 +1,7 @@
 package releases
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"errors"
@@ -17,6 +18,34 @@ import (
 	"github.com/jerolan/failsafe/internal/identity"
 )
 
+// A body of only empty objects can expand to hundreds of megabytes when
+// decoded as []commit. Stop before allocating the next element.
+type bounded[T any] []T
+
+func (b *bounded[T]) UnmarshalJSON(data []byte) error {
+	if bytes.Equal(data, []byte("null")) {
+		*b = nil
+		return nil
+	}
+	d := json.NewDecoder(bytes.NewReader(data))
+	if token, err := d.Token(); err != nil || token != json.Delim('[') {
+		return errors.New("expected an array")
+	}
+	list := bounded[T]{}
+	for d.More() {
+		if len(list) == 1000 {
+			return errors.New("array exceeds 1000 entries")
+		}
+		var value T
+		if err := d.Decode(&value); err != nil {
+			return err
+		}
+		list = append(list, value)
+	}
+	*b = list
+	return nil
+}
+
 type commit struct {
 	ID         string
 	Repository string
@@ -26,10 +55,10 @@ type commit struct {
 	Name       string `json:"authorName"`
 	Mail       string `json:"authorEmail"`
 	Timestamp  time.Time
-	Patch      []struct {
+	Patch      bounded[struct {
 		Type string `json:"type"`
 		Path string `json:"path"`
-	} `json:"patch_set"`
+	}] `json:"patch_set"`
 }
 
 type ref struct {
@@ -43,9 +72,6 @@ func text(value string, limit int) bool {
 }
 
 func (in *input) prepare(org int64) error {
-	if len(in.Commits) > 1000 || len(in.Refs) > 1000 {
-		return httpapi.Invalid("commits", "Send at most 1000 commits or references")
-	}
 	for _, r := range in.Refs {
 		if !ValidVersion(r.Repository) || !ValidVersion(r.Commit) {
 			return httpapi.Invalid("refs", "Each reference needs a repository and a revision")
@@ -66,7 +92,7 @@ func (in *input) prepare(org int64) error {
 			c.Email = c.Mail
 		}
 		if !ValidVersion(c.Repository) || !ValidVersion(c.ID) || !text(c.AuthorName, 255) || !text(c.Email, 320) ||
-			!text(c.Message, 16384) || len(c.Patch) > 1000 {
+			!text(c.Message, 16384) || c.Timestamp.UTC().Year() < 1 || c.Timestamp.UTC().Year() > 9999 {
 			return httpapi.Invalid("commits", "Check the revision, repository and author. Each commit allows 16384 message characters and 1000 files")
 		}
 		for _, file := range c.Patch {
@@ -216,6 +242,7 @@ func (s *Service) deploy(w http.ResponseWriter, r *http.Request) error {
 		return err
 	}
 	var in struct {
+		Projects     bounded[string]
 		Environment  string
 		Name         *string
 		URL          *string
@@ -224,6 +251,19 @@ func (s *Service) deploy(w http.ResponseWriter, r *http.Request) error {
 	}
 	if err := httpapi.Read(w, r, &in); err != nil {
 		return err
+	}
+	for _, project := range in.Projects {
+		if !slices.ContainsFunc(release.Projects, func(p Project) bool { return p.Slug == project }) {
+			return httpapi.Invalid("projects", "Choose a project of this release")
+		}
+	}
+	if in.Projects != nil && len(in.Projects) == 0 {
+		return httpapi.Invalid("projects", "Choose at least one project")
+	}
+	for _, date := range []*time.Time{in.DateStarted, in.DateFinished} {
+		if date != nil && (date.UTC().Year() < 1 || date.UTC().Year() > 9999) {
+			return httpapi.Invalid("dateFinished", "Check the deploy dates")
+		}
 	}
 	if !ValidVersion(in.Environment) || !text(in.Environment, 64) || in.Environment == "None" || strings.ContainsAny(in.Environment, " /") {
 		return httpapi.Invalid("environment", "Enter an environment of up to 64 characters without spaces or slashes")
@@ -237,8 +277,12 @@ func (s *Service) deploy(w http.ResponseWriter, r *http.Request) error {
 	), added as (
 		insert into deploys (release_id, environment, name, url, started_at, finished_at)
 		select id, $2, $3, $4, $5, coalesce($6, now()) from target returning *
+	), links as (
+		insert into deploy_projects (deploy_id, project_id)
+		select d.id, p.id from added d join release_projects rp on d.release_id = rp.release_id
+		join active_projects p on p.id = rp.project_id where $7::text[] is null or p.slug = any($7)
 	) `+strings.Replace(deployQuery, "from deploys", "from added", 1),
-		release.ID, in.Environment, in.Name, in.URL, in.DateStarted, in.DateFinished).Scan(&result)
+		release.ID, in.Environment, in.Name, in.URL, in.DateStarted, in.DateFinished, []string(in.Projects)).Scan(&result)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return httpapi.ErrNotFound
 	}

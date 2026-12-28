@@ -373,6 +373,7 @@ test("unlike GlitchTip 7, release updates replace ordered history and keep deplo
     const result = await call(`${release}deploys/`, "POST", { name: "Store", environment: "production", dateFinished });
     expect(result.status).toBe(201);
   }
-  expect(await (await call(release)).json()).toMatchObject({ deployCount: 2, lastDeploy: { name: "Store", dateFinished: expect.stringContaining("2025-03-01") } });
+  expect(await (await call(release)).json()).toMatchObject({ deployCount: 2, lastDeploy: { name: "Store", dateFinished: expect.stringContaining("2025-02-01") } });
+  expect(await (await call(`${release}deploys/`)).json()).toHaveLength(1);
   expect(await (await call(release, "PUT", { refs: [] })).json()).toMatchObject({ commitCount: 0, lastCommit: null });
 });

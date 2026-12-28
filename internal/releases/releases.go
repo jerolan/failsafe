@@ -54,6 +54,7 @@ type Release struct {
 	Status     string     `json:"status"`
 	Commits    int        `json:"commitCount"`
 	Deploys    int        `json:"deployCount"`
+
 	LastDeploy json.RawMessage `json:"lastDeploy"`
 	LastCommit json.RawMessage `json:"lastCommit"`
 }
@@ -119,7 +120,7 @@ const selectReleases = `
 	), r.status,
 	(select count(*) from release_commits where release_id = r.id),
 	(select count(*) from deploys where release_id = r.id),
-	(` + deployQuery + ` where d.release_id = r.id order by finished_at desc, d.id desc limit 1),
+	(` + deployQuery + ` where d.release_id = r.id order by d.id desc limit 1),
 	(` + commitQuery + ` where c.release_id = r.id and position = 0)
 	from releases r where r.organization_id = $1 and exists (
 		select from release_projects rp join active_projects p on p.id = rp.project_id where rp.release_id = r.id
@@ -163,12 +164,12 @@ func (s *Service) get(w http.ResponseWriter, r *http.Request) error {
 // input is what a build can say about a release.
 type input struct {
 	Version  string
-	Projects []string
+	Projects bounded[string]
 	Ref      *string
 	Released *time.Time `json:"dateReleased"`
 	Status   string
-	Commits  []commit
-	Refs     []ref
+	Commits  bounded[commit]
+	Refs     bounded[ref]
 }
 
 func read(w http.ResponseWriter, r *http.Request) (input, error) {
@@ -359,11 +360,14 @@ func (s *Service) page(r *http.Request, filter []int64, after, before string, si
 	if filter != nil {
 		query, args = query+"and "+inProjects, append(args, filter)
 	}
-	switch r.URL.Query().Get("status") {
-	case "", "open":
-		if !r.URL.Query().Has("status") || r.URL.Query().Get("status") != "" {
-			query += "and r.status = 'open' "
-		}
+	status := r.URL.Query().Get("status")
+	if !r.URL.Query().Has("status") {
+		status = "open"
+	}
+	switch status {
+	case "": // Explicitly empty means all statuses.
+	case "open":
+		query += "and r.status = 'open' "
 	case "archived":
 		query += "and r.status = 'archived' "
 	default:
