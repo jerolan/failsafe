@@ -54,6 +54,16 @@ function changes() {
   // These account operations do not require an organization role.
   for (const path of ["/internal/setup", "/internal/login", "/internal/logout", "/internal/organizations", "/api/0/organizations", "/internal/tokens"]) add("POST", path);
   add("DELETE", "/internal/tokens/{id}");
+  for (const [teams, team, people, projects] of [
+    ["/internal/teams", "/internal/teams/{team}", "/internal/members", "/internal/projects/{project}"],
+    [org + "/teams", "/api/0/teams/{org}/{team}", org + "/members", project],
+  ] as const) {
+    add("POST", teams, "admin");
+    add("PUT DELETE", team, "admin");
+    add("POST DELETE", people + "/{member}/teams/{team}");
+    add("POST DELETE", projects + "/teams/{team}", "admin");
+  }
+  add("POST", "/api/0/teams/{org}/{team}/projects", "admin");
   return routes;
 }
 
@@ -63,7 +73,7 @@ test("every mutation checks the current role before decoding or looking up a mis
   expect([...routes.keys()].sort()).toEqual([...new Set(registered.trim().split(/\r?\n/).filter(r => !r.startsWith("GET ")))].sort());
   const server = await Server.start(database, { env: { ENABLE_ORGANIZATION_CREATION: "true" } });
   const session = await setUp(server);
-  const token = await createToken(server, session, ["project:admin", "project:releases", "member:admin", "event:admin", "org:write"]);
+  const token = await createToken(server, session, ["team:admin", "project:admin", "project:releases", "member:admin", "event:admin", "org:write"]);
   const roles = ["member", "admin", "manager", "owner"];
   const baseline = new Map<string, number>();
   for (const role of [...roles].reverse()) {

@@ -13,6 +13,7 @@ import { IssuePage } from "./pages/IssuePage";
 import { History } from "./pages/History";
 import { Issues } from "./pages/Issues";
 import { Login } from "./pages/Login";
+import { Teams } from "./pages/Teams";
 import { Members } from "./pages/Members";
 import { NewProject } from "./pages/NewProject";
 import { NotFound } from "./pages/NotFound";
@@ -87,8 +88,10 @@ export function App() {
         <Route path="/alerts" element={<Alerts />} />
         <Route path="/alerts/:rule" element={<AlertRulePage />} />
         <Route path="/releases" element={<Releases />} />
-        <Route path="/usage" element={<Usage canEdit={canEditProjects} />} />
+        <Route path="/usage" element={<Usage canEdit={canEditProjects && (member.openMembership || member.scopes.includes("org:write"))} />} />
         <Route path="/feedback" element={<FeedbackPage />} />
+        <Route path="/teams" element={<Teams />} />
+        <Route path="/teams/:team" element={<Teams />} />
         <Route path="/members" element={<Members actor={member} />} />
         <Route path="/organization" element={<OrganizationSettings session={session.data} />} />
         <Route path="/tokens" element={<Tokens />} />

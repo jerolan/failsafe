@@ -1,3 +1,5 @@
+import { useOutletContext } from "react-router";
+import type { Member } from "../api";
 import { CreateProjectLink } from "../components/CreateProjectLink";
 import { Period, Trend } from "../components/Trend";
 import { IssueMoves } from "../components/IssueMoves";
@@ -18,6 +20,7 @@ const changes = { unresolved: "Reopened", resolved: "Resolved", ignored: "Ignore
 const filters = ["query", "project", "environment", "status", "period", "start", "end"];
 
 export function Issues() {
+  const actor = useOutletContext<Member>();
   useTitle("Issues");
   const [params, setParams] = useSearchParams();
   const [changed, setChanged] = useState("");
@@ -36,6 +39,9 @@ export function Issues() {
   if (projects.isError) return <ErrorMessage error={projects.error} onRetry={() => projects.refetch()} />;
   if (!projects.data) return <Loading />;
   if (projects.data.length === 0) {
+    if (!actor.openMembership && !actor.scopes.includes("org:write")) return (
+      <Empty page title="No projects available"><p>Ask a manager to add you to a team with project access.</p><Link to="/teams">View teams</Link></Empty>
+    );
     return (
       <Empty page title="Create your first project">
         <p>Failsafe groups the errors of your applications into issues. Create a project to get a DSN.</p>

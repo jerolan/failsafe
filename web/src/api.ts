@@ -45,6 +45,7 @@ export interface Session {
 }
 
 export interface Member {
+  openMembership: boolean;
   email: string;
   name: string;
   role: string;

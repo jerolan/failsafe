@@ -4,6 +4,9 @@ import { createProject, createToken, dsnFor, expect, listIssues, logIn, owner, s
 import { cases, type Observation, observe, releases, type Resolved, searches, sourceMaps } from "../reference/cases.ts";
 
 /** Failsafe differs from GlitchTip here on purpose. */
+// Team grants use Sentry project:write, and removing a grant also requires
+// access to that team. Managers can close membership; members may still leave.
+// There are no team endpoint recordings in this corpus (teams.spec.ts).
 // Membership follows Sentry: no primary owner or set_owner, no changing your own
 // role, and the last owner or manager must remain (members.spec.ts).
 // GlitchTip accepts only name. Like Sentry, owners can change the slug too;

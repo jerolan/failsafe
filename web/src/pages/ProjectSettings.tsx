@@ -1,4 +1,5 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { ProjectTeams } from "./Teams";
 import { useState } from "react";
 import { Link, Navigate, useLocation, NavLink, useNavigate, useParams } from "react-router";
 import { api, type Project } from "../api";
@@ -51,6 +52,7 @@ export function ProjectSettings({ keys = false, environments = false, links = fa
           </dl>
         </section>
       )}
+      {!keys && !links && !environments && <ProjectTeams project={slug} />}
     </div>
   );
 }
