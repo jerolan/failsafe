@@ -60,3 +60,10 @@ Automated proof: `cd e2e && npx playwright test projects.spec.ts alerts.spec.ts 
 2. Open **Projects → Shop → Project settings → Environments**. Select **Hide preview**. Check for **Show preview**.
 3. Send another `preview` error through a second replica. Open Issues with only Shop selected. The Environment menu offers `production` and omits `preview`. The saved address still shows both preview errors.
 4. Send a `preview` error to another project. Check that All projects offers `preview` again. Select **Show preview** in Shop and check its filter again.
+
+## Source links
+
+1. Send the Python `rich` case. Open **Project settings → Source links** and enter `acme/shop`, `https://git.example.com/acme/shop`, Gitea and `stable/2`. Use the absolute directory of `e2e/sdks/python` as stack root and `billing` as source root. Choose **Add mapping**.
+2. Open the issue. Inspect the `app.py:22` link without visiting the external site. Expect `/src/branch/stable/2/billing/app.py#L22`.
+3. Report a commit for `acme/shop` in `billing@2.0.1` and reload. Check `/src/commit/<revision>/billing/app.py#L22`. Remove the mapping and reload the event. The line remains as text.
+4. Run `cd e2e && npx playwright test source-links.spec.ts sourcemaps.spec.ts -g 'source links|application lines'` to check the SDK, source maps, permissions and unsafe input.

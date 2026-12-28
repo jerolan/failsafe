@@ -8,12 +8,12 @@ import { Field, useForm } from "../components/forms";
 import { platforms } from "../platforms";
 import { useTitle } from "../title";
 
-export function ProjectSettings({ keys = false, environments = false, canEdit }: { keys?: boolean; environments?: boolean; canEdit: boolean }) {
+export function ProjectSettings({ keys = false, environments = false, links = false, canEdit }: { keys?: boolean; environments?: boolean; links?: boolean; canEdit: boolean }) {
   const location = useLocation();
   const slug = useParams().slug!;
   const path = `/projects/${encodeURIComponent(slug)}`;
   const project = useQuery({ queryKey: ["projects", slug], queryFn: ({ signal }) => api<Project>(path, { signal }) });
-  useTitle(`${environments ? "Environments" : keys ? "Client Keys (DSN)" : "General"} · ${project.data?.name ?? "Project settings"}`);
+  useTitle(`${environments ? "Environments" : links ? "Source links" : keys ? "Client Keys (DSN)" : "General"} · ${project.data?.name ?? "Project settings"}`);
   if (project.isPending) return <Loading />;
   if (project.isError) return <ErrorMessage error={project.error} onRetry={() => project.refetch()} />;
   if (project.data.slug !== slug) {
@@ -29,11 +29,14 @@ export function ProjectSettings({ keys = false, environments = false, canEdit }:
           <NavLink end to={`${path}/settings`}>General</NavLink>
           <NavLink to={`${path}/settings/keys`}>Client Keys (DSN)</NavLink>
           <NavLink to={`${path}/settings/environments`}>Environments</NavLink>
+          <NavLink to={`${path}/settings/source-links`}>Source links</NavLink>
         </nav>
       </header>
       {!canEdit && <p className="notice">These settings are read-only. Ask an owner or admin to make changes.</p>}
       {environments ? (
         <Environments key={slug} path={`${path}/environments`} canEdit={canEdit} />
+      ) : links ? (
+        <SourceLinks key={slug} path={`${path}/source-links`} canEdit={canEdit} />
       ) : keys ? (
         <Keys key={slug} path={`${path}/keys`} canEdit={canEdit} />
       ) : canEdit ? (
@@ -233,6 +236,63 @@ function Environments({ path, canEdit }: { path: string; canEdit: boolean }) {
           )}
         </div>
       ))}
+    </section>
+  );
+}
+
+interface Mapping {
+  id: number;
+  repository: string;
+  url: string;
+  provider: string;
+  branch: string;
+  stack: string;
+  source: string;
+}
+
+function SourceLinks({ path, canEdit }: { path: string; canEdit: boolean }) {
+  const client = useQueryClient();
+  const mappings = useQuery({ queryKey: [path], queryFn: ({ signal }) => api<Mapping[]>(path, { signal }) });
+  const form = useForm(async body => {
+    await api(path, { method: "POST", body });
+    await client.invalidateQueries();
+  });
+  const remove = useMutation({
+    mutationFn: (id: number) => api(`${path}/${id}`, { method: "DELETE" }),
+    onSuccess: () => client.invalidateQueries(),
+  });
+  if (mappings.isPending) return <Loading />;
+  if (mappings.isError) return <ErrorMessage error={mappings.error} onRetry={() => mappings.refetch()} />;
+  return (
+    <section className="source-links">
+      <h2>Source links</h2>
+      <p>Open application frames at the release commit or, if unknown, on the default branch. The first matching root wins.</p>
+      {mappings.data.map(m => (
+        <div className="page-header" key={m.id}>
+          <div>
+            <strong>{m.repository}</strong> · {m.provider} · {m.branch}<br />
+            <code>{m.stack || "Any path"} → {m.source || "/"}</code><br />
+            <small>{m.url}</small>
+          </div>
+          {canEdit && <button disabled={remove.isPending} onClick={() => remove.mutate(m.id)} aria-label={`Remove mapping for ${m.stack || "any path"} in ${m.repository}`}>Remove</button>}
+        </div>
+      ))}
+      {remove.error && <ErrorMessage error={remove.error} />}
+      {canEdit && (
+        <form onSubmit={form.onSubmit}>
+          <Field name="repository" label="Repository name" placeholder="acme/shop" required hint="Use the name sent by your release build." error={form.errorFor("repository")} />
+          <Field name="url" label="Repository URL" type="url" placeholder="https://github.com/acme/shop" required hint="Use the web address without credentials." />
+          <div className="field">
+            <label htmlFor="source-provider">Provider</label>
+            <select id="source-provider" name="provider">{["GitHub", "GitLab", "Bitbucket", "Gitea"].map(name => <option key={name}>{name}</option>)}</select>
+          </div>
+          <Field name="branch" label="Default branch" defaultValue="main" required />
+          <Field name="stack" label="Stack root" placeholder="/srv/app/" hint="Directory to remove from frame paths. Leave blank to match all." error={form.errorFor("stack")} />
+          <Field name="source" label="Source root" placeholder="src/" hint="Directory to prepend inside the repository. Leave blank for its root." />
+          {form.formError && <ErrorMessage error={form.formError} />}
+          <div><button className="primary" disabled={form.busy}>Add mapping</button></div>
+        </form>
+      )}
     </section>
   );
 }

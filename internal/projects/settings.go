@@ -53,6 +53,9 @@ func (s *Service) settings(mux *http.ServeMux, auth *identity.Service) {
 	} else {
 		register("PUT", "/environments/{environment}", identity.WriteProjects, s.setEnvironment)
 	}
+	register("GET", "/source-links", identity.ReadProjects, s.sourceLinks)
+	register("POST", "/source-links", identity.WriteProjects, s.sourceLinks)
+	register("DELETE", "/source-links/{mapping}", identity.WriteProjects, s.sourceLinks)
 	register("PUT", "", identity.WriteProjects, s.update)
 	register("DELETE", "", identity.AdminProjects, s.remove)
 	register("GET", "/keys", identity.ReadProjects, s.keys)

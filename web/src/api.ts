@@ -158,6 +158,7 @@ export interface Field {
 }
 
 export interface Frame {
+  source_url?: string;
   file: string;
   path: string;
   module: string;

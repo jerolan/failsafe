@@ -1074,3 +1074,11 @@ small .regression {
   overflow-wrap: anywhere;
 }
 .environment-row span { color: var(--muted); }
+
+.source-links { overflow-wrap: anywhere; }
+.source-links form {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 320px), 1fr));
+  max-width: 800px;
+  align-items: start;
+}

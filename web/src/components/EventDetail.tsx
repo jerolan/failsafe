@@ -141,8 +141,9 @@ function FrameDetail({ frame, open }: { frame: Frame; open: boolean }) {
   const title = (
     <>
       <code title={frame.path || undefined}>
-        {file}
-        {line}
+        {frame.source_url ? (
+          <a href={frame.source_url} target="_blank" rel="noreferrer" title="Open in repository">{file}{line}</a>
+        ) : file + line}
       </code>
       {frame.function && (
         <>

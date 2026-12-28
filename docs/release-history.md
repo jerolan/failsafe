@@ -139,3 +139,28 @@ of an already resolved issue. **Fixing commits** lists the latest 100 fixes,
 including previous fixes after a regression. Replaying the same repository
 revision for the same issue leaves a manual reopen or regression intact, even
 in a later release. Replacing history does not undo a fix.
+
+## Open a stack frame in a repository
+
+As an owner or admin, open **Project settings → Source links**. Enter the
+repository name used by your build (for example, `acme/shop` or `origin`),
+its HTTP or HTTPS web address, provider and default branch. Choose GitHub,
+GitLab, Bitbucket Cloud or Gitea, including a GitLab or Gitea installation
+on your own domain. Omit credentials, query parameters and fragments.
+Failsafe constructs the link locally. Only the browser visits the repository,
+and you need permission there to see the file.
+
+For `/srv/shop/cart.py` in the stack and `services/shop/cart.py` in Git,
+enter `/srv/shop/` as **Stack root** and `services/shop/` as **Source root**.
+Choose **Add mapping**. An empty stack root matches any directory; an empty
+source root uses the repository root. Absolute roots take priority, followed
+by longer directory prefixes. Matching respects case and accepts either slash
+style. Omit `webpack:///` or `app:///`. Include any fixed `../` prefix from
+a source map in the stack root. The remaining path cannot contain `..`.
+
+Open an event and select an application filename with a line number. A mapped
+frame uses its original location. The link uses the selected event's release
+head for that repository, falling back to the configured branch. Uploading
+history or changing mappings affects existing events on reload. To replace a
+mapping, remove it and add another. Removing a mapping or deleting the project
+keeps the organization's repository and other projects' mappings.
