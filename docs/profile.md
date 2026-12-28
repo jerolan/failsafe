@@ -2,7 +2,15 @@
 
 Open **Profile** from the sidebar or the page for accounts without an organization. Select a time zone by its IANA name, such as `Asia/Kathmandu`. A blank zone uses the browser zone. The default theme follows the system. The default trace shows the latest call first in the event and follows the language convention in the raw trace. Save to use the settings in all organizations and on other devices when they load a page.
 
-**Active sessions** lists sign-in times. End a different session there, or use **Log out** in the current browser. Changing your password requires the current password and signs you out everywhere else. Failsafe allows five attempts per account in one hour. Passwords must contain 8 to 256 characters. API tokens remain valid. Revoke compromised tokens separately under **API tokens**.
+**Active sessions** lists sign-in times. End a different session there, or use **Log out** in the current browser. Changing your password requires the current password and signs you out everywhere else. Failsafe allows five attempts per account in one hour. API tokens remain valid. Revoke compromised tokens separately under **API tokens**.
+
+## Password rules
+
+Use 8 to 256 characters. Failsafe refuses passwords made entirely of numbers, common passwords, and passwords too similar to your email address or display name. These checks apply during setup, changes and recovery. You can still sign in with an existing password. Failsafe skips Sentry’s breached-password check because it would contact an outside service.
+
+As in [Django’s similarity validator](https://github.com/django/django/blob/5.2.9/django/contrib/auth/password_validation.py), Failsafe compares lowercase characters with the whole attribute and with each word in it. It counts shared characters regardless of order, counting duplicates only as often as they occur on both sides. A score of 70% or more (twice the shared count divided by the combined length) is too similar.
+
+The embedded list comes from [Django 5.2.9](https://github.com/django/django/blob/5.2.9/django/contrib/auth/common-passwords.txt.gz), distributed under the [BSD 3-Clause license](../internal/identity/common-passwords.LICENSE). The image includes the notice in `/licenses/common-passwords.LICENSE`. To reproduce the list, decompress the upstream file (SHA-256 `3c1baed62596de36860824eb3f436d5932d37ca8b06e59df78f5a44ec175afe4` before decompression), trim and lowercase each line, keep entries of at least eight characters, remove duplicates, and sort by Unicode code point. The resulting 8,354 entries occupy 81,867 bytes with LF line endings. Failsafe ignores case and surrounding whitespace for this lookup.
 
 ## Recover an account without email
 

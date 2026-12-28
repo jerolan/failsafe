@@ -179,8 +179,8 @@ func (s *Service) postSetup(w http.ResponseWriter, r *http.Request) error {
 	if err != nil {
 		return err
 	}
-	if !validPassword(input.Password) {
-		return httpapi.Invalid("password", "Use a password of 8 to 256 characters")
+	if problem := passwordProblem(input.Password, email, strings.TrimSpace(input.Name)); problem != "" {
+		return httpapi.Invalid("password", problem)
 	}
 
 	// Reject a wrong code before the expensive password hash.

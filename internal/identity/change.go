@@ -7,7 +7,6 @@ import (
 	"strconv"
 	"strings"
 	"time"
-	"unicode/utf8"
 
 	"github.com/jackc/pgx/v5"
 
@@ -28,11 +27,6 @@ func (s *Service) PasswordLink(ctx context.Context, email string) (string, error
 		return "", errors.New("no user with that email address")
 	}
 	return "/reset-password#" + token, nil
-}
-
-func validPassword(password string) bool {
-	n := utf8.RuneCountInString(password)
-	return n >= minPassword && n <= maxPassword
 }
 
 func (s *Service) changePassword(w http.ResponseWriter, r *http.Request) error {
@@ -64,16 +58,14 @@ func (s *Service) changePassword(w http.ResponseWriter, r *http.Request) error {
 		// GlitchTip's browser submits the two allauth fields without a confirmation.
 		input.Password, input.PasswordNew, input.PasswordVerify = input.Current, input.New, input.New
 	}
-	if !validPassword(input.PasswordNew) {
-		return httpapi.Invalid("passwordNew", "Use a password of 8 to 256 characters")
-	}
 	if input.PasswordNew != input.PasswordVerify {
 		return httpapi.Invalid("passwordVerify", "The passwords do not match")
 	}
 	invalid := httpapi.Fail(400, "This link is invalid or expired. Ask for another link")
-	var old string
+	var old, email, name string
 	if member == nil {
-		err := s.db.QueryRow(ctx, "select user_id from password_links where token_hash=$1 and expires_at>now()", hashToken(input.Token)).Scan(&id)
+		err := s.db.QueryRow(ctx, `select u.id, u.email, u.name from password_links l join users u on u.id=l.user_id
+			where l.token_hash=$1 and l.expires_at>now()`, hashToken(input.Token)).Scan(&id, &email, &name)
 		if errors.Is(err, pgx.ErrNoRows) {
 			return invalid
 		}
@@ -81,7 +73,7 @@ func (s *Service) changePassword(w http.ResponseWriter, r *http.Request) error {
 			return err
 		}
 	} else {
-		if err := s.db.QueryRow(ctx, "select password_hash from users where id=$1", id).Scan(&old); err != nil {
+		if err := s.db.QueryRow(ctx, "select password_hash,email,name from users where id=$1", id).Scan(&old, &email, &name); err != nil {
 			return err
 		}
 		correct, err := checkPassword(ctx, input.Password, old)
@@ -91,6 +83,13 @@ func (s *Service) changePassword(w http.ResponseWriter, r *http.Request) error {
 		if !correct {
 			return httpapi.Invalid("password", "The current password is not correct")
 		}
+	}
+	if problem := passwordProblem(input.PasswordNew, email, name); problem != "" {
+		field := "passwordNew"
+		if r.Method == http.MethodPost {
+			field = "new_password"
+		}
+		return httpapi.Invalid(field, problem)
 	}
 	hash, err := hashPassword(ctx, input.PasswordNew)
 	if err != nil {
