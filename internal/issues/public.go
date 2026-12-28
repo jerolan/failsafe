@@ -91,7 +91,7 @@ func publicEvent(i Issue, id string, received time.Time, d events.Detail) map[st
 		entries = append(entries, map[string]any{"type": "breadcrumbs", "data": breadcrumbs(d)})
 	}
 	if d.Request != nil {
-		entries = append(entries, map[string]any{"type": "request", "data": d.Request})
+		entries = append(entries, map[string]any{"type": "request", "data": request(d.Request, "query", "inferredContentType")})
 	}
 	if d.Message != "" {
 		entries = append(entries, map[string]any{"type": "message", "data": map[string]string{"formatted": d.Message}})
@@ -99,14 +99,21 @@ func publicEvent(i Issue, id string, received time.Time, d events.Detail) map[st
 	return map[string]any{"id": id, "eventID": id, "projectID": i.Project.ID, "groupID": fmt.Sprint(i.ID),
 		"dateCreated": created, "dateReceived": received, "type": kind, "platform": d.Platform, "message": d.Message,
 		"tags": append([]events.Field{}, d.Tags...), "entries": entries, "metadata": map[string]string{}, "level": d.Level,
-		"title": i.Title, "contexts": contexts(d), "context": fields(d.Extra), "sdk": sdk(d.SDK),
-		"dist": nil, "culprit": i.Culprit, "packages": fields(d.Packages), "user": fields(d.User)}
+		"title": d.Title, "contexts": contexts(d), "context": fields(d.Extra), "sdk": fields(d.Library),
+		"dist": orNull(d.Dist), "culprit": d.Culprit, "packages": fields(d.Packages), "user": fields(d.User)}
 }
 
-func fields(list []events.Field) map[string]string {
-	m := map[string]string{}
+func orNull(text string) any {
+	if text == "" {
+		return nil
+	}
+	return text
+}
+
+func fields(list []events.Field) map[string]any {
+	m := map[string]any{}
 	for _, f := range list {
-		m[f.Key] = f.Value
+		m[f.Key] = f.JSON()
 	}
 	return m
 }
@@ -122,16 +129,41 @@ func eventJSON(i Issue, p events.Position, d events.Detail) map[string]any {
 	if len(d.Exceptions) > 0 {
 		kind = "error"
 	}
-	return map[string]any{"event_id": p.ID, "project": i.Project.ID, "timestamp": float64(created.UnixMicro()) / 1e6,
+	all := map[string]any{"event_id": p.ID, "project": i.Project.ID, "timestamp": float64(created.UnixMicro()) / 1e6,
 		"datetime": created, "platform": d.Platform, "level": d.Level, "message": d.Message, "tags": fields(d.Tags),
-		"type": kind, "environment": fields(d.Tags)["environment"], "title": i.Title, "hashes": []string{},
+		"type": kind, "title": d.Title, "culprit": d.Culprit, "hashes": []string{},
 		"contexts": contexts(d), "modules": fields(d.Packages), "extra": fields(d.Extra), "user": fields(d.User),
-		"request": d.Request, "sdk": sdk(d.SDK), "exception": exceptions(d, false), "breadcrumbs": breadcrumbs(d)}
+		"sdk": fields(d.Library), "exception": exceptions(d, false), "breadcrumbs": breadcrumbs(d)}
+	// GlitchTip leaves out what the event does not have.
+	for key, value := range map[string]string{"environment": d.Environment, "transaction": d.Transaction, "release": d.Release, "dist": d.Dist} {
+		if value != "" {
+			all[key] = value
+		}
+	}
+	if d.Request != nil {
+		all["request"] = request(d.Request, "query_string", "inferred_content_type")
+	}
+	return all
 }
 
-func sdk(text string) map[string]string {
-	name, version, _ := strings.Cut(text, " ")
-	return map[string]string{"name": name, "version": version}
+// request has lists of pairs, because a query and headers can repeat a name.
+func request(r *events.Request, query, contentType string) map[string]any {
+	pairs := func(list []events.Field) [][]any {
+		all := [][]any{}
+		for _, f := range list {
+			all = append(all, []any{f.Key, f.JSON()})
+		}
+		return all
+	}
+	var kind any
+	for _, f := range r.Headers {
+		if strings.EqualFold(f.Key, "Content-Type") {
+			kind = f.Value
+			break
+		}
+	}
+	return map[string]any{"method": r.Method, "url": r.URL, query: pairs(r.Query), "headers": pairs(r.Headers),
+		"cookies": pairs(r.Cookies), "env": fields(r.Env), "data": r.Body(), contentType: kind}
 }
 
 func contexts(d events.Detail) map[string]any {

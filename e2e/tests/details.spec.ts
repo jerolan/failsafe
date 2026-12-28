@@ -138,3 +138,43 @@ test("old payloads and indexed events contribute to one page and one denominator
   expect(page.events.map((e: { id: string }) => e.id)).toEqual([ids[55], ids[0]]);
   expect(page.next).toBe("");
 });
+
+test("the public event keeps its own title and the types of the SDK", async ({ server, context }) => {
+  const session = { cookie: await logIn(server, context) };
+  const dsn = dsnFor(await createProject(server, session), server);
+  const id = newId();
+  const event = {
+    event_id: id, platform: "node", message: "Payment 1 failed", fingerprint: ["pay"], transaction: "POST /pay", release: "shop@1", dist: "42", environment: "prod",
+    extra: { count: 3, big: 0, ok: true, nested: { a: [1, null] }, text: "3" }, contexts: { runtime: { name: "node", version: "24", threads: 4 } },
+    user: { id: 7, plan: { paid: true } },
+    request: { method: "POST", url: "https://shop.example/pay", query_string: "a=1&a=2", headers: { "Content-Type": "application/json" }, cookies: "s=1", data: { items: [1, 2] } },
+    breadcrumbs: [{ message: "Click", data: { x: 10 } }],
+    sdk: { name: "sentry.javascript.node", version: "10.0.0", integrations: ["Http"], packages: [{ name: "npm:@sentry/node", version: "10.0.0" }], client_ip: "10.0.0.1" },
+  };
+  // JSON.parse would round this number, so the test compares text.
+  const body = JSON.stringify(event).replace('"big":0', '"big":12345678901234567890');
+  const envelope = (json: string) => post(dsn, `{"event_id":"${id}"}\n{"type":"event"}\n${json}\n`);
+  expect((await envelope(body)).status).toBe(200);
+  // A later event gives the issue another title.
+  expect((await post(dsn, JSON.stringify({ event_id: newId(), message: "Payment 2 failed", fingerprint: ["pay"] }), { endpoint: "store" })).status).toBe(200);
+  const headers = { authorization: `Bearer ${await createToken(server, session, ["event:read"])}` };
+  const root = `${server.url}/api/0/organizations/acme`;
+  const issue = (await (await fetch(`${root}/shortids/SHOP-1/`, { headers })).json()).groupId;
+  await expect.poll(async () => (await (await fetch(`${root}/issues/${issue}/`, { headers })).json()).title).toBe("Payment 2 failed");
+
+  const text = await (await fetch(`${root}/issues/${issue}/events/${id}/json/`, { headers })).text();
+  expect(text).toContain('"big":12345678901234567890');
+  expect(text).not.toContain("client_ip");
+  const json = JSON.parse(text);
+  const { client_ip: _, ...sdk } = event.sdk;
+  const request = { method: "POST", url: event.request.url, headers: [["Content-Type", "application/json"]], cookies: [["s", "1"]], data: event.request.data };
+  expect(json).toMatchObject({
+    title: "Payment 1 failed", culprit: "POST /pay", transaction: "POST /pay", release: "shop@1", dist: "42", environment: "prod",
+    extra: { count: 3, ok: true, nested: { a: [1, null] }, text: "3" }, contexts: event.contexts, user: event.user, sdk,
+    request: { ...request, query_string: [["a", "1"], ["a", "2"]], inferred_content_type: "application/json" },
+    breadcrumbs: { values: [{ message: "Click", data: { x: 10 } }] },
+  });
+  const entry = await (await fetch(`${root}/issues/${issue}/events/${id}/`, { headers })).json();
+  expect(entry).toMatchObject({ title: "Payment 1 failed", culprit: "POST /pay", dist: "42", context: { count: 3 }, contexts: event.contexts, sdk });
+  expect(entry.entries.find(({ type }: { type: string }) => type === "request").data).toMatchObject({ ...request, query: [["a", "1"], ["a", "2"]], inferredContentType: "application/json" });
+});
