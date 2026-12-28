@@ -125,11 +125,11 @@ func (s *Service) deliver(ctx context.Context, d delivery) error {
 		return err
 	}
 	// Chat replies can quote tokens. Keep them out of logs.
-	detail := d.to.Kind
-	if d.to.Kind == "email" || d.to.Kind == "webhook" {
-		detail = strings.ReplaceAll(problem.Error(), d.to.Address, "(address)")
+	detail := strings.ReplaceAll(problem.Error(), d.to.Address, "(address)")
+	if d.to.Kind != "email" && d.to.Kind != "webhook" && strings.HasPrefix(detail, "the receiver ") {
+		detail, _, _ = strings.Cut(detail, ": ")
 	}
-	slog.Warn("an alert was not delivered", "delivery", d.id, "attempt", d.attempt, "problem", detail)
+	slog.Warn("an alert was not delivered", "delivery", d.id, "attempt", d.attempt, "kind", d.to.Kind, "problem", detail)
 	var wait *time.Duration
 	if again && d.attempt < attempts {
 		wait = &waits[d.attempt-1]
@@ -185,10 +185,7 @@ func (s *Service) post(ctx context.Context, to Recipient, id string, about repor
 			}
 			err = details.Err // Without the URL, which can contain a secret.
 		}
-		if errors.Is(err, io.EOF) {
-			return true, errors.New("cannot reach the receiver: EOF")
-		}
-		return true, errors.New("cannot reach the receiver")
+		return true, fmt.Errorf("cannot reach the receiver: %w", err)
 	}
 	defer response.Body.Close()
 	body, readErr := io.ReadAll(io.LimitReader(response.Body, 64<<10))

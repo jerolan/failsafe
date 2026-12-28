@@ -203,6 +203,9 @@ func (s *Service) read(w http.ResponseWriter, r *http.Request) (input, error) {
 		if slices.ContainsFunc(in.Recipients[:i], func(other Recipient) bool {
 			return strings.EqualFold(other.Address, in.Recipients[i].Address) && other.Kind == in.Recipients[i].Kind
 		}) {
+			if in.Recipients[i].Kind == "zulip" {
+				return in, httpapi.Invalid("recipients", "Use only one channel per Zulip server in a rule. Create another rule for a second channel.")
+			}
 			return in, httpapi.Invalid("recipients", "The same recipient is there two times")
 		}
 	}
