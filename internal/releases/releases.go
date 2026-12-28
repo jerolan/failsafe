@@ -283,10 +283,10 @@ func (s *Service) apply(w http.ResponseWriter, r *http.Request, in input, status
 		if tag.RowsAffected() == 0 { // Another request deleted it.
 			return httpapi.ErrNotFound
 		}
-		if err := in.save(r.Context(), tx, identity.From(r.Context()).Organization.ID, release.ID); err != nil {
+		if err := addProjects(r.Context(), tx, release.ID, ids); err != nil {
 			return err
 		}
-		return addProjects(r.Context(), tx, release.ID, ids)
+		return in.save(r.Context(), tx, identity.From(r.Context()).Organization.ID, release.ID)
 	})
 	if err != nil {
 		return err
