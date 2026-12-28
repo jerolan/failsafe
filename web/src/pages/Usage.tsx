@@ -26,7 +26,7 @@ export function Usage() {
       <h1>Usage</h1>
       <Period value={period} change={statsPeriod => setParams({ statsPeriod })} />
     </div>
-    <p>Includes the current UTC {period === "14d" ? "day" : "hour"}. Accepted counts stored events. Discarded counts skipped envelope items. Refused counts failed requests with a valid DSN.</p>
+    <p>Includes the current UTC {period === "14d" ? "day" : "hour"}. Accepted counts stored events. Discarded counts errors the SDK reports dropping. Refused counts failed requests with a valid DSN.</p>
     <p>Discarded and refused counts are estimates and may take a few seconds to appear.</p>
     {usage.isError ? <ErrorMessage error={usage.error} onRetry={() => usage.refetch()} />
       : !usage.data ? <Loading /> : !usage.data.length ? <Empty title="No projects yet">Create a project to see usage.</Empty>

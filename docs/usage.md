@@ -7,7 +7,7 @@ Trends use receipt time and all retained events for the issue, independent of th
 **Usage** lists active projects with the most accepted events first.
 
 - **Accepted** counts stored events once. A retry with the same event ID adds nothing if the original is still stored and recognized. Deletion and expiry remove events from this total.
-- **Discarded** counts complete, unsupported envelope items such as attachments. An envelope can also contain an accepted event.
+- **Discarded** counts errors an SDK reports dropping in `client_report.discarded_events` (`error`, `default`, or `security`). Sessions, attachments and reports themselves add nothing. Counts use receipt time. Failsafe parses up to 16 KiB of report payloads per envelope. It ignores malformed reports, reasons over 200 bytes and quantities outside the remaining allowance of 10,000 positive counts per envelope.
 - **Refused** counts failed POST requests after DSN verification, including invalid bodies, oversized requests and storage failures. One failed request can contain several events, some already stored. Unknown keys and requests rejected before verification contribute nothing.
 
 The last two columns count attempts, including repeated attempts. They start when the new receiver starts. Each replica flushes at two-second intervals and on graceful shutdown. A crash can lose pending and in-flight counts. A failed flush or more than 4,096 distinct project/hour pairs in one buffer can also lose counts. Refresh for the latest totals. These estimates are for troubleshooting, not billing.

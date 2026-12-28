@@ -82,6 +82,7 @@ func TestPublicKey(t *testing.T) {
 }
 
 func FuzzParseEnvelope(f *testing.F) {
+	f.Add([]byte("{}\n{\"type\":\"client_report\"}\n{\"discarded_events\":[{\"category\":\"error\",\"quantity\":3,\"reason\":\"before_send\"}]}\n"))
 	f.Add([]byte("{\"event_id\":\"a\"}\n{\"type\":\"event\",\"length\":2}\n{}\n{\"type\":\"x\"}\n\n"))
 	f.Fuzz(func(t *testing.T, body []byte) {
 		b := textBody(body)
@@ -91,6 +92,9 @@ func FuzzParseEnvelope(f *testing.F) {
 		got, err := readEvents(b)
 		if err != nil {
 			t.Fatal(err)
+		}
+		if b.discarded < 0 || b.discarded > maxDiscarded {
+			t.Fatalf("unbounded discard count: %d", b.discarded)
 		}
 		total := 0
 		for _, event := range got {
@@ -104,4 +108,26 @@ func FuzzParseEnvelope(f *testing.F) {
 			t.Fatalf("%d bytes are claimed for %d", used, total)
 		}
 	})
+}
+
+func TestClientReports(t *testing.T) {
+	const good = `{"discarded_events":[{"category":"error","quantity":17,"reason":"network_error"}]}`
+	const invalid = `{"discarded_events":[{"category":"error","quantity":-1},{"category":"error","quantity":99999999999999}]}`
+	for _, tc := range []struct {
+		data string
+		want int64
+	}{
+		{good, 17},
+		{invalid, 0},
+		{good + string(bytes.Repeat([]byte(" "), 32768)), 0},
+		{`{"rate_limited_events":[{"category":"error","quantity":2}]}`, 0},
+	} {
+		for _, length := range []string{"", fmt.Sprintf(`,"length":%d`, len(tc.data))} {
+			b := textBody([]byte("{\"type\":\"client_report\"" + length + "}\n" + tc.data + "\n{\"type\":\"event\"}\n{}"))
+			events, err := readEvents(b)
+			if err != nil || len(events) != 1 || string(events[0]) != "{}" || b.discarded != tc.want {
+				t.Fatalf("%d bytes, %q: events=%q, err=%v, discarded=%d, want %d", len(tc.data), length, events, err, b.discarded, tc.want)
+			}
+		}
+	}
 }
