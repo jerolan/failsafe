@@ -471,6 +471,14 @@ test("scrub secrets before storage, search and webhook delivery", async ({ serve
   expect(stored.some(text => text.includes("script-src"))).toBe(true);
   expect(await listIssues(server, { cookie }, "query=needle")).toEqual([]);
   const dump = await docker("exec", database.server, "pg_dump", "-U", "postgres", database.name);
+  // Include every application table, even columns and partitions added later.
+  // Only ask PostgreSQL for a match count; never print the database contents.
+  const scans = await database.sql(`select string_agg(format(
+    'select count(*) as hits from %I.%I where %I::text ~* %L',
+    table_schema, table_name, column_name, 'needle[0-9]+x|[a-z]+needle'), ' union all ')
+    from information_schema.columns where table_schema = 'public' and data_type in ('text','jsonb','json','character varying')`);
+  expect(await database.sql(`select sum(hits) from (${scans}) scanned`)).toBe("0");
+  expect(receiver.titles()).toContain("Checkout Bearer [token]");
   const outputs = [...stored, dump, await server.logs(), JSON.stringify(receiver.messages), json, JSON.stringify(await listIssues(server, { cookie }))];
   for (const secret of [...secrets, "paramNeedle", "nameNeedle", "dialogNeedle", "commentNeedle", "sourceNeedle", "blockedNeedle", "scriptNeedle", "2001:db8::42", "4111111111111111", "203.0.113.45", "{{auto}}", "hidden@example.com"]) {
     expect(outputs.findIndex(text => text.includes(secret)), secret).toBe(-1);
