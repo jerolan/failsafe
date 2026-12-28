@@ -227,7 +227,13 @@ func (s *Service) save(ctx context.Context, sent upload) (string, error) {
 				continue
 			}
 			if err := s.saveReport(ctx, sent.project, report, false); err != nil {
-				return "", err
+				// A rejected answer must not discard later errors. A storage
+				// failure still asks the SDK to retry the entire envelope.
+				var refusal *httpapi.Error
+				if !errors.As(err, &refusal) || refusal.Status >= 500 {
+					return "", err
+				}
+				invalid = err
 			}
 			continue
 		}

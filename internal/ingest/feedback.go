@@ -120,7 +120,7 @@ func (s *Service) dialog(w http.ResponseWriter, r *http.Request) error {
 	}
 	q := r.URL.Query()
 	dsn, err := url.Parse(q.Get("dsn"))
-	if err != nil || (dsn.Scheme != "http" && dsn.Scheme != "https") || !strings.EqualFold(dsn.Host, r.Host) || dsn.RawQuery != "" || dsn.Fragment != "" {
+	if err != nil || (dsn.Scheme != "http" && dsn.Scheme != "https") || dsn.Hostname() == "" || dsn.RawQuery != "" || dsn.Fragment != "" {
 		return errDenied
 	}
 	if _, password := dsn.User.Password(); password || len(dsn.User.Username()) != 32 || dsn.RawPath != "" {
