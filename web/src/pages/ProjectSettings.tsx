@@ -239,7 +239,10 @@ function SourceLinks({ path, canEdit }: { path: string; canEdit: boolean }) {
         <form onSubmit={form.onSubmit}>
           <Field name="repository" label="Repository name" placeholder="acme/shop" required hint="Use the name sent by your release build." error={form.errorFor("repository")} />
           <Field name="url" label="Repository URL" type="url" placeholder="https://github.com/acme/shop" required hint="Use the web address without credentials." />
-          <label>Provider<select name="provider">{["GitHub", "GitLab", "Bitbucket", "Gitea"].map(name => <option key={name}>{name}</option>)}</select></label>
+          <div className="field">
+            <label htmlFor="source-provider">Provider</label>
+            <select id="source-provider" name="provider">{["GitHub", "GitLab", "Bitbucket", "Gitea"].map(name => <option key={name}>{name}</option>)}</select>
+          </div>
           <Field name="branch" label="Default branch" defaultValue="main" required />
           <Field name="stack" label="Stack root" placeholder="/srv/app/" hint="Directory to remove from frame paths. Leave blank to match all." error={form.errorFor("stack")} />
           <Field name="source" label="Source root" placeholder="src/" hint="Directory to prepend inside the repository. Leave blank for its root." />

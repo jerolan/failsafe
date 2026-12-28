@@ -86,6 +86,10 @@ func (r Rule) Link(file string, line int64) string {
 	if ref == "" || !safe(ref) {
 		return ""
 	}
+	escapedRef := url.PathEscape(ref)
+	if r.Revision == "" {
+		escapedRef = escapeSegments(ref)
+	}
 	route, anchor := "blob/", "#L"
 	switch r.Provider {
 	case "GitHub":
@@ -93,6 +97,10 @@ func (r Rule) Link(file string, line int64) string {
 		route = "-/blob/"
 	case "Bitbucket":
 		route, anchor = "src/", "#lines-"
+		if r.Revision == "" {
+			escapedRef = "HEAD"
+			anchor = "?at=" + url.QueryEscape(ref) + anchor
+		}
 	case "Gitea":
 		route = "src/commit/"
 		if r.Revision == "" {
@@ -101,11 +109,15 @@ func (r Rule) Link(file string, line int64) string {
 	default:
 		return ""
 	}
-	parts := strings.Split(rest, "/")
+	return strings.TrimRight(r.URL, "/") + "/" + route + escapedRef + "/" + escapeSegments(rest) + anchor + strconv.FormatInt(line, 10)
+}
+
+func escapeSegments(path string) string {
+	parts := strings.Split(path, "/")
 	for i, part := range parts {
 		parts[i] = url.PathEscape(part)
 	}
-	return strings.TrimRight(r.URL, "/") + "/" + route + url.PathEscape(ref) + "/" + strings.Join(parts, "/") + anchor + strconv.FormatInt(line, 10)
+	return strings.Join(parts, "/")
 }
 
 // FramePath recovers directories carried separately by some SDKs.

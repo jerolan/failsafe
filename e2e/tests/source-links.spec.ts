@@ -16,7 +16,13 @@ test("project source links follow the Python event release", async ({ server, pa
   await page.getByRole("link", { name: "Source links" }).click();
   await page.getByLabel("Repository name").fill(rule.repository);
   await page.getByLabel("Repository URL").fill(url);
-  await page.getByLabel("Provider").selectOption("Gitea");
+  const provider = page.getByLabel("Provider");
+  const branch = page.getByLabel("Default branch");
+  const top = (field: typeof provider) => field.evaluate(el => el.getBoundingClientRect().top);
+  const weight = (field: typeof provider) => field.evaluate(el => getComputedStyle((el as HTMLInputElement).labels![0]).fontWeight);
+  expect(await top(provider)).toBe(await top(branch));
+  expect(await weight(provider)).toBe(await weight(branch));
+  await provider.selectOption("Gitea");
   await page.getByLabel("Default branch").fill(rule.branch);
   await page.getByLabel("Stack root").fill(join(import.meta.dirname, "../sdks/python"));
   await page.getByLabel("Source root").fill(rule.source);
@@ -25,7 +31,7 @@ test("project source links follow the Python event release", async ({ server, pa
   if (process.env.EVIDENCE) await page.screenshot({ path: `${process.env.EVIDENCE}/t529-settings.png` });
   await page.goto(`${server.url}/issues/${issue!.id}`);
   const link = page.getByRole("link", { name: /app\.py:\d+/ }).first();
-  await expect(link).toHaveAttribute("href", `${url}/src/branch/stable%2F2/billing/app.py#L22`);
+  await expect(link).toHaveAttribute("href", `${url}/src/branch/stable/2/billing/app.py#L22`);
   const token = await createToken(server, { cookie }, ["project:releases"]);
   const response = await fetch(`${server.url}/api/0/organizations/acme/releases/billing@2.0.1/`, {
     method: "PUT", headers: { Authorization: `Bearer ${token}` },
@@ -68,7 +74,7 @@ test("only matching application lines link and project permissions guard mapping
   const [issue] = await listIssues(server, { cookie });
   const detail = await (await fetch(`${server.url}/internal/issues/${issue!.id}/events/latest`, { headers: { cookie } })).json();
   expect(detail.exceptions[0].frames.map((f: { source_url?: string }) => f.source_url)).toEqual([
-    `${url}/-/blob/stable%2F2/billing/a%20b.ts#L9`, undefined, undefined, undefined,
+    `${url}/-/blob/stable/2/billing/a%20b.ts#L9`, undefined, undefined, undefined,
   ]);
 });
 
@@ -109,6 +115,9 @@ test("source links use the selected event's repository head across releases", as
     exception: { values: [{ type: "CartError", stacktrace: { frames: [{ filename: "app:///app/pay.ts", lineno: 3, in_app: true }] } }] } }));
   for (const event of events) {
     expect((await post(dsnFor(project, server), JSON.stringify(event), { endpoint: "store" })).status).toBe(200);
+    const [issue] = await listIssues(server, { cookie });
+    const before = await (await fetch(`${server.url}/internal/issues/${issue.id}/events/${event.event_id}`, { headers })).json();
+    expect(before.exceptions[0].frames[0].source_url).toBe("https://bitbucket.org/acme/shop/src/HEAD/billing/pay.ts?at=stable%2F2#lines-3");
     const result = await fetch(`${server.url}/api/0/organizations/acme/releases/${event.release}/`, {
       method: "PUT", headers: { Authorization: `Bearer ${token}` },
       body: JSON.stringify({ refs: [{ repository: rule.repository, commit: `deploy/${event.release}` }] }),
