@@ -24,6 +24,7 @@ export function Shell({ member }: { member: Member }) {
         </div>
         <nav aria-label="Main">
           <NavLink to="/issues">Issues</NavLink>
+          <NavLink to="/feedback">Feedback</NavLink>
           <NavLink to="/projects">Projects</NavLink>
           <NavLink to="/alerts">Alerts</NavLink>
           <NavLink to="/releases">Releases</NavLink>
