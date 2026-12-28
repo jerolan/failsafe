@@ -17,6 +17,7 @@ One file for each feature that a person or an SDK can use. A file explains how t
 | Find issues | [search.md](search.md) |
 | Resolve, ignore, and reopen issues | [status.md](status.md) |
 | Read an issue | [event-details.md](event-details.md) |
+| Find transactions | [performance.md](performance.md) |
 | Read trends and usage | [usage.md](usage.md) |
 | Read user feedback | [feedback.md](feedback.md) |
 | Create API tokens and releases | [releases.md](releases.md) |

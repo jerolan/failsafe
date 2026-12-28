@@ -23,3 +23,9 @@ Each active DSN can also have its own count per fixed window of 1 to 86,400 seco
 Refresh **Usage** to see active limits, reset times and the events each limit refused this period. These counts commit in PostgreSQL with the event batch. The table above counts failed requests separately. A recognized retry uses no extra capacity. Requests authorized before a limit was enabled can finish under the previous policy. Finish upgrading all replicas before enabling quotas.
 
 Error and security events consume capacity. Sessions, client reports, feedback and attachments do not. A refusal returns HTTP 429 with `Retry-After` in seconds and `X-Sentry-Rate-Limits` for `default;error;security`, even when another item succeeded. SDKs may keep waiting until the advertised reset after a limit changes.
+
+## Transaction limits
+
+The DSN window, monthly ceiling and reservations also apply to [transactions](performance.md), with independent capacity. For example, a limit of 100 lets a project send 100 errors and 100 transactions. A transaction refusal returns HTTP 429 with `Retry-After` and the `transaction` category in `X-Sentry-Rate-Limits`. The error budget stays available.
+
+The Transactions table counts retained observations, discarded transactions from SDK client reports, refused requests and filtered health checks. The last three are estimates like the error outcomes above. The event limit table shows error counters.

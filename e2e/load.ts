@@ -72,17 +72,20 @@ async function measure() {
   const problems: string[] = [];
   const memory: Record<string, number> = {};
   let accepted = 0;
+  let transactions = 0;
   let phase = "";
   const pages: Record<string, number[]> = {};
+  const performancePages: Record<string, number[]> = {};
   let active = true;
   const reader = (async () => {
     while (active) {
-      for (const path of ["issues", "issues?sort=events&status=all", "issues?query=problem+environment:environment-7", "issues/2/events/latest", "environments"]) {
+      for (const path of ["issues", "issues?sort=events&status=all", "issues?query=problem+environment:environment-7", "issues/2/events/latest", "environments", "performance"]) {
         const start = performance.now();
         const response = await fetch(`${server.url}/internal/${path}`, { headers: { cookie: session.cookie } });
         await response.arrayBuffer();
         if (!response.ok) problems.push(`${path}: ${response.status}`);
-        (pages[phase] ??= []).push(performance.now() - start);
+        const readings = path === "performance" ? performancePages : pages;
+        (readings[phase] ??= []).push(performance.now() - start);
       }
       await sleep(500);
     }
@@ -108,7 +111,26 @@ async function measure() {
     const times: number[] = [];
     // Events start on a fixed schedule, also when the server is slow, and the
     // time counts from the schedule.
-    await Promise.all(Array.from({ length: count }, async (_, i) => {
+    // One transaction per error at every rate, under the same p99 limits.
+    const tracing: number[] = [];
+    const sends = Array.from({ length: count }, async (_, i) => {
+      const due = begin + (i * 1000) / rate;
+      await sleep(due - performance.now());
+      const id = newId();
+      const timestamp = Date.now() / 1000;
+      const data = { event_id: id, transaction: `task ${i % 200}`, start_timestamp: timestamp - 0.1, timestamp,
+        environment: "production", contexts: { trace: { trace_id: newId(), span_id: id.slice(0, 16), op: "task", status: "ok" } } };
+      try {
+        const answer = await post(dsn, `{"event_id":"${id}"}\n{"type":"transaction"}\n${JSON.stringify(data)}\n`);
+        await answer.arrayBuffer();
+        if (answer.status === 200) transactions++;
+        else problems.push(`${name}: transaction ${answer.status}`);
+      } catch (error) {
+        problems.push(`${name}: transaction ${error}`);
+      }
+      tracing.push(performance.now() - due);
+    });
+    await Promise.all([...sends, ...Array.from({ length: count }, async (_, i) => {
       const due = begin + (i * 1000) / rate;
       await sleep(due - performance.now());
       const id = newId();
@@ -126,8 +148,13 @@ async function measure() {
         problems.push(`${name}: ${error}`);
       }
       times.push(performance.now() - due);
-    }));
+    })]);
     await checkpoint;
+    const pageLatency = percentile(performancePages[name] ?? [], 0.95);
+    if (pageLatency > limits.page || !performancePages[name]?.length) problems.push(`${name}: Performance page p95 ${pageLatency} ms`);
+    const latency = percentile(tracing, 0.99);
+    console.log(`${name}: ${count} transactions, p99 ${latency} ms, Performance p95 ${pageLatency} ms`);
+    if (latency > (name === "burst" ? limits.burst : limits.peak)) problems.push(`${name}: transaction p99 is ${latency} ms`);
     const took = (performance.now() - begin) / 1000;
     const result = { "events/s": Math.round((count / took) * 10) / 10, events: count, p50: percentile(times, 0.5), p99: percentile(times, 0.99), max: percentile(times, 1), "pages p95": percentile(pages[name] ?? [], 0.95), "pages max": percentile(pages[name] ?? [], 1) };
     console.log(name.padEnd(16), JSON.stringify(result));
@@ -137,6 +164,9 @@ async function measure() {
   active = false;
   await Promise.all([reader, watcher]);
 
+  const observed = Number(await database.sql("select count(*) from transactions"));
+  console.log(`transactions accepted ${transactions}, stored ${observed}`);
+  if (observed !== transactions || transactions !== accepted) problems.push("transactions are missing");
   const stored = Number(await database.sql("select count(*) from events")) - base;
   const counted = (await listIssues(server, session, "status=all")).reduce((sum, issue) => sum + issue.event_count, 0) - base;
   console.log(`accepted ${accepted}, stored ${stored}, counted ${counted}`);

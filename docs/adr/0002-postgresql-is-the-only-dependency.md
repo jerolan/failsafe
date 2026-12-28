@@ -19,3 +19,7 @@ If a load test at the target volume fails, reopen this decision.
 | Burst, 10 s | 500 | 117 ms | 78 ms |
 
 All 12,524 events were accepted, stored, and counted. The limits, set before the test, were a p99 of 1 s for the peak and 5 s for the burst, and a p95 of 1 s for pages. Two earlier runs had a p99 of 1.1 s and 1.2 s in the peak, because PostgreSQL was still writing the 3 million events that the test had just created.
+
+## Mixed workload target
+
+Run `e2e/load.ts` with one transaction alongside each error at every rate above, including the 500 errors/s burst (1,000 requests/s total). Check the same p99 limits independently for both categories and include Performance in the page reads. Every scheduled request must succeed. Stored transaction counts must match the number sent, independently of SDK sampling.

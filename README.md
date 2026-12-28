@@ -103,6 +103,7 @@ With another PostgreSQL server, use its backups, or the same `pg_dump` and `pg_r
 | `FAILSAFE_URL` | For any use outside this computer | Public address of the server, without a path. DSNs and links use it. Default: `http://localhost:<PORT>` |
 | `FAILSAFE_MFA_KEY` | No | 32 random bytes in base64, from `openssl rand -base64 32`. It encrypts the secrets of authenticator apps. Without it, nobody can set up an authenticator. Use the same value on every replica and keep a copy: see [Profile](docs/profile.md#operator-setup-and-recovery) |
 | `RETENTION_DAYS` | No | Number of days that events stay, from 1 to 365. Failsafe deletes older events, and the issues without events, each hour. Default: `90` |
+| `PERFORMANCE_RETENTION_DAYS` | No | Days to retain transaction details (1–365, default 30), capped by `RETENTION_DAYS`. See [Performance](docs/performance.md). |
 | `ARCHIVE_DAYS` | No | Age in days after which event bodies move from PostgreSQL to a directory or S3. [Read the guide](docs/archive.md) before you set it. Default: off |
 | `ALLOW_PRIVATE_WEBHOOKS` | No | `true` lets members send alerts to addresses in the network of the server, for example `10.0.0.5` or `localhost`. Default: `false` |
 | `SMTP_HOST` | For email | Name of your SMTP server. Without it, alerts can use only webhooks, and all other features work |
