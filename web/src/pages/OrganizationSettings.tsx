@@ -22,7 +22,7 @@ export function OrganizationSettings({ session }: { session: Session }) {
     <div className="narrow">
       <h1>Organization</h1>
       <p>{org.name} · {member.role}</p>
-      {member.role === "owner" && <OrganizationForm organization={org} />}
+      {member.scopes.includes("org:write") && <OrganizationForm organization={org} />}
       {session.canCreate && <OrganizationForm />}
     </div>
   );

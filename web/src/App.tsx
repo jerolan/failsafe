@@ -13,6 +13,7 @@ import { IssuePage } from "./pages/IssuePage";
 import { History } from "./pages/History";
 import { Issues } from "./pages/Issues";
 import { Login } from "./pages/Login";
+import { Members } from "./pages/Members";
 import { NewProject } from "./pages/NewProject";
 import { NotFound } from "./pages/NotFound";
 import { ProjectPage } from "./pages/ProjectPage";
@@ -64,7 +65,7 @@ export function App() {
     const slug = session.data.destination || member.organization.slug;
     return <Redirect address={`/organizations/${slug}${path === "/" ? "/issues" : path}`} />;
   }
-  const canEditProjects = ["admin", "owner"].includes(session.data.member.role);
+  const canEditProjects = member.scopes.includes("project:write");
   return (
     <Routes>
       <Route path="/login" element={<Navigate to={(location.state as { from?: string } | null)?.from ?? "/"} replace />} />
@@ -77,7 +78,7 @@ export function App() {
         <Route path="/issues/:issue/tags" element={<History tags />} />
         <Route path="/issues/:issue/events/:event" element={<IssuePage />} />
         <Route path="/projects" element={<Projects />} />
-        <Route path="/projects/new" element={<NewProject />} />
+        <Route path="/projects/new" element={canEditProjects ? <NewProject /> : <Navigate replace to="/projects" />} />
         <Route path="/projects/:slug" element={<ProjectPage />} />
         <Route path="/projects/:slug/settings" element={<ProjectSettings canEdit={canEditProjects} />} />
         <Route path="/projects/:slug/settings/source-links" element={<ProjectSettings canEdit={canEditProjects} links />} />
@@ -88,6 +89,7 @@ export function App() {
         <Route path="/releases" element={<Releases />} />
         <Route path="/usage" element={<Usage canEdit={canEditProjects} />} />
         <Route path="/feedback" element={<FeedbackPage />} />
+        <Route path="/members" element={<Members actor={member} />} />
         <Route path="/organization" element={<OrganizationSettings session={session.data} />} />
         <Route path="/tokens" element={<Tokens />} />
         <Route path="*" element={<NotFound />} />

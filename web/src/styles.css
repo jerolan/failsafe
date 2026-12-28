@@ -415,6 +415,12 @@ form {
   list-style: none;
 }
 
+.cards.members li {
+  align-content: start;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 10px;
+}
+
 .cards li {
   display: grid;
   gap: 2px;

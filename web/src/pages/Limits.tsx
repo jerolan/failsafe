@@ -35,7 +35,7 @@ export function Limits({ canEdit }: { canEdit: boolean }) {
   const pool = (data.monthly ?? 0) - data.projects.reduce((sum, p) => sum + reserved(p), 0);
   return <section className="limits">
     <h2>Event limits</h2>
-    <p>Blank means unlimited. A monthly quota of zero stops errors. Only owners and admins can change limits.</p>
+    <p>Blank means unlimited. A monthly quota of zero stops errors. Only owners, managers and admins can change limits.</p>
     {(data.monthly !== null || data.projects.some(p => p.keys.some(k => k.rateLimit))) &&
       <table className="list" aria-label="Event limits">
         <thead><tr><th scope="col">Name</th><th className="number" scope="col">Accepted of limit</th><th className="number" scope="col">Refused</th><th scope="col">Resets</th></tr></thead>

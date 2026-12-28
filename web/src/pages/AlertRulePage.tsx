@@ -1,3 +1,4 @@
+import { CreateProjectLink } from "../components/CreateProjectLink";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useState } from "react";
 import { Link, useNavigate, useParams, useSearchParams } from "react-router";
@@ -145,9 +146,7 @@ function RuleForm({ rule, canEmail }: { rule?: AlertRule; canEmail: boolean }) {
     return (
       <Empty title="Create a project first">
         <p>An alert rule belongs to a project.</p>
-        <Link className="button primary" to="/projects/new">
-          Create project
-        </Link>
+        <CreateProjectLink />
       </Empty>
     );
   }

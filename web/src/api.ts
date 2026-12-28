@@ -48,6 +48,8 @@ export interface Member {
   email: string;
   name: string;
   role: string;
+  scopes: string[];
+  assignable: string[];
   organization: { name: string; slug: string };
 }
 
