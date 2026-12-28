@@ -113,9 +113,12 @@ async function measure() {
       await sleep(due - performance.now());
       const id = newId();
       const number = i % 200;
+      // One client in 20 was offline for 60 days.
+      const sent = Date.now() / 1000 - (i % 20 ? 0 : 60 * 86400);
       try {
         const response = await replay(recorded[i % recorded.length]!, dsn, (text) =>
-          text.replace(/"event_id":\s*"\w+"/g, `"event_id":"${id}"`).replaceAll("Invoice has no lines", `Invoice ${number} has no lines`));
+          text.replace(/"event_id":\s*"\w+"/g, `"event_id":"${id}"`).replaceAll("Invoice has no lines", `Invoice ${number} has no lines`)
+            .replace(/"timestamp":\s*("[^"]*"|[\d.]+)/g, `"timestamp":${sent}`));
         await response.arrayBuffer();
         if (response.status === 200) accepted++;
         else problems.push(`${name}: ${response.status}`);
