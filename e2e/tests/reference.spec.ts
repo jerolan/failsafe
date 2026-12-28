@@ -1,3 +1,4 @@
+// GlitchTip uses allauth path keys. Recovery here uses fragments, operator fallback and clears unverified credentials (recovery.spec.ts).
 // Unlike GlitchTip, registration defaults to closed even on a new server. Setup requires the operator code. See registration.spec.ts.
 // GlitchTip 7 delegates instance administration to Django and exposes public
 // settings. Failsafe uses session-only operator pages and a fixed state summary.
