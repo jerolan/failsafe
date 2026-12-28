@@ -1,3 +1,4 @@
+import { ExactTime } from "../preferences";
 import { useQuery } from "@tanstack/react-query";
 import { useState } from "react";
 import { Link, Navigate, useLocation, useNavigate, useParams } from "react-router";
@@ -52,7 +53,7 @@ function FirstEvent({ at }: { at: string | null }) {
     <p role="status" className="notice first-event">
       {at ? (
         <span>
-          The first event arrived on <time dateTime={at}>{new Date(at).toLocaleString()}</time>.
+          The first event arrived on <ExactTime at={at} />.
         </span>
       ) : (
         "Waiting for the first event. This page shows when it arrives."

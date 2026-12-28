@@ -73,8 +73,8 @@ The current behavior of Sentry decides how each feature behaves. Where it differ
 | --- | --- | --- |
 | Registration, email confirmation, and password reset | pending | |
 | Profile, several email addresses, and preferences | pending | |
-| Create, edit, and delete several organizations | pending | |
-| Invite members and assign roles | pending | |
+| Create, edit, and delete several organizations | in progress | [organizations](../e2e/tests/organizations.spec.ts), [organization-isolation](../e2e/tests/organization-isolation.spec.ts) |
+| Invite members and assign roles | in progress | [members](../e2e/tests/members.spec.ts) |
 | Teams and project access | pending | |
 | Assign issues to members and teams | pending | |
 | MFA: authenticator app, security key, and backup codes | pending | |

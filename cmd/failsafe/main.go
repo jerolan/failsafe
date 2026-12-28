@@ -42,15 +42,40 @@ func main() {
 		err = serve()
 	case "healthcheck":
 		err = healthcheck()
+	case "password-link":
+		err = passwordLink()
 	case "version":
 		fmt.Println(version)
 	default:
-		err = fmt.Errorf("unknown command %q. Use serve, healthcheck, or version", command)
+		err = fmt.Errorf("unknown command %q. Use serve, password-link, healthcheck, or version", command)
 	}
 	if err != nil {
 		fmt.Fprintln(os.Stderr, "failsafe:", err)
 		os.Exit(1)
 	}
+}
+
+func passwordLink() error {
+	if len(os.Args) != 3 {
+		return errors.New("usage: /failsafe password-link <email>")
+	}
+	cfg, err := config.Load(os.Getenv)
+	if err != nil {
+		return err
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
+	defer cancel()
+	pool, err := database.Open(ctx, cfg.DatabaseURL)
+	if err != nil {
+		return err
+	}
+	defer pool.Close()
+	path, err := identity.New(pool, cfg.URL, false).PasswordLink(ctx, os.Args[2])
+	if err != nil {
+		return err
+	}
+	fmt.Println(cfg.URL + path)
+	return nil
 }
 
 func serve() error {

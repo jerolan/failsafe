@@ -64,6 +64,9 @@ function changes() {
     add("POST DELETE", projects + "/teams/{team}", "admin");
   }
   add("POST", "/api/0/teams/{org}/{team}/projects", "admin");
+  add("DELETE", "/internal/sessions/{id}");
+  for (const path of ["/internal/reset-password", "/api/0/users/me", "/api/0/users/me/password"]) add("PUT", path);
+  add("POST", "/_allauth/browser/v1/account/password/change");
   return routes;
 }
 
@@ -77,12 +80,13 @@ test("every mutation checks the current role before decoding or looking up a mis
   const roles = ["member", "admin", "manager", "owner"];
   const baseline = new Map<string, number>();
   for (const role of [...roles].reverse()) {
-    await database.sql(`update members set role='${role}'`);
+    // Password routes share five attempts an hour. That limit has its own test.
+    await database.sql(`update members set role='${role}'; delete from rate_limits`);
     for (const [route, minimum] of routes) {
       const [method, pattern] = route.split(" ") as [string, string];
       const path = pattern.replace("{org}", "acme").replaceAll(/\{\w+\}/g, "99999");
       const response = await fetch(server.url + path, { method, headers: {
-        "X-Organization": "acme", ...(path.startsWith("/api") ? { authorization: `Bearer ${token}` } : path.endsWith("/logout") ? {} : session),
+        "X-Organization": "acme", ...(path.startsWith("/api") && !path.startsWith("/api/0/users/me") ? { authorization: `Bearer ${token}` } : path.endsWith("/logout") ? {} : session),
       }, body: method === "DELETE" ? undefined : "{" });
       if (role === "owner") {
         expect([204, 400, 404, 409, 415, 422], route).toContain(response.status);
@@ -109,6 +113,31 @@ test("two managers cannot both leave on different replicas", async ({ server, da
     expect(results.map(r => r.status).sort()).toEqual([204, 403]);
     expect(await results.find(r => r.status === 403)!.json()).toMatchObject({ detail: "You cannot remove the only remaining owner or manager of the organization." });
     expect(await database.sql("select count(*) from members where role='manager'")).toBe("1");
+  }
+});
+
+test("two managers cannot remove or demote each other at the same time", async ({ server, database }) => {
+  const first = await setUp(server);
+  const replica = await Server.start(database);
+  await database.sql(seed);
+  const login = await fetch(replica.url + "/internal/login", { method: "POST", body: JSON.stringify({ ...owner, email: "other@example.com" }) });
+  const second = { cookie: login.headers.get("set-cookie")!.split(";")[0]! };
+  for (const [method, statuses] of [["PUT", [200, 403]], ["DELETE", [204, 404]]] as const) {
+    for (let i = 0; i < 5; i++) {
+      await database.sql("insert into members(organization_id,user_id,role) select 1,id,'manager' from users on conflict (organization_id,user_id) do update set role='manager'");
+      const list = await (await fetch(server.url + "/internal/members", { headers: first })).json();
+      const id = (mine: boolean) => list.find((m: { isMe: boolean }) => m.isMe === mine).id;
+      const change = (url: string, headers: Record<string, string>, target: string) => fetch(`${url}/internal/members/${target}`, {
+        method, headers, body: method === "PUT" ? JSON.stringify({ orgRole: "member" }) : undefined,
+      });
+      // Both requests pass the first role check, and then wait for this lock.
+      const lock = database.sql("begin; select id from organizations where id=1 for update; select pg_sleep(1); commit");
+      await expect.poll(() => database.sql("select count(*) from pg_stat_activity where wait_event='PgSleep'")).toBe("1");
+      const results = await Promise.all([change(server.url, first, id(false)), change(replica.url, second, id(true))]);
+      await lock;
+      expect(await database.sql("select count(*) from members where role='manager'")).toBe("1");
+      expect(results.map(r => r.status).sort()).toEqual(statuses);
+    }
   }
 });
 

@@ -8,6 +8,7 @@ One file for each feature that a person or an SDK can use. A file explains how t
 | Set up, log in, and log out | [access.md](access.md) |
 | Change a role, remove a member or leave | [members.md](members.md) |
 | Manage teams and project access | [teams.md](teams.md) |
+| Edit a profile, end sessions and recover a password | [profile.md](profile.md) |
 | Create, rename and switch organizations | [organizations.md](organizations.md) |
 | Create projects and get a DSN | [projects.md](projects.md) |
 | Send error events | [ingestion.md](ingestion.md) |

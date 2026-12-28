@@ -1,0 +1,88 @@
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { useRef, useState } from "react";
+import { api, type Member } from "../api";
+import { Field, useForm } from "../components/forms";
+import { ErrorMessage } from "../components/feedback";
+import { ExactTime } from "../preferences";
+import { useTitle } from "../title";
+
+export function Profile({ member }: { member: Member }) {
+  useTitle("Profile");
+  const client = useQueryClient();
+  const [saved, setSaved] = useState(false);
+  const o = member.options;
+  const form = useForm(async ({ name, timezone, clock, preferredTheme, stacktraceOrder }) => {
+    setSaved(false);
+    const options = { timezone, preferredTheme, stacktraceOrder: Number(stacktraceOrder), clock24Hours: clock === "24" };
+    await api("/api/0/users/me/", { method: "PUT", body: { name, options } });
+    await client.invalidateQueries({ queryKey: ["session"] });
+    setSaved(true);
+  });
+  return <div className="narrow profile">
+    <h1>Profile</h1>
+    <p>{member.email}</p>
+    <form onSubmit={form.onSubmit} onChange={() => setSaved(false)}>
+      <Field label="Display name" name="name" defaultValue={member.name} maxLength={255} error={form.errorFor("name")} />
+      <Field label="Time zone" name="timezone" list="zones" defaultValue={o.timezone} placeholder="Browser time zone" error={form.errorFor("timezone")} />
+      <datalist id="zones">{["UTC", ...Intl.supportedValuesOf("timeZone")].map(z => <option key={z} value={z} />)}</datalist>
+      <label className="field">Clock<select name="clock" defaultValue={(o.clock24Hours ?? !Intl.DateTimeFormat(undefined, { hour: "numeric" }).resolvedOptions().hour12) ? "24" : "12"}>
+        <option value="12">12 hours</option><option value="24">24 hours</option>
+      </select></label>
+      <label className="field">Theme<select name="preferredTheme" defaultValue={o.preferredTheme}>
+        <option value="system">System</option><option value="light">Light</option><option value="dark">Dark</option>
+      </select></label>
+      <label className="field">Stack trace order<select name="stacktraceOrder" defaultValue={o.stacktraceOrder}>
+        <option value="-1">Default</option><option value="1">Most recent call last</option><option value="2">Most recent call first</option>
+      </select></label>
+      {form.formError && <ErrorMessage error={form.formError} />}
+      <button className="primary" disabled={form.busy}>Save profile</button>
+      {saved && <p role="status">Profile saved</p>}
+    </form>
+    <h2>Change password</h2>
+    <p>Changing your password signs out all other sessions. API tokens keep working.</p>
+    <PasswordForm />
+    <Sessions email={member.email} />
+  </div>;
+}
+
+export function ResetPassword({ token }: { token: string }) {
+  useTitle("Reset password");
+  return <main className="narrow"><h1>Reset password</h1>
+    <p>Setting a new password signs you out everywhere.</p>
+    <PasswordForm token={token} />
+  </main>;
+}
+
+function PasswordForm({ token }: { token?: string }) {
+  const reset = token !== undefined;
+  const ref = useRef<HTMLFormElement>(null);
+  const [saved, setSaved] = useState(false);
+  const client = useQueryClient();
+  const form = useForm(async body => {
+    setSaved(false);
+    await api(reset ? "/reset-password" : "/api/0/users/me/password/", { method: "PUT", body: { ...body, token } });
+    ref.current?.reset();
+    if (reset) return window.location.replace("/login");
+    await client.invalidateQueries({ queryKey: ["sessions"] });
+    setSaved(true);
+  });
+  return <form ref={ref} onSubmit={form.onSubmit} onChange={() => setSaved(false)}>
+    {!reset && <Field label="Current password" name="password" type="password" autoComplete="current-password" required error={form.errorFor("password")} />}
+    <Field label="New password" name="passwordNew" type="password" autoComplete="new-password" required hint="8 to 256 characters" error={form.errorFor("passwordNew")} />
+    <Field label="Confirm new password" name="passwordVerify" type="password" autoComplete="new-password" required error={form.errorFor("passwordVerify")} />
+    {form.formError && <ErrorMessage error={form.formError} />}
+    <button className="primary" disabled={form.busy}>{reset ? "Set new password" : "Change password"}</button>
+    {saved && <p role="status">Password changed</p>}
+  </form>;
+}
+
+function Sessions({ email }: { email: string }) {
+  const list = useQuery({ queryKey: ["sessions", email], queryFn: () => api<{ id: string; started: string; current: boolean }[]>("/sessions") });
+  const end = useMutation({ mutationFn: (id: string) => api(`/sessions/${id}`, { method: "DELETE" }), onSuccess: () => list.refetch() });
+  return <section><h2>Active sessions</h2>
+    {list.error && <ErrorMessage error={list.error} />}
+    {end.error && <ErrorMessage error={end.error} />}
+    {list.data?.map(s => <p key={s.id}><ExactTime at={s.started} /> · {s.current ? "This browser" :
+      <button className="link" disabled={end.isPending} onClick={() => end.mutate(s.id)}>End session</button>}</p>)}
+  </section>;
+}
