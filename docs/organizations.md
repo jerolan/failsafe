@@ -27,14 +27,14 @@ Access changes apply on the next request, including requests from open tabs and 
 
 ### Invite by link
 
-In **Members**, enter an email address, choose a role and optional teams, and select **Invite member**. Managers can grant up to manager. Only owners can invite owners. Set `FAILSAFE_URL` to the public address on every replica. Failsafe emails the link if SMTP is configured. Otherwise, or if sending fails, copy it now and send it privately. Anyone with the link and the invited address could register first.
+In **Members**, enter an email address, choose a role and optional teams, and select **Invite member**. Managers can grant up to manager. Only owners can invite owners. Set `FAILSAFE_URL` to the public address on every replica. With SMTP, Failsafe queues a separate email link. Queued means delivery is pending. Copy the fallback link now if you need to share it privately. Anyone with the link and the invited address could register first.
 
 Pending invitations grant no access and do not count toward the last-manager rule. A link works once for 30 days. **New link** invalidates the previous copy. **Cancel invitation** withdraws it. A deleted team disappears from the invitation. Renaming an organization or team preserves the invitation.
 
 Failsafe deliberately tightens the reference behavior:
 
 - Existing users must log in with the invited address and complete any second factor. A forwarded link cannot admit a different account. If signed in as someone else, switch accounts or ask the manager for an invitation to that address.
-- New users can register with the invited address even when public registration is closed. The address stays unconfirmed because a copied link proves possession of the link only. This does not change existing logins.
+- New users can register with the invited address even when public registration is closed. Accepting the emailed link confirms the address. Accepting the manager’s copy leaves the confirmation status unchanged. Both links expire together and accepting either invalidates both. This does not change existing logins.
 - Acceptance checks the inviter's current membership and authority again. Someone who left or lost permission cannot grant access through an old link. An authorized manager can replace an invalid link.
 
 The page shows the organization and role. It does not display the invited address or whether it has an account. Trying a known address can reveal a match and whether login is required. Keep links private. Browser links carry the secret after `#`; configure proxies to redact `/api/0/accept/` paths for clients using the GlitchTip API.

@@ -117,9 +117,10 @@ func serve() error {
 			kind = "s3"
 		}
 	}
-	identities.System = identity.SystemInfo{Version: version, Timezone: "UTC", Creation: cfg.EnableOrganizationCreation,
+	identities.System = identity.SystemInfo{Signup: cfg.EnableRegistration, Version: version, Timezone: "UTC", Creation: cfg.EnableOrganizationCreation,
 		Mail: cfg.Email != nil, Archive: kind, MFA: cfg.MFAKey != ""}
 	identities.Mailer = cfg.Email
+	identities.TrustedProxy = cfg.TrustedProxy
 	setupCode, err := identities.SetupCode(ctx)
 	if err != nil {
 		return err
@@ -192,6 +193,9 @@ func serve() error {
 		deliveries.Wait()
 	}()
 	deliveries.Go(func() { alerting.Deliver(ctx) })
+	if cfg.Email != nil {
+		deliveries.Go(func() { identities.DeliverMail(ctx) })
+	}
 
 	failed := make(chan error, 1)
 	go func() { failed <- httpServer.Serve(listener) }()

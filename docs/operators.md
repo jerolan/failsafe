@@ -1,6 +1,6 @@
 # Operators
 
-Open **Operator** from the main navigation or the page for accounts without an organization. **System** shows the version, UTC server time zone, whether users can register, whether anyone can create organizations, mail configuration status, archive type and MFA key status. Self-registration is closed. These are read-only settings for the replica that answered.
+Open **Operator** from the main navigation or the page for accounts without an organization. **System** shows the version, UTC server time zone, whether users can register, whether anyone can create organizations, mail configuration status, archive type and MFA key status. Self-registration is closed by default. See [registration](profile.md#registration-and-email-confirmation) to open it. These are read-only settings for the replica that answered.
 
 The person who completes setup becomes the first operator. An organization owner has no instance privileges by virtue of ownership. Operators can create organizations in the browser even when `ENABLE_ORGANIZATION_CREATION=false`. API tokens never grant operator privileges or this exemption. To read projects or issues, operators need membership and the usual team access.
 

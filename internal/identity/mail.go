@@ -1,0 +1,85 @@
+package identity
+
+import (
+	"context"
+	"errors"
+	"html"
+	"log/slog"
+	"time"
+
+	"github.com/jackc/pgx/v5"
+
+	"github.com/jerolan/failsafe/internal/email"
+)
+
+func (s *Service) queueInvitation(ctx context.Context, tx pgx.Tx, id int64, send *bool) error {
+	if _, err := tx.Exec(ctx, `delete from identity_mail where invitation_id=$1`, id); err != nil {
+		return err
+	}
+	if s.Mailer == nil || (send != nil && !*send) {
+		return nil
+	}
+	_, err := tx.Exec(ctx, `insert into identity_mail(invitation_id,email,copy_hash,expires_at)
+		select id,email,token_hash,expires_at from invitations where id=$1`, id)
+	return err
+}
+
+func (s *Service) DeliverMail(ctx context.Context) {
+	tick := time.NewTicker(time.Second)
+	defer tick.Stop()
+	for ctx.Err() == nil {
+		err := s.deliverOne(ctx)
+		if err == nil {
+			continue
+		}
+		if !errors.Is(err, pgx.ErrNoRows) && ctx.Err() == nil {
+			slog.Error("Could not process account mail")
+		}
+		select {
+		case <-ctx.Done():
+			return
+		case <-tick.C:
+		}
+	}
+}
+
+func (s *Service) deliverOne(ctx context.Context) error {
+	// Commit the digest and lease before SMTP. A crash costs at most a retry;
+	// each attempt generates its own secret and supersedes the previous one.
+	token := NewToken()
+	hash := hashToken(token)
+	var address, org string
+	var invite bool
+	err := s.db.QueryRow(ctx, `with job as (
+		select m.id, m.invitation_id is not null as invite, coalesce(o.name,'') as org
+		from identity_mail m left join users u on u.id=m.user_id
+		left join invitations i on i.id=m.invitation_id and i.token_hash=m.copy_hash
+		left join organizations o on o.id=i.organization_id
+		where m.next_attempt_at<=now() and m.expires_at>now() and
+		((not u.suspended and not u.email_confirmed and u.email=m.email) or i.id is not null)
+		order by m.next_attempt_at limit 1 for update of m skip locked)
+		update identity_mail m set token_hash=$1, attempts=attempts+1,
+		next_attempt_at=now()+interval '1 minute' * (1 << least(attempts,6))
+		from job where m.id=job.id returning m.email,job.invite,job.org`, hash).Scan(&address, &invite, &org)
+	if err != nil {
+		return err
+	}
+	path, subject, list := "/confirm-email#", "Confirm your email on Failsafe", "confirmation"
+	note := "This link expires in 48 hours. If you did not request it, ignore this message."
+	if invite {
+		path, subject, list = "/accept#", "Join "+org+" on Failsafe", "invitations"
+		note = "This link expires in 30 days. Accepting confirms your email address."
+	}
+	link := s.publicURL + path + token
+	again, problem := s.Mailer.Send(ctx, email.Message{ID: NewToken(), List: list, To: address, Subject: subject,
+		Text: subject + "\n\n" + link + "\n\n" + note,
+		HTML: `<p><a href="` + html.EscapeString(link) + `">` + html.EscapeString(subject) + `</a></p><p>` + note + `</p>`})
+	if problem != nil {
+		slog.Warn("Account mail delivery failed", "retry", again)
+		if again {
+			return nil
+		}
+	}
+	_, err = s.db.Exec(ctx, `update identity_mail set next_attempt_at=null where token_hash=$1`, hash)
+	return err
+}

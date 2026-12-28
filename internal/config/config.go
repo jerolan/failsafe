@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"net/mail"
+	"net/netip"
 	"net/url"
 	"strconv"
 	"strings"
@@ -25,6 +26,8 @@ type Config struct {
 	// AllowPrivateWebhooks lets members send alerts to the network of the server.
 	AllowPrivateWebhooks       bool
 	EnableOrganizationCreation bool
+	EnableRegistration bool
+	TrustedProxy netip.Prefix
 	// Email is nil if the operator does not configure an SMTP server.
 	Email *email.Server
 }
@@ -88,6 +91,20 @@ func Load(getenv func(string) string) (Config, error) {
 		cfg.EnableOrganizationCreation = allow
 	}
 
+	if value := getenv("ENABLE_USER_REGISTRATION"); value != "" {
+		allow, err := strconv.ParseBool(value)
+		if err != nil {
+			invalid("ENABLE_USER_REGISTRATION", "Use true or false")
+		}
+		cfg.EnableRegistration = allow
+	}
+	if value := getenv("TRUSTED_PROXY_CIDR"); value != "" {
+		prefix, err := netip.ParsePrefix(value)
+		if err != nil || prefix.Bits() == 0 {
+			invalid("TRUSTED_PROXY_CIDR", "Use the network of the direct reverse proxy")
+		}
+		cfg.TrustedProxy = prefix
+	}
 	cfg.RetentionDays = 90
 	if value := getenv("RETENTION_DAYS"); value != "" {
 		days, err := strconv.Atoi(value)

@@ -1,3 +1,4 @@
+import { ConfirmEmail, Register } from "./pages/Registration";
 import { PreferencesProvider } from "./preferences";
 import { Profile, ResetPassword } from "./pages/Profile";
 import { Usage } from "./pages/Usage";
@@ -32,11 +33,15 @@ import { Tokens } from "./pages/Tokens";
 const accepting = window.location.pathname === "/accept";
 const invitation = accepting ? window.location.hash.slice(1) : "";
 if (accepting) window.history.replaceState(null, "", "/accept");
+const confirming = window.location.pathname === "/confirm-email";
+const proof = confirming ? window.location.hash.slice(1) : "";
+if (confirming) window.history.replaceState(null, "", "/confirm-email");
 const reset = window.location.pathname === "/reset-password";
 const resetToken = reset ? window.location.hash.slice(1) : "";
 if (reset) window.history.replaceState(null, "", "/reset-password");
 
 export function App() {
+  if (confirming) return <ConfirmEmail token={proof} />;
   if (reset) return <ResetPassword token={resetToken} />;
   return <Account />;
 }
@@ -73,7 +78,8 @@ function Account() {
     const from = path;
     return (
       <Routes>
-        <Route path="/login" element={<Login keyOrigin={session.data.keyOrigin} />} />
+        <Route path="/login" element={<Login keyOrigin={session.data.keyOrigin} registration={session.data.registration} />} />
+        {session.data.registration && <Route path="/register" element={<Register mail={session.data.mail} />} />}
         <Route path="*" element={<Navigate to="/login" replace state={{ from }} />} />
       </Routes>
     );
@@ -96,6 +102,7 @@ function Account() {
     <PreferencesProvider value={member.options}>
     <Routes>
       <Route path="/login" element={<Navigate to={(location.state as { from?: string } | null)?.from ?? "/"} replace />} />
+        {session.data.registration && <Route path="/register" element={<Register mail={session.data.mail} />} />}
       <Route path="/setup" element={<Navigate to="/" replace />} />
       <Route element={<Shell member={member} organizations={session.data.organizations} />}>
         <Route index element={<Navigate to="/issues" replace />} />

@@ -9,6 +9,7 @@ import (
 	"encoding/base64"
 	"errors"
 	"net/http"
+	"net/netip"
 	"slices"
 	"net/mail"
 	"strings"
@@ -36,6 +37,7 @@ const (
 
 // Service manages users and their sessions.
 type Service struct {
+	TrustedProxy netip.Prefix
 	System   SystemInfo
 	Mailer *email.Server
 	publicURL string
@@ -53,6 +55,8 @@ func New(db *pgxpool.Pool, publicURL, mfaKey string, creation bool) *Service {
 
 // Member is the person who makes a request, in their organization.
 type Member struct {
+	Confirmed bool `json:"confirmed"`
+	Mail bool `json:"mail"`
 	Operator bool `json:"operator"`
 	OpenMembership bool `json:"openMembership"`
 	LegacyDebugIDs bool `json:"legacyDebugIDs,omitempty"`
@@ -96,6 +100,9 @@ func (s *Service) SetupCode(ctx context.Context) (string, error) {
 // Register adds the routes that work without a session.
 func (s *Service) Register(mux httpapi.Registrar) {
 	s.registerOperator(mux)
+	mux.Handle("POST /internal/register", http.NewCrossOriginProtection().Handler(httpapi.Handler(s.registerUser)))
+	mux.Handle("POST /internal/confirm-email", httpapi.Handler(s.confirmEmail))
+	mux.Handle("POST /internal/resend-confirmation", s.account(s.resendConfirmation))
 	mux.Handle("POST /internal/invitation", httpapi.Handler(s.acceptInvitation))
 	mux.Handle("POST /internal/keys/start", s.account(s.manageMFA))
 	mux.Handle("POST /internal/keys", s.account(s.manageMFA))
@@ -144,8 +151,9 @@ func (s *Service) member(r *http.Request) (*Member, error) {
 		return nil, httpapi.ErrNotFound
 	}
 	var m Member
+	m.Mail = s.Mailer != nil
 	err = s.db.QueryRow(r.Context(), `
-		select u.is_operator, u.timezone, u.clock_24, u.theme, u.stack_order, coalesce(o.open_membership,false), coalesce(o.membership,0), u.id, u.email, u.name, coalesce(o.role,''), coalesce(o.id,0), coalesce(o.name,''), coalesce(o.slug,'')
+		select u.email_confirmed, u.is_operator, u.timezone, u.clock_24, u.theme, u.stack_order, coalesce(o.open_membership,false), coalesce(o.membership,0), u.id, u.email, u.name, coalesce(o.role,''), coalesce(o.id,0), coalesce(o.name,''), coalesce(o.slug,'')
 		from sessions s join users u on u.id = s.user_id
 		left join lateral (
 			select o.id, o.name, o.slug, o.open_membership, m.role, m.id as membership from members m join organizations o on o.id = m.organization_id
@@ -153,7 +161,7 @@ func (s *Service) member(r *http.Request) (*Member, error) {
 			order by m.created_at, o.id limit 1
 		) o on true
 		where not u.suspended and s.token_hash = $1 and s.expires_at > now()`, hashToken(cookie.Value), slug).
-		Scan(&m.Operator, &m.Options.Timezone, &m.Options.Clock24Hours, &m.Options.PreferredTheme, &m.Options.StackOrder, &m.OpenMembership, &m.ID, &m.UserID, &m.Email, &m.Name, &m.Role, &m.Organization.ID, &m.Organization.Name, &m.Organization.Slug)
+		Scan(&m.Confirmed, &m.Operator, &m.Options.Timezone, &m.Options.Clock24Hours, &m.Options.PreferredTheme, &m.Options.StackOrder, &m.OpenMembership, &m.ID, &m.UserID, &m.Email, &m.Name, &m.Role, &m.Organization.ID, &m.Organization.Name, &m.Organization.Slug)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return nil, nil
 	}
@@ -180,7 +188,7 @@ func (s *Service) getSession(w http.ResponseWriter, r *http.Request) error {
 			return err
 		}
 	}
-	result := map[string]any{"member": member, "setup_required": code != "", "keyOrigin": s.keyOrigin()}
+	result := map[string]any{"member": member, "setup_required": code != "", "keyOrigin": s.keyOrigin(), "registration": s.System.Signup && code == "", "mail": s.Mailer != nil}
 	if member != nil {
 		all, err := s.organizations(r, member.UserID)
 		if err != nil {
@@ -332,7 +340,7 @@ func allow(ctx context.Context, db queryer, key string, limit int, window time.D
 
 // DeleteExpired removes old sessions and rate limits.
 func (s *Service) DeleteExpired(ctx context.Context, db schedule.DB) error {
-	_, err := db.Exec(ctx, "with pk as (delete from passkey_logins where expires_at<=now()), p as (delete from pending_logins where expires_at<=now()), links as (delete from password_links where expires_at <= now()), s as (delete from sessions where expires_at <= now()) delete from rate_limits where resets_at <= now()")
+	_, err := db.Exec(ctx, "with mail as (delete from identity_mail where expires_at<=now()), pk as (delete from passkey_logins where expires_at<=now()), p as (delete from pending_logins where expires_at<=now()), links as (delete from password_links where expires_at <= now()), s as (delete from sessions where expires_at <= now()) delete from rate_limits where resets_at <= now()")
 	return err
 }
 

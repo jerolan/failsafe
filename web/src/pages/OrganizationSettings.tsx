@@ -1,3 +1,4 @@
+import { EmailStatus } from "./Registration";
 import { api, type Session } from "../api";
 import { ErrorMessage } from "../components/feedback";
 import { Field, useForm } from "../components/forms";
@@ -12,7 +13,8 @@ export function OrganizationSettings({ session }: { session: Session }) {
       <h1>No organization yet</h1>
       {member.operator && <a href="/operator">Operator</a>}
       <a href="/profile">Profile</a>
-      <p>Ask an organization owner to add you to their organization.</p>
+      <p>Ask an organization owner to invite {member.email}. Open the invitation link while logged in to join.</p>
+      <EmailStatus member={member} />
       {session.canCreate && <OrganizationForm />}
       <button className="link" onClick={async () => {
         await api("/logout", { method: "POST" });

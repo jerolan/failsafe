@@ -8,3 +8,11 @@
 6. Log out. Enter the password, then a new app code. Repeat with a recovery code. Try that recovery code again and expect rejection. Replace the codes and check an old unused one fails. Turn off MFA and check that password login works. Delete the downloaded test codes.
 7. Open the exact `FAILSAFE_URL` in Chromium (HTTP only on `localhost`). Under **Profile**, name and add a passkey, save the recovery codes privately, then add a separate security key. Rename the latter. Check both fit at 360 px in dark mode.
 8. Log out and cancel a passkey prompt. Sign in with the password and the security key. Remove the security key and check the recovery count stays unchanged. Log out and choose **Log in with a passkey**. Confirm with the device. Remove the last method and check that password login now works alone. `e2e/tests/keys.spec.ts` drives these steps with Chromium virtual authenticators.
+
+## Registration
+
+1. Complete setup. Check **Operator → System** and the signed-out login page with registration closed. Restart with `ENABLE_USER_REGISTRATION=true`, SMTP pointed at a disposable receiver, and `FAILSAFE_URL` set to the browser origin.
+2. At 360 px, choose **Register**, enter a new mailbox and password, and check **No organization yet**. Check that creation follows `ENABLE_ORGANIZATION_CREATION`.
+3. Request a replacement link. Open the first message, press **Confirm email** and check rejection. Confirm from the second message, return to **Profile** and check **Email confirmed**. Reusing that message must fail.
+4. Invite a different address from **Members**. In a fresh browser, open the emailed invitation and join. Check confirmation in **Profile**. Repeat with a manager’s copy for another address and check it stays unconfirmed. Never publish the links in evidence.
+5. Disable SMTP and repeat signup. Check the explanation and join by copied invitation. `e2e/tests/registration.spec.ts` also covers upgrades, concurrent requests and retry after process death.
