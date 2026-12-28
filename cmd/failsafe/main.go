@@ -103,6 +103,11 @@ func serve() error {
 		return err
 	}
 	defer pool.Close()
+	health, err := database.Health(ctx, pool)
+	if err != nil {
+		return err
+	}
+	defer health.Close()
 	store, err := events.Open(ctx, pool)
 	if err != nil {
 		return err
@@ -140,7 +145,7 @@ func serve() error {
 	httpServer := &http.Server{
 		Addr: fmt.Sprintf(":%d", cfg.Port),
 		Handler: server.New(server.Options{
-			DB: pool, Version: version, Identity: identities, Projects: projects.New(pool, cfg.URL),
+			Health: health, Version: version, Identity: identities, Projects: projects.New(pool, cfg.URL),
 			Issues: issues.New(pool, cfg.URL, cfg.Email != nil), Releases: versions,
 			Ingest: receiver, SourceMaps: maps, Alerts: alerting,
 		}),

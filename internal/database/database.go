@@ -42,6 +42,11 @@ func Open(ctx context.Context, databaseURL string) (*pgxpool.Pool, error) {
 		_, err := conn.Exec(ctx, "set jit = off")
 		return err
 	}
+	// The default of pgx is 4 on a small server. The scheduled work alone can
+	// use more at the same time, and then requests wait.
+	if !strings.Contains(databaseURL, "pool_max_conns") {
+		poolConfig.MaxConns = max(poolConfig.MaxConns, 10)
+	}
 	pool, err := pgxpool.NewWithConfig(ctx, poolConfig)
 	if err != nil {
 		return nil, err
@@ -65,6 +70,14 @@ func Open(ctx context.Context, databaseURL string) (*pgxpool.Pool, error) {
 		return nil, fmt.Errorf("backfill environments: %w", err)
 	}
 	return pool, nil
+}
+
+// Health opens a separate connection for health checks. With the shared pool, a
+// server that is only busy would report that the database is unavailable.
+func Health(ctx context.Context, pool *pgxpool.Pool) (*pgxpool.Pool, error) {
+	config := pool.Config()
+	config.MaxConns, config.MinConns, config.MinIdleConns = 1, 0, 0
+	return pgxpool.NewWithConfig(ctx, config)
 }
 
 func waitUntilReady(ctx context.Context, pool *pgxpool.Pool) error {

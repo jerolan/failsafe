@@ -374,20 +374,30 @@ test("a split with incomplete tags refuses the whole next-release selection", as
   for (const title of ["Source", "Destination", "Unaffected"]) await post(dsn, event("before", title));
   const issues = await listIssues(server, session);
   const id = (title: string) => issues.find(i => i.title === title)!.id;
-  // Stop the move worker at its project lock while the API can still read the project.
-  const holding = "from pg_stat_activity where datname=current_database() and application_name='hold_project' and wait_event='PgSleep'";
-  const lock = database.sql(`begin; set application_name='hold_project'; lock table projects in exclusive mode; select pg_sleep(30); rollback`).catch(() => undefined);
+  // The table lock stops the move worker, but also the API. Use it only until
+  // the row lock on the move is in place, which the worker skips and the API does not need.
+  const held = (name: string) => `from pg_stat_activity where datname=current_database() and application_name='${name}' and wait_event='PgSleep'`;
+  const hold = async (name: string, lock: string) => {
+    const session = database.sql(`begin; set application_name='${name}'; ${lock}; select pg_sleep(60); rollback`).catch(() => undefined);
+    await expect.poll(() => database.sql(`select count(*) ${held(name)}`)).toBe("1");
+    return async () => {
+      await database.sql(`select pg_terminate_backend(pid) ${held(name)}`);
+      await session;
+    };
+  };
+  const releaseProjects = await hold("hold_projects", "lock table projects in exclusive mode");
+  await database.sql(`delete from issue_tags where issue_id=${id("Source")};
+    insert into issue_moves(source,destination,split) values (${id("Source")},${id("Destination")},true)`);
+  const releaseMove = await hold("hold_move", "select source from issue_moves for update");
+  await releaseProjects();
   try {
-    await expect.poll(() => database.sql(`select count(*) ${holding}`)).toBe("1");
-    await database.sql(`delete from issue_tags where issue_id=${id("Source")};
-      insert into issue_moves(source,destination,split) values (${id("Source")},${id("Destination")},true)`);
     for (const title of ["Source", "Destination"]) {
       expect((await resolveNext(server, session.cookie, [id(title), id("Unaffected")])).status).toBe(409);
     }
+    expect(await database.sql(`select count(*) ${held("hold_move")}`), "no request waited for the lock").toBe("1");
     expect(await listIssues(server, session)).toHaveLength(3);
   } finally {
-    await database.sql(`select pg_terminate_backend(pid) ${holding}`);
-    await lock;
+    await releaseMove();
   }
 });
 

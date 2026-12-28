@@ -118,7 +118,7 @@ Some platforms block SMTP. For example, Railway [permits it only on the Pro plan
 
 ## Health check
 
-`GET /healthz` returns 200 when the server can handle requests, and 503 when it cannot reach the database. The image also includes a Docker health check.
+`GET /healthz` returns 200 when the server can handle requests, and 503 when it cannot reach the database. The image also includes a Docker health check. Each server uses at most 10 PostgreSQL connections, and one more for this check. Add `pool_max_conns` to `DATABASE_URL` to change the 10.
 
 ## Develop
 

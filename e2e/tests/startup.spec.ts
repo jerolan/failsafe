@@ -5,6 +5,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { promisify } from "node:util";
 import { createProject, Database, docker, dsnFor, expect, listIssues, Server, setUp, startPostgres, test, until } from "../harness.ts";
+import { envelope, newId, post } from "../corpus.ts";
 import { runSdk } from "../sdks.ts";
 
 const repository = join(import.meta.dirname, "../..");
@@ -195,4 +196,19 @@ test("the grouping migration preserves resolved events and accepts old and new w
     insert into issues (project_id, title, culprit, level, first_seen, last_seen)
       values (1, 'New writer', '', 'error', now(), now())`);
   expect(await database.sql("select title, fingerprint is null from issues where id > 1 order by id")).toBe("Old writer|f\nNew writer|t");
+});
+
+test("a server that waits for the database stays healthy", async ({ database }) => {
+  const server = await Server.start(database, { env: { DATABASE_URL: `${database.url}?pool_max_conns=2` } });
+  const dsn = dsnFor(await createProject(server, await setUp(server)), server);
+  const holding = "from pg_stat_activity where datname=current_database() and application_name='hold_events' and wait_event='PgSleep'";
+  const lock = database.sql("begin; set application_name='hold_events'; lock table events; select pg_sleep(30); rollback").catch(() => undefined);
+  await until("the events are locked", async () => await database.sql(`select count(*) ${holding}`) === "1");
+  const posts = [1, 2, 3].map(() => post(dsn, envelope(newId())));
+  await until("both connections wait", async () => await database.sql(
+    "select count(*) from pg_stat_activity where datname=current_database() and wait_event_type='Lock'") === "2");
+  expect((await fetch(`${server.url}/healthz`)).status).toBe(200);
+  await database.sql(`select pg_terminate_backend(pid) ${holding}`);
+  await lock;
+  expect((await Promise.all(posts)).map(response => response.status)).toEqual([200, 200, 200]);
 });

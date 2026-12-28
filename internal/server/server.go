@@ -22,7 +22,7 @@ import (
 
 // Options holds what the server needs.
 type Options struct {
-	DB         *pgxpool.Pool
+	Health     *pgxpool.Pool
 	Version    string
 	Identity   *identity.Service
 	Projects   *projects.Service
@@ -43,7 +43,7 @@ func New(o Options) http.Handler {
 	mux.Handle("GET /healthz", httpapi.Handler(func(w http.ResponseWriter, r *http.Request) error {
 		ctx, cancel := context.WithTimeout(r.Context(), 3*time.Second)
 		defer cancel()
-		if err := o.DB.Ping(ctx); err != nil {
+		if err := o.Health.Ping(ctx); err != nil {
 			slog.Error("health check failed", "error", err)
 			return httpapi.Write(w, http.StatusServiceUnavailable, map[string]string{"status": "database unavailable", "version": o.Version})
 		}
