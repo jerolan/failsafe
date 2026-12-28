@@ -26,9 +26,9 @@ test("assign on the issue and in bulk, then filter on a phone", async ({ server,
   await page.getByLabel("Select all").check();
   await choice.selectOption("none");
   await expect(page.getByRole("img", { name: "Unassigned" })).toHaveCount(2);
-  await page.getByLabel("Assignee", { exact: true }).selectOption("me");
+  await page.getByRole("combobox", { name: "Assignee", exact: true }).selectOption("me");
   await expect(page.getByText("No issues match")).toBeVisible();
-  await page.getByLabel("Assignee", { exact: true }).selectOption("none");
+  await page.getByRole("combobox", { name: "Assignee", exact: true }).selectOption("none");
   await expect(page.getByRole("img", { name: "Unassigned" })).toHaveCount(2);
 });
 
