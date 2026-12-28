@@ -88,7 +88,7 @@ export function Issues() {
           )}
         </Empty>
       ) : (
-        <Table notify={setChanged} key={params.toString()} page={list.data} params={params} onChanged={(status, count) => setChanged(`${changes[status]} ${count === 1 ? "1 issue" : `${count} issues`}`)} />
+        <Table notify={setChanged} key={params.toString()} page={list.data} loading={list.isPlaceholderData} params={params} onChanged={(status, count) => setChanged(`${changes[status]} ${count === 1 ? "1 issue" : `${count} issues`}`)} />
       )}
       <p className="toast" role="status" hidden={!changed}>
         {changed}
@@ -175,7 +175,7 @@ function Choice({ label, value, options, onChange }: { label: string; value: str
   );
 }
 
-function Table({ page, params, onChanged, notify }: { notify: (message: string) => void; page: IssuePage; params: URLSearchParams; onChanged: (status: Status, count: number) => void }) {
+function Table({ page, loading, params, onChanged, notify }: { notify: (message: string) => void; page: IssuePage; loading: boolean; params: URLSearchParams; onChanged: (status: Status, count: number) => void }) {
   const [checked, setChecked] = useState<ReadonlySet<number>>(new Set());
   // New data can remove a selected issue from the page.
   const selected = page.issues.map(({ id }) => id).filter((id) => checked.has(id));
@@ -213,7 +213,7 @@ function Table({ page, params, onChanged, notify }: { notify: (message: string) 
         <IssueMoves ids={selected} sameProject={sameProject} done={(message) => { setChecked(new Set()); notify(message); }} />
         {selected.length > 0 && <span>{selected.length} selected</span>}
       </div>
-      <table className="list issues">
+      <table className="list issues" aria-busy={loading}>
         <thead>
           <tr>
             <th scope="col">Issue</th>
@@ -268,7 +268,8 @@ function Table({ page, params, onChanged, notify }: { notify: (message: string) 
           ))}
         </tbody>
       </table>
-      <Pager page={page} link={move} />
+      {/* The cursors of the previous list have no meaning in the new one. */}
+      {!loading && <Pager page={page} link={move} />}
     </>
   );
 }
