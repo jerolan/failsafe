@@ -77,7 +77,7 @@ func serve() error {
 	}
 	defer store.Close()
 
-	identities := identity.New(pool, cfg.URL)
+	identities := identity.New(pool, cfg.URL, cfg.EnableOrganizationCreation)
 	setupCode, err := identities.SetupCode(ctx)
 	if err != nil {
 		return err
@@ -98,7 +98,7 @@ func serve() error {
 		Addr: fmt.Sprintf(":%d", cfg.Port),
 		Handler: server.New(server.Options{
 			DB: pool, Version: version, Identity: identities, Projects: projects.New(pool, cfg.URL),
-			Issues: issues.New(pool), Releases: versions,
+			Issues: issues.New(pool, cfg.URL), Releases: versions,
 			Ingest: receiver, SourceMaps: maps, Alerts: alerting,
 		}),
 		ReadHeaderTimeout: 10 * time.Second,

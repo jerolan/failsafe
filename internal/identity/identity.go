@@ -32,13 +32,14 @@ const (
 
 // Service manages users and their sessions.
 type Service struct {
-	db     *pgxpool.Pool
-	secure bool // cookies need HTTPS
+	db       *pgxpool.Pool
+	creation bool
+	secure   bool // cookies need HTTPS
 }
 
 // New returns the identity service. The public URL decides the cookie security.
-func New(db *pgxpool.Pool, publicURL string) *Service {
-	return &Service{db: db, secure: strings.HasPrefix(publicURL, "https://")}
+func New(db *pgxpool.Pool, publicURL string, creation bool) *Service {
+	return &Service{db: db, creation: creation, secure: strings.HasPrefix(publicURL, "https://")}
 }
 
 // Member is the person who makes a request, in their organization.
@@ -78,6 +79,8 @@ func (s *Service) SetupCode(ctx context.Context) (string, error) {
 
 // Register adds the routes that work without a session.
 func (s *Service) Register(mux *http.ServeMux) {
+	mux.Handle("POST /internal/organizations", s.Require(httpapi.Handler(s.saveOrganization)))
+	mux.Handle("PUT /internal/organization", s.Require(httpapi.Handler(s.saveOrganization)))
 	mux.Handle("GET /internal/session", httpapi.Handler(s.getSession))
 	mux.Handle("POST /internal/setup", httpapi.Handler(s.postSetup))
 	mux.Handle("POST /internal/login", httpapi.Handler(s.postLogin))
@@ -94,6 +97,9 @@ func (s *Service) Require(next http.Handler) http.Handler {
 		if member == nil {
 			return httpapi.Fail(http.StatusUnauthorized, "Log in to continue")
 		}
+		if member.Organization.ID == 0 && r.URL.Path != "/internal/organizations" {
+			return httpapi.ErrNotFound
+		}
 		next.ServeHTTP(w, r.WithContext(context.WithValue(r.Context(), contextKey{}, member)))
 		return nil
 	})
@@ -104,16 +110,26 @@ func (s *Service) member(r *http.Request) (*Member, error) {
 	if err != nil {
 		return nil, nil
 	}
+	slug := r.Header.Get("X-Organization")
+	if !httpapi.IsText(slug) {
+		return nil, httpapi.ErrNotFound
+	}
 	var m Member
 	err = s.db.QueryRow(r.Context(), `
-		select u.id, u.email, u.name, m.role, o.id, o.name, o.slug
+		select u.id, u.email, u.name, coalesce(o.role,''), coalesce(o.id,0), coalesce(o.name,''), coalesce(o.slug,'')
 		from sessions s join users u on u.id = s.user_id
-		join members m on m.user_id = u.id join organizations o on o.id = m.organization_id
-		where s.token_hash = $1 and s.expires_at > now()
-		order by m.created_at limit 1`, hashToken(cookie.Value)).
+		left join lateral (
+			select o.id, o.name, o.slug, m.role from members m join organizations o on o.id = m.organization_id
+			where m.user_id = u.id and ($2 = '' or o.slug = $2 or o.id = (select organization_id from organization_aliases where slug = $2))
+			order by m.created_at, o.id limit 1
+		) o on true
+		where s.token_hash = $1 and s.expires_at > now()`, hashToken(cookie.Value), slug).
 		Scan(&m.UserID, &m.Email, &m.Name, &m.Role, &m.Organization.ID, &m.Organization.Name, &m.Organization.Slug)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return nil, nil
+	}
+	if err == nil && slug != "" && m.Organization.ID == 0 {
+		return nil, httpapi.ErrNotFound
 	}
 	return &m, err
 }
@@ -127,7 +143,22 @@ func (s *Service) getSession(w http.ResponseWriter, r *http.Request) error {
 	if err != nil {
 		return err
 	}
-	return httpapi.Write(w, http.StatusOK, map[string]any{"member": member, "setup_required": code != ""})
+	result := map[string]any{"member": member, "setup_required": code != ""}
+	if member != nil {
+		all, err := s.organizations(r, member.UserID)
+		if err != nil {
+			return err
+		}
+		result["organizations"], result["canCreate"] = all, s.creation
+		if r.Header.Get("X-Organization") == "" {
+			slug, err := s.destination(r, member.UserID)
+			if err != nil {
+				return err
+			}
+			result["destination"] = slug
+		}
+	}
+	return httpapi.Write(w, http.StatusOK, result)
 }
 
 func (s *Service) postSetup(w http.ResponseWriter, r *http.Request) error {

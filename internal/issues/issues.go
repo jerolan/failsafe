@@ -21,10 +21,15 @@ import (
 )
 
 // Service reads issues and changes their status. The package events creates them.
-type Service struct{ db *pgxpool.Pool }
+type Service struct {
+	db        *pgxpool.Pool
+	publicURL string
+}
 
 // New returns the issue service.
-func New(db *pgxpool.Pool) *Service { return &Service{db: db} }
+func New(db *pgxpool.Pool, publicURL string) *Service {
+	return &Service{db: db, publicURL: publicURL}
+}
 
 // Issue is a set of events linked by one or more fingerprints.
 type Issue struct {

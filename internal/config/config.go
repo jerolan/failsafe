@@ -21,7 +21,8 @@ type Config struct {
 	// RetentionDays is how long events stay.
 	RetentionDays int
 	// AllowPrivateWebhooks lets members send alerts to the network of the server.
-	AllowPrivateWebhooks bool
+	AllowPrivateWebhooks       bool
+	EnableOrganizationCreation bool
 	// Email is nil if the operator does not configure an SMTP server.
 	Email *email.Server
 }
@@ -70,6 +71,14 @@ func Load(getenv func(string) string) (Config, error) {
 			invalid("ALLOW_PRIVATE_WEBHOOKS", fmt.Sprintf("is %q. Use true or false", value))
 		}
 		cfg.AllowPrivateWebhooks = allow
+	}
+
+	if value := getenv("ENABLE_ORGANIZATION_CREATION"); value != "" {
+		allow, err := strconv.ParseBool(value)
+		if err != nil {
+			invalid("ENABLE_ORGANIZATION_CREATION", fmt.Sprintf("is %q. Use true or false", value))
+		}
+		cfg.EnableOrganizationCreation = allow
 	}
 
 	cfg.RetentionDays = 90
