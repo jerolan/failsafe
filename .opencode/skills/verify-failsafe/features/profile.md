@@ -38,3 +38,7 @@ In Profile, clear **Email me by default** and set one project to **On**. Reload 
 ## OpenID Connect
 
 Use the Dex fixture in `e2e/tests/oidc.spec.ts` with the real image. Sign in through Dex twice and check the same profile opens. Try disconnecting before and after setting a password. Connect again from Profile. Check the login and profile at 360 px in dark mode and on a light desktop. For an existing local account, confirm the primary address first. Check that matching email alone leaves the browser signed out. Keep codes, cookies and credentials out of evidence.
+
+## Close account
+
+With a disposable account, check **Close account** lists sole ownerships and refuses an unchecked sole ownership. Keep a second active operator. Select the disposable organization, type the primary email and close the account. Check login fails and a shared organization still shows both authors’ comments. Try closing the last operator and check the error.

@@ -42,7 +42,7 @@ func lookupOffer(ctx context.Context, db queryer, token, member string) (offer, 
 		from invitations i join organizations o on o.id=i.organization_id
 		join members m on m.id=i.inviter_id and m.organization_id=o.id
 		join users inviter on inviter.id=m.user_id and not inviter.suspended
-		where (i.token_hash=$1 or exists(select from identity_mail proof where proof.invitation_id=i.id
+		where o.delete_after is null and (i.token_hash=$1 or exists(select from identity_mail proof where proof.invitation_id=i.id
 		and proof.copy_hash=i.token_hash and proof.email=i.email and proof.token_hash=$1 and proof.expires_at>clock_timestamp())) and ($2='' or i.id::text=$2) and i.expires_at>clock_timestamp()`, hashToken(token), member).
 		Scan(&o.mailed, &o.id, &o.org.ID, &o.org.Name, &o.org.Slug, &o.address, &o.role, &o.inviterRole)
 	if errors.Is(err, pgx.ErrNoRows) || (err == nil && !slices.Contains(assignable(o.inviterRole), o.role)) {

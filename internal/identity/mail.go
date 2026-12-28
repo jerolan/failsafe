@@ -58,7 +58,7 @@ func (s *Service) deliverOne(ctx context.Context) error {
 		left join invitations i on i.id=m.invitation_id and i.token_hash=m.copy_hash
 		left join organizations o on o.id=i.organization_id
 		where m.next_attempt_at<=now() and m.expires_at>now() and
-		((not u.suspended and (m.previous_primary is not null or a.email is not null)) or (m.email='' and l.user_id is not null and not u.suspended) or (not u.suspended and not u.email_confirmed and u.email=m.email) or i.id is not null)
+		((not u.suspended and (m.previous_primary is not null or a.email is not null)) or (m.email='' and l.user_id is not null and not u.suspended) or (not u.suspended and not u.email_confirmed and u.email=m.email) or (i.id is not null and o.delete_after is null))
 		order by m.next_attempt_at limit 1 for update of m skip locked)
 		update identity_mail m set token_hash=$1, attempts=attempts+1,
 		next_attempt_at=now()+interval '1 minute' * (1 << least(attempts,6))

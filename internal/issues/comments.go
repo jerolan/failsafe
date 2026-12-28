@@ -41,7 +41,7 @@ func (s *Service) comments(w http.ResponseWriter, r *http.Request) error {
 		}
 		before = &id
 	}
-	rows, err := s.db.Query(r.Context(), `select c.id,c.body,c.created_at,u.id,u.email,u.name
+	rows, err := s.db.Query(r.Context(), `select c.id,c.body,c.created_at,coalesce(u.id,case when c.former_author is not null then 0 end),coalesce(u.email,''),coalesce(u.name,c.former_author)
 		from issue_comments c left join users u on u.id=c.user_id
 		where c.issue_id=$1 and c.id < coalesce($2::bigint,9223372036854775807)
 		order by c.id desc limit $3`, i.ID, before, pageSize+1)

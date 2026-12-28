@@ -94,6 +94,12 @@ const decisions = {
     access: "Require a session like other profile settings. Check current project visibility before listing or changing overrides to avoid disclosing private projects.",
     history: "Show membership numbers instead of private mailboxes. Use a Profile link instead of Sentry signed unsubscribe tokens so changes require a session. Fixed recipients may not have accounts.",
   },
+  deletion: {
+    organization: "GlitchTip soft-deletes via org:admin. Require the current name even on the API to avoid mistakes. Use Sentry’s pending state, owner email and cancellation with a 24-hour deadline. Allow owner cancellation via PUT like Sentry, or from Organization settings without an active membership context.",
+    account: "GlitchTip blocks owners. Sentry user_details automatically includes sole ownerships. Require explicit selection or another owner so a stale form cannot silently delete an organization. Require the primary address and a recent session like other security changes. Keep one active operator for recovery.",
+    history: "Sentry deactivates users. Keep attribution on comments and assignments but remove the account and credentials so an operator cannot restore it. Keep operator audit IDs for accountability.",
+    ingestion: "Reject paused DSNs like deleted projects (403). This server has no separate Relay or buffer for replay. Queued alert deliveries pause with their project.",
+  },
   addresses: {
     pending: "List pending addresses like GlitchTip, unlike Sentry signed additions. Give the same response for other accounts’ addresses to prevent enumeration. Only mailbox proof can claim a secondary.",
     unique: "Reserve primary logins even before confirmation for upgrade compatibility. Unlike Sentry, confirmed secondaries also exclude registration and confirmation by other accounts.",

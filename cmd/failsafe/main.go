@@ -104,6 +104,11 @@ func serve() error {
 		return err
 	}
 	defer pool.Close()
+	health, err := database.Health(ctx, pool)
+	if err != nil {
+		return err
+	}
+	defer health.Close()
 	store, err := events.Open(ctx, pool)
 	if err != nil {
 		return err
@@ -142,7 +147,7 @@ func serve() error {
 	httpServer := &http.Server{
 		Addr: fmt.Sprintf(":%d", cfg.Port),
 		Handler: server.New(server.Options{
-			DB: pool, Version: version, Identity: identities, Projects: projects.New(pool, cfg.URL),
+			Health: health, Version: version, Identity: identities, Projects: projects.New(pool, cfg.URL),
 			Issues: issues.New(pool, cfg.URL, cfg.Email != nil), Releases: versions,
 			Ingest: receiver, SourceMaps: maps, Alerts: alerting,
 		}),
@@ -169,6 +174,7 @@ func serve() error {
 
 	go schedule.Every(ctx, pool, "delete expired sessions", time.Hour, identities.DeleteExpired)
 	go schedule.Every(ctx, pool, "delete projects", time.Second, projects.DeletePending)
+	go schedule.Every(ctx, pool, "delete organizations", time.Second, projects.DeleteOrganizations)
 	go schedule.Every(ctx, pool, "create event partitions", time.Hour, store.Partitions)
 	go schedule.Every(ctx, pool, "delete expired data", time.Hour, func(ctx context.Context, db schedule.DB) error {
 		if err := archive.Available(ctx, db); err != nil {

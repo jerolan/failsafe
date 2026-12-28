@@ -14,6 +14,8 @@ export async function docker(...args: string[]): Promise<string> {
 }
 
 const run = () => process.env.E2E_RUN!;
+// A worker runs one test at a time, so its servers all belong to that test.
+const testLabel = `failsafe-e2e-worker=${process.pid}`;
 export const image = () => process.env.FAILSAFE_IMAGE!;
 
 export async function startPostgres(name: string, postgresImage = "postgres:18-alpine") {
@@ -88,7 +90,7 @@ export class Server {
     const container = `${run()}-server-${randomBytes(4).toString("hex")}`;
     const env = { DATABASE_URL: database.url, ...options.env };
     await docker(
-      "run", "-d", "--name", container, "--network", run(), "--label", `failsafe-e2e=${run()}`,
+      "run", "-d", "--name", container, "--network", run(), "--label", `failsafe-e2e=${run()}`, "--label", testLabel,
       "--add-host", "host.docker.internal:host-gateway", "-p", "127.0.0.1::8000",
       ...(options.memory ? ["--memory", options.memory, "--memory-swap", options.memory] : []),
       ...Object.entries(options.files ?? {}).flatMap(([inside, file]) => ["-v", `${file}:${inside}:ro`]),
@@ -229,7 +231,14 @@ export async function logIn(server: Server, context: BrowserContext) {
   return cookie;
 }
 
-export const test = base.extend<{ database: Database; server: Server }>({
+export const test = base.extend<{ database: Database; server: Server; cleanup: void }>({
+  // A server that stays after its test takes CPU from all later tests: its
+  // health check starts a process each 10 seconds.
+  cleanup: [async ({}, use) => {
+    await use();
+    const servers = await docker("ps", "-aq", "--filter", `label=${testLabel}`);
+    if (servers) await docker("rm", "-fv", ...servers.split("\n"));
+  }, { auto: true }],
   database: async ({}, use) => {
     const database = await Database.create();
     await use(database);

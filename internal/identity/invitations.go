@@ -69,8 +69,10 @@ func (s *Service) invite(w http.ResponseWriter, r *http.Request) error {
 	var target membership
 	var token string
 	err = pgx.BeginFunc(ctx, s.db, func(tx pgx.Tx) error {
-		if _, err := tx.Exec(ctx, "select id from organizations where id=$1 for update", org); err != nil {
+		if locked, err := tx.Exec(ctx, "select id from organizations where id=$1 and delete_after is null for update", org); err != nil {
 			return err
+		} else if locked.RowsAffected() == 0 {
+			return httpapi.ErrNotFound
 		}
 		role, err := currentRole(ctx, tx, actor, WriteMembers)
 		if err != nil {

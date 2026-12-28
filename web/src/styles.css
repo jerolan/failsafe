@@ -1171,3 +1171,14 @@ select[aria-label="Assign to"] {
 }
 
 .profile .openid p { margin: 0; }
+
+.deletion {
+  margin-top: 1rem;
+  padding: 1rem;
+  border: 1px solid var(--danger);
+  border-radius: 8px;
+  overflow-wrap: anywhere;
+  grid-template-columns: minmax(0, 1fr);
+}
+.deletion :is(h2, p) { margin: 0; }
+.deletion input { min-width: 0; }

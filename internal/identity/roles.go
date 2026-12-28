@@ -24,7 +24,7 @@ var roleScopes = func() map[string][]string {
 	member := []string{ReadTeams, ReadOrganization, ReadMembers, ReadProjects, ManageReleases, ReadEvents, WriteEvents, AdminEvents, WriteAlerts}
 	admin := append(member, WriteTeams, AdminTeams, WriteProjects, AdminProjects)
 	manager := append(admin, WriteOrganization, WriteMembers, AdminMembers)
-	return map[string][]string{"member": member, "admin": admin, "manager": manager, "owner": manager}
+	return map[string][]string{"member": member, "admin": admin, "manager": manager, "owner": append(manager, AdminOrganization)}
 }()
 
 var managingRoles = slices.DeleteFunc(slices.Clone(roles), func(role string) bool {

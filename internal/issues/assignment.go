@@ -122,7 +122,7 @@ type assignmentChange struct {
 }
 
 func (s *Service) assignments(ctx context.Context, id int64) ([]assignmentChange, error) {
-	rows, err := s.db.Query(ctx, `select coalesce(u.email,'Former user'),h.assignee,h.created_at
+	rows, err := s.db.Query(ctx, `select coalesce(u.email,h.former_actor,'Former user'),h.assignee,h.created_at
 		from assignment_activity h left join users u on u.id=h.actor_id where h.issue_id=$1 order by h.id desc limit 20`, id)
 	if err != nil {
 		return nil, err

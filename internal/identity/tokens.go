@@ -30,9 +30,10 @@ const (
 	ManageReleases   = "project:releases"
 )
 
+const AdminOrganization = "org:admin"
 const WriteOrganization = "org:write"
 
-var scopes = []string{ReadTeams, WriteTeams, AdminTeams, ReadMembers, WriteMembers, AdminMembers, ReadOrganization, WriteOrganization, ReadProjects, ManageReleases, WriteProjects, AdminProjects, ReadEvents, WriteEvents, AdminEvents}
+var scopes = []string{ReadTeams, WriteTeams, AdminTeams, ReadMembers, WriteMembers, AdminMembers, ReadOrganization, WriteOrganization, AdminOrganization, ReadProjects, ManageReleases, WriteProjects, AdminProjects, ReadEvents, WriteEvents, AdminEvents}
 
 // Token lets a program use the public API for its user.
 type Token struct {
@@ -157,11 +158,11 @@ func (s *Service) Public(mux httpapi.Registrar, route, scope string, next httpap
 				from api_tokens t join users u on u.id = t.user_id
 				left join lateral (
 					select o.id, o.name, o.slug, o.open_membership, m.role, m.id as membership from members m join organizations o on o.id = m.organization_id
-					where m.user_id = u.id and ($2 = '' or o.slug = $2 or o.id::text = $2 or o.id = (select organization_id from organization_aliases where slug = $2))
+					where (o.delete_after is null or ($4 and m.role='owner')) and m.user_id = u.id and ($2 = '' or o.slug = $2 or o.id::text = $2 or o.id = (select organization_id from organization_aliases where slug = $2))
 					and ($3::bigint = 0 or o.id = (select p.organization_id from issues i join projects p on p.id = i.project_id where i.id = $3::bigint))
 					order by o.slug = $2 desc, m.created_at limit 1
 				) o on true
-				where not u.suspended and t.token_hash = $1`, hashToken(strings.TrimSpace(secret)), org, issue).
+				where not u.suspended and t.token_hash = $1`, hashToken(strings.TrimSpace(secret)), org, issue, route == "PUT /api/0/organizations/{org}/").
 				Scan(&granted, &m.OpenMembership, &m.ID, &m.UserID, &m.Email, &m.Name, &role, &id, &name, &slug)
 		}
 		if errors.Is(err, pgx.ErrNoRows) {
@@ -170,7 +171,8 @@ func (s *Service) Public(mux httpapi.Registrar, route, scope string, next httpap
 		if err != nil {
 			return err
 		}
-		orgRead := scope == ReadOrganization && slices.Contains(granted, WriteOrganization)
+		orgRead := scope == ReadOrganization && slices.Contains(granted, WriteOrganization) ||
+			(scope == ReadOrganization || scope == WriteOrganization) && slices.Contains(granted, AdminOrganization)
 		memberScope := scope == ReadMembers && slices.Contains(granted, WriteMembers) ||
 			(scope == ReadMembers || scope == WriteMembers) && slices.Contains(granted, AdminMembers)
 		teamScope := scope == ReadTeams && slices.Contains(granted, WriteTeams) ||
@@ -215,6 +217,7 @@ func (s *Service) RegisterPublic(mux httpapi.Registrar) {
 		})
 	})
 	s.registerProfile(mux)
+	s.Public(mux, "DELETE /api/0/organizations/{org}/", AdminOrganization, s.deleteOrganization)
 	s.Public(mux, "POST /api/0/organizations/", WriteOrganization, s.saveOrganization)
 	s.Public(mux, "PUT /api/0/organizations/{org}/", WriteOrganization, s.saveOrganization)
 	s.Public(mux, "GET /api/0/organizations/", ReadOrganization, s.listOrganizations)
@@ -232,7 +235,7 @@ func publicUser(r *http.Request) map[string]any {
 
 const selectOrganization = `
 	select o.id, o.name, o.slug, o.created_at from organizations o join members m on m.organization_id = o.id
-	where m.user_id = $1 `
+	where o.delete_after is null and m.user_id = $1 `
 
 func scanPublicOrganization(row pgx.CollectableRow) (map[string]any, error) {
 	var id int64

@@ -31,6 +31,8 @@ select occurred_at, actor_id, action, target_id, organization_id
 from operator_audit order by id desc limit 50;
 ```
 
+An operator can close their account only while another active operator remains. Promote a replacement first. Drain older replicas before using account or organization deletion. Closed accounts cannot be restored.
+
 ## OpenID Connect
 
 Complete setup and upgrade every replica first. Older replicas can keep serving password logins during migration but cannot handle callbacks or protect the last passkey. Register a confidential web client with the exact redirect URL `https://errors.example.org/internal/oidc/callback`, replacing the origin with `FAILSAFE_URL`. Enable the authorization code flow, S256 PKCE and the `openid` and `email` scopes. Include `email` and `email_verified: true` in ID tokens for new users. Use RS256, ES256 or PS256.

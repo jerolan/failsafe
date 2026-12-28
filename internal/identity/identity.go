@@ -107,6 +107,7 @@ func (s *Service) Register(mux httpapi.Registrar) {
 	mux.Handle("POST /internal/oidc/start", http.NewCrossOriginProtection().Handler(httpapi.Handler(s.startOIDC)))
 	mux.Handle("GET /internal/oidc/callback", httpapi.Handler(s.finishOIDC))
 	mux.Handle("DELETE /internal/oidc", s.account(s.disconnectOIDC))
+	mux.Handle("DELETE /internal/organization", s.Require(Scoped(AdminOrganization, s.deleteOrganization)))
 	mux.Handle("POST /internal/recover", http.NewCrossOriginProtection().Handler(httpapi.Handler(s.recoverPassword)))
 	mux.Handle("POST /internal/register", http.NewCrossOriginProtection().Handler(httpapi.Handler(s.registerUser)))
 	mux.Handle("POST /internal/confirm-email", httpapi.Handler(s.confirmEmail))
@@ -165,10 +166,10 @@ func (s *Service) member(r *http.Request) (*Member, error) {
 		from sessions s join users u on u.id = s.user_id
 		left join lateral (
 			select o.id, o.name, o.slug, o.open_membership, m.role, m.id as membership from members m join organizations o on o.id = m.organization_id
-			where m.user_id = u.id and ($2 = '' or o.slug = $2 or o.id = (select organization_id from organization_aliases where slug = $2))
+			where (o.delete_after is null or ($3 and o.slug=$2)) and m.user_id = u.id and ($2 = '' or o.slug = $2 or o.id = (select organization_id from organization_aliases where slug = $2))
 			order by m.created_at, o.id limit 1
 		) o on true
-		where not u.suspended and s.token_hash = $1 and s.expires_at > now()`, hashToken(cookie.Value), slug).
+		where not u.suspended and s.token_hash = $1 and s.expires_at > now()`, hashToken(cookie.Value), slug, r.Method == "DELETE" && r.URL.Path == "/internal/organization").
 		Scan(&m.Confirmed, &m.Operator, &m.Options.Timezone, &m.Options.Clock24Hours, &m.Options.PreferredTheme, &m.Options.StackOrder, &m.OpenMembership, &m.ID, &m.UserID, &m.Email, &m.Name, &m.Role, &m.Organization.ID, &m.Organization.Name, &m.Organization.Slug)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return nil, nil
@@ -210,6 +211,11 @@ func (s *Service) getSession(w http.ResponseWriter, r *http.Request) error {
 		if err != nil {
 			return err
 		}
+		owned, err := ownership(r.Context(), s.db, member.UserID)
+		if err != nil {
+			return err
+		}
+		result["owned"] = owned
 		result["organizations"], result["canCreate"] = all, s.creation || member.Operator
 		if r.Header.Get("X-Organization") == "" {
 			slug, err := s.destination(r, member.UserID)

@@ -130,3 +130,11 @@ Choose **Log in with OpenID Connect** and sign in at your provider. If you use a
 Already registered? Log in another way, confirm your primary email and choose **Profile → Connect OpenID Connect**. Check which account you select at the provider. Matching email addresses never link accounts. Failsafe remembers the provider and its stable account identifier even if your email changes. Use **Forgot password?** if someone registered your address first.
 
 To disconnect, keep a password or a passkey. You can set your first password in **Profile** without entering a current password. Sign in within three hours before connecting, disconnecting or setting that password. These changes end other sessions. Logging out of Failsafe leaves the provider session open. Sign out there too on a shared device.
+
+## Close your account
+
+Sign in within the last three hours. In **Profile**, review the organizations you own. Select each organization you want to delete. If you are the only owner, appoint another owner first or select that organization. Only remaining owners can cancel a scheduled deletion. Make sure another active operator remains.
+
+Type your primary email and choose **Close account**. This is permanent. Failsafe removes your memberships, assignments, invitations you sent, credentials, addresses, password links, sessions and personal tokens. Comments and issue history keep your display name (your email if you had no name). Operator audit IDs remain. Remove saved passkeys from your devices separately.
+
+With a recent browser session, send `DELETE /api/0/users/me/` with `{"email":"you@example.org","organizations":["example"]}`. List only organizations to delete. Use `[]` to leave all shared organizations intact. Your numeric user ID also works. Success returns 204.
