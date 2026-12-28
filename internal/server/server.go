@@ -52,28 +52,32 @@ func New(o Options) http.Handler {
 
 	private := http.NewServeMux()
 	private.Handle("/internal/", notFound)
-	o.Identity.RegisterTokens(private)
-	o.Projects.Register(private)
-	o.Issues.Register(private)
-	o.Releases.Register(private)
-	o.Alerts.Register(private)
-
 	internal := http.NewServeMux()
-	o.Identity.Register(internal)
+	o.RegisterAPI(internal, private, mux)
 	internal.Handle("/internal/", o.Identity.Require(private))
 	// Browsers send the session cookie, so another site must not use it.
 	mux.Handle("/internal/", http.NewCrossOriginProtection().Handler(internal))
 
 	mux.Handle("/api/", notFound)
 	o.Ingest.Register(mux)
-	o.Identity.RegisterPublic(mux)
-	o.Issues.RegisterPublic(mux, o.Identity)
-	o.Projects.RegisterPublic(mux, o.Identity)
-	o.Issues.RegisterMoves(mux, o.Identity)
-	o.Releases.RegisterPublic(mux, o.Identity)
-	o.SourceMaps.RegisterPublic(mux, o.Identity)
 	mux.Handle("/", web.Handler())
 	return mux
 }
 
 var notFound = httpapi.Handler(func(http.ResponseWriter, *http.Request) error { return httpapi.ErrNotFound })
+
+// RegisterAPI wires account, session-protected, and token-protected routes.
+func (o Options) RegisterAPI(account, private, public httpapi.Registrar) {
+	o.Identity.Register(account)
+	o.Identity.RegisterTokens(private)
+	o.Projects.Register(private)
+	o.Issues.Register(private)
+	o.Releases.Register(private)
+	o.Alerts.Register(private)
+	o.Identity.RegisterPublic(public)
+	o.Issues.RegisterPublic(public, o.Identity)
+	o.Projects.RegisterPublic(public, o.Identity)
+	o.Issues.RegisterMoves(public, o.Identity)
+	o.Releases.RegisterPublic(public, o.Identity)
+	o.SourceMaps.RegisterPublic(public, o.Identity)
+}

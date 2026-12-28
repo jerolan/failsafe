@@ -78,7 +78,7 @@ func (s *Service) SetupCode(ctx context.Context) (string, error) {
 }
 
 // Register adds the routes that work without a session.
-func (s *Service) Register(mux *http.ServeMux) {
+func (s *Service) Register(mux httpapi.Registrar) {
 	mux.Handle("POST /internal/organizations", s.Require(httpapi.Handler(s.saveOrganization)))
 	mux.Handle("PUT /internal/organization", s.Require(httpapi.Handler(s.saveOrganization)))
 	mux.Handle("GET /internal/session", httpapi.Handler(s.getSession))

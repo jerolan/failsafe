@@ -19,7 +19,7 @@ import (
 )
 
 // RegisterMoves exposes the same operations to scoped tokens.
-func (s *Service) RegisterMoves(mux *http.ServeMux, auth *identity.Service) {
+func (s *Service) RegisterMoves(mux httpapi.Registrar, auth *identity.Service) {
 	const list = "/api/0/organizations/{org}/issues/"
 	auth.Public(mux, "PUT "+list, identity.WriteEvents, s.bulk)
 	auth.Public(mux, "PUT /api/0/projects/{org}/{project}/issues/", identity.WriteEvents, s.bulk)

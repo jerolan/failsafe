@@ -43,7 +43,7 @@ type Token struct {
 }
 
 // RegisterTokens adds the routes that manage the tokens of the member.
-func (s *Service) RegisterTokens(mux *http.ServeMux) {
+func (s *Service) RegisterTokens(mux httpapi.Registrar) {
 	mux.Handle("GET /internal/tokens", httpapi.Handler(s.listTokens))
 	mux.Handle("POST /internal/tokens", httpapi.Handler(s.createToken))
 	mux.Handle("DELETE /internal/tokens/{id}", httpapi.Handler(s.revokeToken))
@@ -118,7 +118,7 @@ type tokenKey struct{}
 // Public adds a route of the public API, which needs a token with the scope. An
 // empty scope accepts all tokens. If the path has an {org}, which is a slug or
 // an ID, the member is in that organization.
-func (s *Service) Public(mux *http.ServeMux, route, scope string, next httpapi.Handler) {
+func (s *Service) Public(mux httpapi.Registrar, route, scope string, next httpapi.Handler) {
 	handler := httpapi.Handler(func(w http.ResponseWriter, r *http.Request) error {
 		// The database reads each token again, so a revoked token stops on all
 		// replicas.
@@ -128,6 +128,11 @@ func (s *Service) Public(mux *http.ServeMux, route, scope string, next httpapi.H
 		var id *int64
 		var name, slug, role *string
 		org := r.PathValue("org")
+		// Legacy issue URLs have no organization segment. An explicit header
+		// constrains them too; without one the global issue ID selects its owner.
+		if org == "" && r.PathValue("issue") != "" {
+			org = r.Header.Get("X-Organization")
+		}
 		if !httpapi.IsText(org) {
 			return httpapi.ErrNotFound
 		}
@@ -164,7 +169,7 @@ func (s *Service) Public(mux *http.ServeMux, route, scope string, next httpapi.H
 		}
 		if id != nil {
 			m.Role, m.Organization = *role, Organization{ID: *id, Name: *name, Slug: *slug}
-			if r.Method == http.MethodGet && org != "" && org != *slug && org != strconv.FormatInt(*id, 10) {
+			if r.Method == http.MethodGet && r.PathValue("org") != "" && org != *slug && org != strconv.FormatInt(*id, 10) {
 				parts := strings.Split(r.URL.EscapedPath(), "/")
 				parts[4] = *slug
 				location := strings.Join(parts, "/")
@@ -185,7 +190,7 @@ func (s *Service) Public(mux *http.ServeMux, route, scope string, next httpapi.H
 }
 
 // RegisterPublic adds the routes of the Sentry API for users and organizations.
-func (s *Service) RegisterPublic(mux *http.ServeMux) {
+func (s *Service) RegisterPublic(mux httpapi.Registrar) {
 	s.Public(mux, "GET /api/0/", "", func(w http.ResponseWriter, r *http.Request) error {
 		return httpapi.Write(w, http.StatusOK, map[string]any{
 			"version": "0", "user": publicUser(r), "auth": map[string]any{"scopes": r.Context().Value(tokenKey{})},

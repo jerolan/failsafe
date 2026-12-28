@@ -10,6 +10,11 @@ import (
 	"unicode/utf8"
 )
 
+// Registrar accepts the method and path patterns used by http.ServeMux.
+type Registrar interface {
+	Handle(string, http.Handler)
+}
+
 const maxBody = 1 << 20
 
 // Error is an error that the client can see.

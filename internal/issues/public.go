@@ -12,7 +12,7 @@ import (
 	"github.com/jerolan/failsafe/internal/identity"
 )
 
-func (s *Service) RegisterPublic(mux *http.ServeMux, auth *identity.Service) {
+func (s *Service) RegisterPublic(mux httpapi.Registrar, auth *identity.Service) {
 	get := func(path string, h httpapi.Handler) {
 		auth.Public(mux, "GET /api/0/"+path, identity.ReadEvents, h)
 	}

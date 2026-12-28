@@ -100,7 +100,7 @@ type Delivery struct {
 }
 
 // Register adds the routes of the private API.
-func (s *Service) Register(mux *http.ServeMux) {
+func (s *Service) Register(mux httpapi.Registrar) {
 	mux.Handle("GET /internal/alert-rules", httpapi.Handler(s.list))
 	mux.Handle("POST /internal/alert-rules", httpapi.Handler(s.create))
 	mux.Handle("GET /internal/alert-rules/{rule}", httpapi.Handler(s.get))
