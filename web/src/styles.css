@@ -995,6 +995,19 @@ small .regression {
 
 .comments pre { overflow: auto; }
 
+.usage-table { margin-top: 1rem; }
+.limits { margin-top: 2rem; }
+.limits form {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: end;
+  gap: 1rem;
+  margin-block: 1rem;
+}
+.limits label { display: grid; gap: 4px; width: min(100%, 14rem); }
+.limits input { width: 100%; }
+.limits h3 { margin-top: 1rem; }
+.limits strong { align-self: center; }
 .release-detail {
   overflow-wrap: anywhere;
 }
@@ -1033,4 +1046,12 @@ small .regression {
   display: block;
   margin-top: 4px;
   color: var(--muted);
+}
+
+.limits .list { margin-top: 1rem; }
+.limits .limit-active { background: var(--warning-soft); }
+.limits .limit-active strong {
+  display: inline-block;
+  margin-inline-start: 0.75rem;
+  color: var(--warning);
 }

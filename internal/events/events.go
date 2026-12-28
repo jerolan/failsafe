@@ -30,6 +30,7 @@ var ErrStopped = errors.New("the event store is stopping")
 
 // Event is one event from an SDK.
 type Event struct {
+	KeyID     int64
 	ProjectID int64
 	ID        [16]byte
 	JSON      []byte
@@ -58,6 +59,7 @@ type pending struct {
 	// originals is empty for most events.
 	originals []byte
 	result    chan error
+	refusal   error
 }
 
 // Open creates the partitions that are missing and starts the writers.
@@ -133,21 +135,89 @@ func (s *Store) run() {
 // save writes the batch. If PostgreSQL rejects its data, each event gets its
 // own transaction, so one bad event cannot block the others.
 func (s *Store) save(batch []pending) {
+	// Retried IDs in the same batch need to see the first commit before
+	// checking capacity. A duplicate in another project is independent.
+	if slices.ContainsFunc(batch, func(p pending) bool { return p.KeyID != 0 }) {
+		type delivery struct {
+			project int64
+			id      [16]byte
+		}
+		seen := make(map[delivery]bool)
+		for i, p := range batch {
+			key := delivery{p.ProjectID, p.ID}
+			if seen[key] {
+				s.save(batch[:i])
+				s.save(batch[i:])
+				return
+			}
+			seen[key] = true
+		}
+	}
 	err := s.insert(batch)
 	if err != nil && len(batch) > 1 && !temporary(err) {
 		for _, one := range batch {
-			one.result <- s.insert([]pending{one})
+			s.save([]pending{one})
 		}
 		return
 	}
 	for _, one := range batch {
-		one.result <- err
+		if err == nil {
+			one.result <- one.refusal
+		} else {
+			one.result <- err
+		}
 	}
 }
 
 func (s *Store) insert(batch []pending) error {
 	// All replicas take row locks in the same order.
 	slices.SortFunc(batch, func(a, b pending) int { return bytes.Compare(a.ID[:], b.ID[:]) })
+	var err error
+	for attempt := range attempts {
+		if attempt > 0 {
+			time.Sleep(time.Duration(attempt*attempt) * 100 * time.Millisecond)
+		}
+		// The client may leave, but its event still gets stored.
+		ctx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
+		if slices.ContainsFunc(batch, func(p pending) bool { return p.KeyID != 0 }) {
+			err = s.limited(ctx, batch)
+		} else {
+			var both pgx.Batch
+			lockBatch(&both, batch)
+			queueEvents(&both, batch)
+			err = s.db.SendBatch(ctx, &both).Close()
+		}
+		cancel()
+		if err == nil || !temporary(err) {
+			return err
+		}
+		slog.Warn("cannot store events yet", "events", len(batch), "error", err)
+	}
+	return err
+}
+
+// Take event ID locks before checking quota, including for unrestricted
+// keys: another key in the same project can deliver the same event.
+func lockBatch(both *pgx.Batch, batch []pending) {
+	n := len(batch)
+	projects, ids := make([]int64, n), make([][16]byte, n)
+	fingerprints, systems := make([][16]byte, n), make([][16]byte, n)
+	for i, e := range batch {
+		projects[i], ids[i] = e.ProjectID, e.ID
+		fingerprints[i], systems[i] = e.Summary.Fingerprint, e.Summary.System
+	}
+	// Take the same table lock as the update before looking up hashes.
+	// Retention cannot remove an issue between lookup and insert.
+	both.Queue("update issues set event_count = event_count where false")
+	both.Queue(lockProjects, projects, fingerprints, systems)
+	both.Queue(lockEvents, projects, ids)
+	// Deletion takes the project before its keys. Only a first event
+	// will update the project later in this transaction.
+	both.Queue(`select from active_projects where id=any($1) and first_event_at is null
+		order by id for no key update`, projects)
+}
+
+func queueEvents(both *pgx.Batch, batch []pending) {
 	n := len(batch)
 	projects, ids, data, originals := make([]int64, n), make([][16]byte, n), make([][]byte, n), make([][]byte, n)
 	fingerprints, titles, culprits, levels := make([][16]byte, n), make([]string, n), make([]string, n), make([]string, n)
@@ -177,36 +247,14 @@ func (s *Store) insert(batch []pending) error {
 			keys, values = append(keys, tag.Key), append(values, tag.Value)
 		}
 	}
-	var err error
-	for attempt := range attempts {
-		if attempt > 0 {
-			time.Sleep(time.Duration(attempt*attempt) * 100 * time.Millisecond)
-		}
-		// The client may leave, but its event still gets stored.
-		ctx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
-		// PostgreSQL runs one batch as one transaction.
-		var both pgx.Batch
-		// Take the same table lock as the update before looking up hashes.
-		// Retention cannot remove an issue between lookup and insert.
-		both.Queue("update issues set event_count = event_count where false")
-		both.Queue(lockProjects, projects, fingerprints, systems)
-		both.Queue(lockEvents, projects, ids)
-		if released {
-			both.Queue(insertReleases, projects, versions)
-			both.Queue(lockReleases, projects, versions)
-			both.Queue(useReleases, projects, versions)
-		}
-		both.Queue(insertIssues, projects, ids, fingerprints, titles, culprits, levels, search, versions, systems, custom)
-		both.Queue(lockIssues, projects, fingerprints)
-		both.Queue(insertEvents, projects, ids, fingerprints, data, tagProjects, tagEvents, keys, values, originals, environments, titles, culprits, levels, search, since, tags, versions)
-		err = s.db.SendBatch(ctx, &both).Close()
-		cancel()
-		if err == nil || !temporary(err) {
-			return err
-		}
-		slog.Warn("cannot store events yet", "events", len(batch), "error", err)
+	if released {
+		both.Queue(insertReleases, projects, versions)
+		both.Queue(lockReleases, projects, versions)
+		both.Queue(useReleases, projects, versions)
 	}
-	return err
+	both.Queue(insertIssues, projects, ids, fingerprints, titles, culprits, levels, search, versions, systems, custom)
+	both.Queue(lockIssues, projects, fingerprints)
+	both.Queue(insertEvents, projects, ids, fingerprints, data, tagProjects, tagEvents, keys, values, originals, environments, titles, culprits, levels, search, since, tags, versions)
 }
 
 // insertReleases creates the releases that no build created before.

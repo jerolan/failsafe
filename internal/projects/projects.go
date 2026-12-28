@@ -50,6 +50,8 @@ type Project struct {
 // Register adds the routes of the private API.
 func (s *Service) Register(mux *http.ServeMux) {
 	s.settings(mux, nil)
+	mux.Handle("GET /internal/limits", httpapi.Handler(s.limits))
+	mux.Handle("PUT /internal/limits", httpapi.Handler(s.setLimits))
 	mux.Handle("GET /internal/projects", httpapi.Handler(s.list))
 	mux.Handle("POST /internal/projects", httpapi.Handler(s.create))
 	mux.Handle("GET /internal/projects/{slug}", httpapi.Handler(s.get))

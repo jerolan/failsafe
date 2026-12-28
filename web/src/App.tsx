@@ -69,7 +69,7 @@ export function App() {
         <Route path="/alerts" element={<Alerts />} />
         <Route path="/alerts/:rule" element={<AlertRulePage />} />
         <Route path="/releases" element={<Releases />} />
-        <Route path="/usage" element={<Usage />} />
+        <Route path="/usage" element={<Usage canEdit={canEditProjects} />} />
         <Route path="/feedback" element={<FeedbackPage />} />
         <Route path="/tokens" element={<Tokens />} />
         <Route path="*" element={<NotFound />} />

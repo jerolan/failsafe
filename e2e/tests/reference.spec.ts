@@ -16,6 +16,9 @@ import { cases, type Observation, observe, releases, type Resolved, searches, so
 // Failsafe reports body-level refusals too (chat.spec.ts).
 // GlitchTip ignores a repeated dialog submission and looks up the issue only at receipt.
 // Failsafe replaces the answer and resolves late events on read (feedback.spec.ts).
+// GlitchTip stores key limits without enforcing them and samples projects randomly.
+// Enforce fixed windows and reserve monthly shares as Sentry does so a loop
+// cannot spend another project's allocation (limits.spec.ts).
 const decisions: Record<string, Partial<Observation> & { why: string }> = {
   "envelope without a final slash": { status: 200, issues: ["Case 2 | error | 1"], why: "GlitchTip fails with an internal error" },
   "event of 4 MB": { status: 413, issues: [], why: "Sentry has a limit of 1 MB for an event" },
@@ -250,7 +253,7 @@ test("client key updates persist the label and active state", async ({ server })
   const id = new URL(project.dsn).username;
   const url = `${server.url}/api/0/projects/acme/shop/keys/${id}/`;
   const headers = { Authorization: `Bearer ${token}` };
-  const changes = { name: "Old build", isActive: false };
+  const changes = { name: "Old build", isActive: false, rateLimit: { count: 20, window: 60 } };
   expect((await fetch(url, { headers, method: "PUT", body: JSON.stringify(changes) })).status).toBe(200);
   expect(await (await fetch(url, { headers })).json()).toMatchObject({ ...changes, id, public: id, dsn: { public: project.dsn } });
   expect(await (await fetch(`${server.url}/internal/projects/shop`, { headers: { cookie: session.cookie } })).json()).toMatchObject({ dsn: "" });

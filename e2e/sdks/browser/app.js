@@ -21,6 +21,22 @@ function readCart(cart) {
 }
 
 const cases = {
+  resume() {
+    const button = document.querySelector("button");
+    let attempts = 0;
+    button.onclick = async () => {
+      Sentry.captureMessage(`Attempt ${++attempts}`);
+      await Sentry.flush(10000);
+      button.textContent = `Finished ${attempts}`;
+    };
+  },
+  async limits() {
+    for (const message of ["First failure", "Second failure"]) {
+      Sentry.captureMessage(message);
+      await Sentry.flush(10000);
+    }
+    if (typeof document !== "undefined") document.body.textContent = "Finished";
+  },
   feedback() {
     const eventId = Sentry.captureException(new Error("Payment confirmation failed"));
     document.querySelector("button").onclick = () => Sentry.showReportDialog({
