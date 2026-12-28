@@ -14,6 +14,7 @@ import (
 	"time"
 	"unicode/utf8"
 
+	wa "github.com/go-webauthn/webauthn/webauthn"
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
 
@@ -33,6 +34,7 @@ const (
 
 // Service manages users and their sessions.
 type Service struct {
+	rp       *wa.WebAuthn
 	cipher   cipher.AEAD
 	db       *pgxpool.Pool
 	creation bool
@@ -41,7 +43,7 @@ type Service struct {
 
 // New returns the identity service. The public URL decides the cookie security.
 func New(db *pgxpool.Pool, publicURL, mfaKey string, creation bool) *Service {
-	return &Service{cipher: mfaCipher(mfaKey), db: db, creation: creation, secure: strings.HasPrefix(publicURL, "https://")}
+	return &Service{rp: relyingParty(publicURL), cipher: mfaCipher(mfaKey), db: db, creation: creation, secure: strings.HasPrefix(publicURL, "https://")}
 }
 
 // Member is the person who makes a request, in their organization.
@@ -85,6 +87,13 @@ func (s *Service) SetupCode(ctx context.Context) (string, error) {
 
 // Register adds the routes that work without a session.
 func (s *Service) Register(mux httpapi.Registrar) {
+	mux.Handle("POST /internal/keys/start", s.account(s.manageMFA))
+	mux.Handle("POST /internal/keys", s.account(s.manageMFA))
+	mux.Handle("PUT /internal/keys/{key}", s.account(s.manageMFA))
+	mux.Handle("DELETE /internal/keys/{key}", s.account(s.manageMFA))
+	mux.Handle("POST /internal/login/key", httpapi.Handler(s.finishLogin))
+	mux.Handle("POST /internal/passkey/start", httpapi.Handler(s.beginPasskey))
+	mux.Handle("POST /internal/passkey", httpapi.Handler(s.finishPasskey))
 	mux.Handle("POST /internal/mfa/setup", s.account(s.manageMFA))
 	mux.Handle("PUT /internal/reset-password", httpapi.Handler(s.changePassword))
 	mux.Handle("GET /internal/sessions", s.account(s.sessions))
@@ -155,7 +164,7 @@ func (s *Service) getSession(w http.ResponseWriter, r *http.Request) error {
 	if err != nil {
 		return err
 	}
-	result := map[string]any{"member": member, "setup_required": code != ""}
+	result := map[string]any{"member": member, "setup_required": code != "", "keyOrigin": s.keyOrigin()}
 	if member != nil {
 		all, err := s.organizations(r, member.UserID)
 		if err != nil {
@@ -307,7 +316,7 @@ func allow(ctx context.Context, db queryer, key string, limit int, window time.D
 
 // DeleteExpired removes old sessions and rate limits.
 func (s *Service) DeleteExpired(ctx context.Context, db schedule.DB) error {
-	_, err := db.Exec(ctx, "with p as (delete from pending_logins where expires_at<=now()), links as (delete from password_links where expires_at <= now()), s as (delete from sessions where expires_at <= now()) delete from rate_limits where resets_at <= now()")
+	_, err := db.Exec(ctx, "with pk as (delete from passkey_logins where expires_at<=now()), p as (delete from pending_logins where expires_at<=now()), links as (delete from password_links where expires_at <= now()), s as (delete from sessions where expires_at <= now()) delete from rate_limits where resets_at <= now()")
 	return err
 }
 

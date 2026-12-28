@@ -6,6 +6,7 @@ import (
 	"strconv"
 	"time"
 
+	"github.com/go-webauthn/webauthn/protocol"
 	"github.com/jackc/pgx/v5"
 
 	"github.com/jerolan/failsafe/internal/httpapi"
@@ -15,7 +16,7 @@ const challengeLifetime = 5 * time.Minute
 
 func (s *Service) beginLogin(w http.ResponseWriter, r *http.Request, id int64, hash string) error {
 	ctx := r.Context()
-	var pending bool
+	var pending, keys bool
 	var token string
 	err := pgx.BeginFunc(ctx, s.db, func(tx pgx.Tx) error {
 		// Recheck the password after waiting, then read factors in a fresh
@@ -27,7 +28,7 @@ func (s *Service) beginLogin(w http.ResponseWriter, r *http.Request, id int64, h
 		if tag.RowsAffected() == 0 {
 			return httpapi.Fail(400, "The email or password is not correct")
 		}
-		if err := tx.QueryRow(ctx, "select exists(select from authenticators where user_id=$1)", id).Scan(&pending); err != nil {
+		if err := tx.QueryRow(ctx, "select exists(select from authenticators where user_id=$1), exists(select from authenticators where user_id=$1 and kind='webauthn')", id).Scan(&pending, &keys); err != nil {
 			return err
 		}
 		if !pending {
@@ -49,7 +50,7 @@ func (s *Service) beginLogin(w http.ResponseWriter, r *http.Request, id int64, h
 	}
 	if pending {
 		s.setCookie(w, token, int(challengeLifetime.Seconds()))
-		return httpapi.Write(w, 202, map[string]bool{"mfa": true})
+		return httpapi.Write(w, 202, map[string]bool{"mfa": true, "keys": keys})
 	}
 	s.setCookie(w, token, int(sessionLifetime.Seconds()))
 	w.WriteHeader(204)
@@ -57,8 +58,9 @@ func (s *Service) beginLogin(w http.ResponseWriter, r *http.Request, id int64, h
 }
 
 func (s *Service) finishLogin(w http.ResponseWriter, r *http.Request) error {
-	var input struct{ Code string }
-	if err := httpapi.ReadUpTo(1024, w, r, &input); err != nil {
+	var input factorInput
+	var options *protocol.CredentialAssertion
+	if err := httpapi.ReadUpTo(64<<10, w, r, &input); err != nil {
 		return err
 	}
 	expired := httpapi.Fail(401, "Login expired. Start again with your password")
@@ -89,6 +91,10 @@ func (s *Service) finishLogin(w http.ResponseWriter, r *http.Request) error {
 		if tag.RowsAffected() == 0 {
 			return expired
 		}
+		if r.URL.Path == "/internal/login/key" {
+			options, err = s.startKeyLogin(ctx, tx, id, challenge)
+			return err
+		}
 		user := strconv.FormatInt(id, 10)
 		short, long := "mfa:short:"+user, "mfa:hour:"+user
 		if ok, err := allow(ctx, tx, short, 5, 20*time.Second); err != nil {
@@ -103,7 +109,9 @@ func (s *Service) finishLogin(w http.ResponseWriter, r *http.Request) error {
 		}
 		code := cleanCode(input.Code)
 		var accepted bool
-		if len(code) == 8 {
+		if input.Credential != nil {
+			accepted, err = s.verifySecondKey(ctx, tx, id, challenge, input.Credential)
+		} else if len(code) == 8 {
 			accepted, err = redeem(ctx, tx, id, code)
 		} else {
 			var encrypted []byte
@@ -111,6 +119,10 @@ func (s *Service) finishLogin(w http.ResponseWriter, r *http.Request) error {
 			var step int64
 			err = tx.QueryRow(ctx, `select credential,used_steps,floor(extract(epoch from clock_timestamp())/30)::bigint
 				from authenticators where user_id=$1 and kind='totp'`, id).Scan(&encrypted, &used, &step)
+			if errors.Is(err, pgx.ErrNoRows) {
+				rejected = httpapi.Invalid("code", "Use a security key or recovery code")
+				return nil
+			}
 			if err != nil {
 				return err
 			}
@@ -126,6 +138,9 @@ func (s *Service) finishLogin(w http.ResponseWriter, r *http.Request) error {
 		if !accepted {
 			// Commit only the two rate counters on a failed attempt.
 			rejected = httpapi.Invalid("code", "Invalid or already used code. Try a new code")
+			if input.Credential != nil {
+				rejected = keyRejected
+			}
 			return nil
 		}
 		_, err = tx.Exec(ctx, `with spent as (delete from pending_logins where token_hash=$1)
@@ -137,6 +152,10 @@ func (s *Service) finishLogin(w http.ResponseWriter, r *http.Request) error {
 	})
 	if err != nil {
 		return err
+	}
+	if options != nil {
+		w.Header().Set("Cache-Control", "no-store")
+		return httpapi.Write(w, 200, options)
 	}
 	if rejected != nil {
 		return rejected
