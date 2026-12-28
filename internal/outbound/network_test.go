@@ -23,3 +23,16 @@ func TestOnlyInternetAddressesArePublic(t *testing.T) {
 		}
 	}
 }
+
+func TestReboundDestination(t *testing.T) {
+	// Two successive DNS answers for the same name, then an IPv6 fallback.
+	if err := checkDestination("tcp4", "8.8.8.8:443", nil); err != nil {
+		t.Fatal(err)
+	}
+	if err := checkDestination("tcp4", "127.0.0.1:443", nil); err != ErrInternal {
+		t.Fatalf("private second answer: %v", err)
+	}
+	if err := checkDestination("tcp6", "[fd12::1234]:443", nil); err != ErrInternal {
+		t.Fatalf("private fallback: %v", err)
+	}
+}

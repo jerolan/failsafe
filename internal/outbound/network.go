@@ -58,16 +58,7 @@ func IsPublic(ip netip.Addr) bool {
 func Client(allowPrivate bool) *http.Client {
 	dialer := &net.Dialer{Timeout: 5 * time.Second}
 	if !allowPrivate {
-		dialer.Control = func(_, address string, _ syscall.RawConn) error {
-			to, err := netip.ParseAddrPort(address)
-			if err != nil {
-				return err
-			}
-			if !IsPublic(to.Addr()) {
-				return ErrInternal
-			}
-			return nil
-		}
+		dialer.Control = checkDestination
 	}
 	return &http.Client{
 		Timeout:       10 * time.Second,
@@ -76,3 +67,15 @@ func Client(allowPrivate bool) *http.Client {
 	}
 }
 
+
+// Control sees the numeric destination selected by net.Dialer on this attempt.
+func checkDestination(_, address string, _ syscall.RawConn) error {
+	to, err := netip.ParseAddrPort(address)
+	if err != nil {
+		return err
+	}
+	if !IsPublic(to.Addr()) {
+		return ErrInternal
+	}
+	return nil
+}

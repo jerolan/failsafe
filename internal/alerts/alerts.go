@@ -2,7 +2,6 @@
 package alerts
 
 import (
-	"github.com/jerolan/failsafe/internal/outbound"
 	"context"
 	"errors"
 	"net/http"
@@ -19,6 +18,7 @@ import (
 	"github.com/jerolan/failsafe/internal/email"
 	"github.com/jerolan/failsafe/internal/httpapi"
 	"github.com/jerolan/failsafe/internal/identity"
+	"github.com/jerolan/failsafe/internal/outbound"
 )
 
 const (
