@@ -79,7 +79,7 @@ The current behavior of Sentry decides how each feature behaves. Where it differ
 | Teams and project access | published | [teams](../e2e/tests/teams.spec.ts), [organization-isolation](../e2e/tests/organization-isolation.spec.ts) |
 | Assign issues to members and teams | published | [assignment](../e2e/tests/assignment.spec.ts) |
 | MFA: authenticator app, security key, and backup codes | published | [mfa](../e2e/tests/mfa.spec.ts), [keys](../e2e/tests/keys.spec.ts) |
-| SSO: social login and OpenID Connect, for the instance and for one organization | in progress | [oidc](../e2e/tests/oidc.spec.ts) |
+| SSO: social login and OpenID Connect, for the instance and for one organization | published | [oidc](../e2e/tests/oidc.spec.ts), [social](../e2e/tests/social.spec.ts) |
 | Notification preferences | published | [notification-access](../e2e/tests/notification-access.spec.ts) |
 | Operator administration: users, organizations, and system information | published | [operator](../e2e/tests/operator.spec.ts) |
 
