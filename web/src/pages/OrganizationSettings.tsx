@@ -23,13 +23,13 @@ export function OrganizationSettings({ session }: { session: Session }) {
     <div className="narrow">
       <h1>Organization</h1>
       <p>{org.name} · {member.role}</p>
-      {member.scopes.includes("org:write") && <OrganizationForm open={member.openMembership} organization={org} />}
+      {member.scopes.includes("org:write") && <OrganizationForm legacy={member.legacyDebugIDs} open={member.openMembership} organization={org} />}
       {session.canCreate && <OrganizationForm />}
     </div>
   );
 }
 
-function OrganizationForm({ organization, open }: { open?: boolean; organization?: { name: string; slug: string } }) {
+function OrganizationForm({ organization, open, legacy }: { legacy?: boolean; open?: boolean; organization?: { name: string; slug: string } }) {
   const form = useForm(async (body) => {
     if (!organization && !body.slug) delete body.slug;
     const result = await api<{ slug: string }>(organization ? "/organization" : "/organizations", {
@@ -45,6 +45,7 @@ function OrganizationForm({ organization, open }: { open?: boolean; organization
       <Field label={organization ? "Slug" : "New slug (optional)"} name="slug" required={!!organization} maxLength={48}
         defaultValue={organization?.slug} error={form.errorFor("slug")} />
       {organization && <label><input type="checkbox" name="openMembership" defaultChecked={open} /> Open membership: everyone can join teams and see all projects</label>}
+      {legacy && <p>Re-upload older debug ID source maps for each project. They stop working when membership is closed.</p>}
       {form.formError && <ErrorMessage error={form.formError} />}
       <button className="primary" disabled={form.busy}>{organization ? "Save changes" : "Create organization"}</button>
     </form>

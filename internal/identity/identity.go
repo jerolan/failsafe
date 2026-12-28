@@ -8,6 +8,7 @@ import (
 	"encoding/base64"
 	"errors"
 	"net/http"
+	"slices"
 	"net/mail"
 	"strings"
 	"time"
@@ -45,6 +46,7 @@ func New(db *pgxpool.Pool, publicURL string, creation bool) *Service {
 // Member is the person who makes a request, in their organization.
 type Member struct {
 	OpenMembership bool `json:"openMembership"`
+	LegacyDebugIDs bool `json:"legacyDebugIDs,omitempty"`
 	ID           int64        `json:"-"`
 	Scopes       []string     `json:"scopes"`
 	Assignable   []string     `json:"assignable"`
@@ -152,6 +154,12 @@ func (s *Service) getSession(w http.ResponseWriter, r *http.Request) error {
 	code, err := s.SetupCode(r.Context())
 	if err != nil {
 		return err
+	}
+	if member != nil && slices.Contains(managingRoles, member.Role) {
+		err := s.db.QueryRow(r.Context(), `select exists(select from source_names where organization_id=$1 and debug_id is not null)`, member.Organization.ID).Scan(&member.LegacyDebugIDs)
+		if err != nil {
+			return err
+		}
 	}
 	result := map[string]any{"member": member, "setup_required": code != ""}
 	if member != nil {
