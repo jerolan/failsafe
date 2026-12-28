@@ -131,3 +131,14 @@ func TestClientReports(t *testing.T) {
 		}
 	}
 }
+
+func TestDiscardLimitAcrossReports(t *testing.T) {
+	var body bytes.Buffer
+	for _, n := range []int64{maxDiscarded - 1, 3, 1, 1} {
+		fmt.Fprintf(&body, "{\"type\":\"client_report\"}\n"+`{"discarded_events":[{"category":"error","quantity":%d,"reason":"sample_rate"}]}`+"\n", n)
+	}
+	b := textBody(body.Bytes())
+	if _, err := readEvents(b); err != nil || b.discarded != maxDiscarded {
+		t.Fatalf("discarded=%d, err=%v", b.discarded, err)
+	}
+}
