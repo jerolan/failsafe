@@ -32,12 +32,37 @@ type Detail struct {
 	Contexts    []Group      `json:"contexts"`
 	Extra       []Field      `json:"extra"`
 	Packages    []Field      `json:"packages"`
+	// The page has these in other places. The public API returns them.
+	Title       string  `json:"-"`
+	Culprit     string  `json:"-"`
+	Transaction string  `json:"-"`
+	Release     string  `json:"-"`
+	Environment string  `json:"-"`
+	Dist        string  `json:"-"`
+	Library     []Field `json:"-"`
 }
 
 // Field is one name with its value.
 type Field struct {
 	Key   string `json:"key"`
 	Value string `json:"value"`
+	raw   string // the JSON of a value that is not a text
+}
+
+// JSON returns the value with the type that the SDK sent.
+func (f Field) JSON() any {
+	if f.raw != "" {
+		return json.RawMessage(f.raw)
+	}
+	return f.Value
+}
+
+func newField(key string, value json.RawMessage) Field {
+	f := Field{Key: key, Value: show(value)}
+	if len(value) > 0 && value[0] != '"' {
+		f.raw = string(value)
+	}
+	return f
 }
 
 // Group is a set of fields with a name.
@@ -94,6 +119,15 @@ type Request struct {
 	Cookies []Field `json:"cookies"`
 	Env     []Field `json:"env"`
 	Data    string  `json:"data"`
+	raw     json.RawMessage
+}
+
+// Body returns the data with the type that the SDK sent.
+func (r Request) Body() any {
+	if len(r.raw) == 0 {
+		return nil
+	}
+	return r.raw
 }
 
 // labels are the fields that become tags.
@@ -142,12 +176,9 @@ type details struct {
 		Message   text   `json:"message"`
 		Data      fields `json:"data"`
 	}] `json:"breadcrumbs"`
-	Extra   fields `json:"extra"`
-	Modules fields `json:"modules"`
-	SDK     struct {
-		Name    text `json:"name"`
-		Version text `json:"version"`
-	} `json:"sdk"`
+	Extra     fields `json:"extra"`
+	Modules   fields `json:"modules"`
+	SDK       fields `json:"sdk"`
 	originals Originals
 }
 
@@ -188,13 +219,20 @@ func ReadDetail(data, originals []byte) (Detail, error) {
 		Message:    payload.message(),
 		Timestamp:  d.Timestamp.pointer(),
 		Platform:   payload.Platform,
-		SDK:        strings.TrimSpace(string(d.SDK.Name + " " + d.SDK.Version)),
+		SDK:        strings.TrimSpace(find(d.SDK, "name") + " " + find(d.SDK, "version")),
 		Exceptions: d.raised(),
 		User:       payload.User,
 		Request:    payload.request(),
 		Contexts:   payload.contexts(),
 		Extra:      d.Extra,
 		Packages:   d.Modules,
+
+		Transaction: payload.Transaction,
+		Release:     string(payload.Release),
+		Environment: string(payload.Environment),
+		Dist:        string(payload.Dist),
+		// Sentry also removes the address of the client.
+		Library: slices.DeleteFunc(d.SDK, func(f Field) bool { return f.Key == "client_ip" }),
 	}
 	for _, b := range slices.Backward(d.Breadcrumbs) {
 		result.Breadcrumbs = append(result.Breadcrumbs, Breadcrumb{
@@ -203,6 +241,9 @@ func ReadDetail(data, originals []byte) (Detail, error) {
 		})
 	}
 	result.Tags = payload.tags(result.Contexts)
+	payload.Apply(d.originals)
+	summary := payload.Summary()
+	result.Title, result.Culprit = summary.Title, summary.Culprit
 	return result, nil
 }
 
@@ -280,7 +321,7 @@ func plain(lines []text) []string {
 func (d labels) request() *Request {
 	r := Request{
 		Method: string(d.Request.Method), URL: string(d.Request.URL), Query: readFields(d.Request.Query, "&"),
-		Headers: d.Request.Headers, Cookies: readFields(d.Request.Cookies, ";"), Env: d.Request.Env, Data: show(d.Request.Data),
+		Headers: d.Request.Headers, Cookies: readFields(d.Request.Cookies, ";"), Env: d.Request.Env, Data: show(d.Request.Data), raw: d.Request.Data,
 	}
 	if r.Method == "" && r.URL == "" && r.Data == "" && len(r.Query)+len(r.Headers)+len(r.Cookies)+len(r.Env) == 0 {
 		return nil
@@ -314,9 +355,9 @@ func (d labels) contexts() []Group {
 			agent := useragent.Parse(header.Value)
 			// Three parts of the version, the same as in Sentry.
 			version := strings.Split(agent.Version, ".")
-			add("browser", Field{"name", agent.Name}, Field{"version", strings.Join(version[:min(3, len(version))], ".")})
-			add("os", Field{"name", agent.OS}, Field{"version", agent.OSVersion})
-			add("device", Field{"model", agent.Device})
+			add("browser", Field{Key: "name", Value: agent.Name}, Field{Key: "version", Value: strings.Join(version[:min(3, len(version))], ".")})
+			add("os", Field{Key: "name", Value: agent.OS}, Field{Key: "version", Value: agent.OSVersion})
+			add("device", Field{Key: "model", Value: agent.Device})
 		}
 	}
 	slices.SortFunc(groups, func(a, b Group) int { return strings.Compare(a.Name, b.Name) })
@@ -414,7 +455,7 @@ func readFields(data json.RawMessage, separator string) []Field {
 		var object map[string]json.RawMessage
 		_ = json.Unmarshal(data, &object)
 		for key, value := range object {
-			all = append(all, Field{Key: key, Value: show(value)})
+			all = append(all, newField(key, value))
 		}
 		slices.SortFunc(all, func(a, b Field) int { return strings.Compare(a.Key, b.Key) })
 	case '[':
@@ -427,9 +468,9 @@ func readFields(data json.RawMessage, separator string) []Field {
 				Value json.RawMessage `json:"value"`
 			}
 			if json.Unmarshal(item, &pair) == nil && len(pair) == 2 {
-				all = append(all, Field{Key: show(pair[0]), Value: show(pair[1])})
+				all = append(all, newField(show(pair[0]), pair[1]))
 			} else if json.Unmarshal(item, &object) == nil && object.Key != nil {
-				all = append(all, Field{Key: string(*object.Key), Value: show(object.Value)})
+				all = append(all, newField(string(*object.Key), object.Value))
 			}
 		}
 	case '"':
