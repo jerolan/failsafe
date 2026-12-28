@@ -1,6 +1,6 @@
 # Event trends and usage
 
-Choose **Trend period** on Issues, an issue, or Usage. The 24 hourly bars include the current UTC hour. The 14 daily bars include today in UTC. The rightmost bar is still filling. Each chart scales to its own peak. Its accessible name gives the total, start time, and all counts in order.
+Choose **Trend period** on Issues or an issue, and **Period** on Usage. The 24 hourly bars include the current UTC hour. The 14 daily bars include today in UTC. The rightmost bar is still filling. Each chart scales to its own peak. Its accessible name gives the total, start time, and all counts in order.
 
 Trends use receipt time and all retained events for the issue, independent of the search filters. A lifetime issue count can be higher. A merge includes the source events immediately. During an unmerge, refresh after **Moving events** disappears to see the final split.
 
@@ -13,3 +13,13 @@ Trends use receipt time and all retained events for the issue, independent of th
 - **Filtered** counts CSP reports suppressed because the blocked resource, source file or document matched a noise filter. Other browser report types do not count.
 
 The last three columns count attempts, including repeated attempts. They start when the new receiver starts. Each replica flushes at two-second intervals and on graceful shutdown. A crash can lose pending and in-flight counts. A failed flush or more than 4,096 distinct project/hour pairs in one buffer can also lose counts. Refresh for the latest totals. These estimates are for troubleshooting, not billing.
+
+## Event limits
+
+On **Usage**, owners and admins can set a monthly organization quota and reserve a percentage for each project. For example, with 100 events and 30% reserved for Shop, other projects can use at most 70. Shop can use its 30 and compete for the remaining 70. Fractions round down. Shares must total at most 100%. Changing a share does not reclaim events already accepted. The month starts at midnight UTC on the first. Enabling a quota includes retained events received this month. Deleting a project removes its usage and reservation.
+
+Each active DSN can also have its own count per fixed window of 1 to 86,400 seconds. Boundaries are offset from the Unix epoch by the organization ID modulo the window length. Changing the count keeps the current usage. Changing the window starts a new count. Clear the count to remove a limit. Zero blocks errors; a zero share just reserves nothing.
+
+Refresh **Usage** to see active limits, reset times and the events each limit refused this period. These counts commit in PostgreSQL with the event batch. The table above counts failed requests separately. A recognized retry uses no extra capacity. Requests authorized before a limit was enabled can finish under the previous policy. Finish upgrading all replicas before enabling quotas.
+
+Error and security events consume capacity. Sessions, client reports, feedback and attachments do not. A refusal returns HTTP 429 with `Retry-After` in seconds and `X-Sentry-Rate-Limits` for `default;error;security`, even when another item succeeded. SDKs may keep waiting until the advertised reset after a limit changes.

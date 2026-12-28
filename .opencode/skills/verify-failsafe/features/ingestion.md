@@ -37,3 +37,7 @@ Automated proof: `cd e2e && npx playwright test ingest telemetry reference`.
 - One malformed event makes the answer 400, but the valid events of the same request are stored.
 - A large attachment does not reject its error, but one that makes the request larger than 200 MB does.
 - An event with the same ID is accepted again but not stored again.
+
+## Event limits
+
+Open Usage as an owner. Set a DSN to one event per 3600 seconds. Send two different errors and retry the first ID. Expect 200, 429, 200. Inspect Retry-After and X-Sentry-Rate-Limits, then refresh Usage for the active DSN, reset time and one refused event. Clear the count, save, and send another error. Reserve half of a monthly quota of four for another project: the first project must now stop and the second can send two errors. See `e2e/tests/limits.spec.ts` for SDK backoff and replica checks.
