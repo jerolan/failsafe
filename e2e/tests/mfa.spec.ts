@@ -1,6 +1,7 @@
+import { otp } from "../otp.ts";
 import { AxeBuilder } from "@axe-core/playwright";
 import { execFileSync } from "node:child_process";
-import { createHmac, randomBytes } from "node:crypto";
+import { randomBytes } from "node:crypto";
 import { createToken, type Database, docker, expect, owner, Server, setUp, test } from "../harness.ts";
 import { queuedWrites } from "../queued-writes.ts";
 
@@ -14,15 +15,6 @@ const request = (s: Server, cookie: string, path: string, body: object = {}, met
 const cookie = (r: Response) => r.headers.get("set-cookie")!.split(";")[0]!;
 const login = (s: Server, previous = "") => request(s, previous, "/internal/login", owner);
 const valid = async (s: Server, cookie: string) => (await fetch(s.url + auth, { headers: { cookie } })).status;
-
-function otp(secret: string, step = Math.floor(Date.now() / 30000)) {
-  const bits = [...secret].map(c => "ABCDEFGHIJKLMNOPQRSTUVWXYZ234567".indexOf(c).toString(2).padStart(5, "0")).join("");
-  const key = Buffer.from(bits.match(/.{8}/g)!.map(b => parseInt(b, 2)));
-  const counter = Buffer.alloc(8);
-  counter.writeBigInt64BE(BigInt(step));
-  const digest = createHmac("sha1", key).update(counter).digest();
-  return String(digest.readUInt32BE(digest[19]! & 15) & 0x7fffffff).padStart(6, "0").slice(-6);
-}
 
 async function enroll(database: Database) {
   const s = await Server.start(database, { env });
@@ -53,7 +45,7 @@ test("pending passwords open no session route", async ({ database }) => {
   const routes = execFileSync("go", ["run", "./routes"], { encoding: "utf8", cwd: new URL("../", import.meta.url) });
   for (const route of new Set(routes.trim().split("\n"))) {
     const [method, path] = route.split(" ") as [string, string];
-    if ([verify, "/internal/login", "/internal/logout", "/internal/setup", "/internal/reset-password"].includes(path)) continue;
+    if ([verify, "/internal/passkey/start", "/internal/passkey", "/internal/login/key", "/internal/login", "/internal/logout", "/internal/setup", "/internal/reset-password"].includes(path)) continue;
     const r = await fetch(s.url + path.replaceAll(/\{\w+\}/g, "123"), { method, headers });
     if (path === "/internal/session") expect((await r.json()).member).toBeNull();
     else if (!path.startsWith("/api/") || path.startsWith("/api/0/users")) expect(r.status, route).toBe(401);
