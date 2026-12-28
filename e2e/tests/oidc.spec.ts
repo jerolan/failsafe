@@ -120,7 +120,7 @@ test("Dex creates one confirmed user, signs in again and protects the last metho
   await expect(page.getByText("OpenID Connect is ready.")).toBeVisible();
   await database.sql("update sessions set created_at=now()-interval '4 hours'");
   await page.getByRole("button", { name: "Disconnect OpenID Connect" }).click();
-  await expect(page.getByRole("alert").filter({ hasText: /Security changes require a login within three hours/ })).toBeVisible();
+  await expect(page.getByRole("alert")).toContainText("within three hours");
 });
 
 for (const signup of [true, false]) test(`Dex refuses ${signup ? "an existing address" : "closed signup"}`, async ({ page, database }) => {
@@ -191,6 +191,9 @@ test("a different replica rejects invalid proofs, wrong browsers and expired cal
     await database.sql("update oidc_flows set expires_at=now()");
     refused(await old(b));
     expect(await database.sql("select count(*) from users")).toBe("1");
+    // The same provider without a fault works, so each fault caused its refusal.
+    expect((await (await start())(b)).headers.get("location")).toBe("/");
+    expect(await database.sql("select count(*) from users")).toBe("2");
     const allowed = await Server.start(database, { env: { ...options.env, SOCIAL_AUTH_BLOCK_PRIVATE_IPS: "false" } });
     const created = await fetch(allowed.url + "/internal/providers", { method: "POST", headers: manager,
       body: JSON.stringify({ name: "Private", issuer, clientID: "failsafe", secret: "only-in-the-fixture" }) });
@@ -456,6 +459,11 @@ test("organization connection requires recent login and stays scoped through loc
   await page.getByRole("button", { name: "Verify" }).click();
   await expect(page).toHaveURL(/organizations\/acme\/issues/);
   expect(await session()).toMatchObject({ operator: false, scoped: true, role: "manager", provider: "Company" });
+  // A provider cannot rename a person who has a confirmed address.
+  const people = await (await page.request.get(origin + "/internal/members")).json();
+  expect(people).toMatchObject([{ email: owner.email, user: { email: owner.email } }]);
+  expect(JSON.stringify(people)).not.toContain("unverified");
+  expect((await session()).email).toBe(owner.email);
   expect((await page.request.post(origin + "/internal/projects", { data: { name: "Scoped" } })).status()).toBe(201);
   expect((await page.request.post(origin + "/internal/teams", { data: { slug: "testing" } })).status()).toBe(201);
   const minted = await page.request.post(origin + "/internal/tokens", { data: { name: "cli", scopes: ["project:write", "org:read"] } });
@@ -601,6 +609,10 @@ test("organization members work under attributed claims and confirm a separate m
     expect((await page.request.put(origin + "/api/0/users/me/", { data: { name: "Blocked" } })).status()).toBe(404);
     await database.sql("delete from members where organization_id=2 and user_id=2");
     expect((await confirm()).status()).toBe(204);
+    const known = await (await fetch(server.url + "/internal/members", { headers: setup })).json();
+    expect(known.find((m: { user: { id: string } }) => m.user.id === "2")).toMatchObject({ email, user: { name: "Casey" } });
+    const discussion = await (await fetch(server.url + "/internal/issues/" + issue!.id + "/comments", { headers: setup })).json();
+    expect(discussion[0].user).toMatchObject({ email, name: "Casey" });
     expect((await page.request.post(origin + "/internal/recover", { data: { email } })).status()).toBe(204);
     await expect.poll(() => smtp.recipients()).toEqual([email, email]);
     const password = "salmon lake green";

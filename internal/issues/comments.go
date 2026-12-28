@@ -82,7 +82,7 @@ func (s *Service) changeComment(w http.ResponseWriter, r *http.Request) error {
 	ctx := r.Context()
 	m := identity.From(ctx)
 	c := comment{Type: "note", Mine: true, User: &author{m.UserID, m.Email, m.Name}}
-	if m.Scoped {
+	if m.Account != "" {
 		c.User.Name = m.Email
 	}
 	if r.Method != "POST" {

@@ -46,7 +46,7 @@ func organizationScopes(role string) []string {
 func (s *Service) organizationSession(r *http.Request, token, slug string) (*Member, error) {
 	var m Member
 	err := s.db.QueryRow(r.Context(), `select m.id,m.user_id,o.id,o.slug,o.name,o.open_membership,m.role,i.id,p.name,
-		provider_label(o.id,u.id,i.id),can_onboard(u.id,i.id),u.name,u.timezone,u.clock_24,u.theme,u.stack_order,
+		coalesce(provider_label(o.id,u.id,i.id),u.email),can_onboard(u.id,i.id),u.name,u.timezone,u.clock_24,u.theme,u.stack_order,
 		case when i.provisioned and u.email='member:'||u.id then u.email else '' end
 		from sessions s join organization_identities i on i.id=s.identity_id and i.user_id=s.user_id
 		join organization_providers p on p.id=i.provider_id
@@ -73,7 +73,6 @@ func (s *Service) organizationSession(r *http.Request, token, slug string) (*Mem
 	m.Scopes, m.Assignable = organizationScopes(m.Role), []string{}
 	m.Mail = s.Mailer != nil
 	if !m.Onboarding {
-		m.Name = ""
 		m.Options = preferences{Timezone: "UTC", PreferredTheme: "system", StackOrder: -1}
 	}
 	return &m, nil

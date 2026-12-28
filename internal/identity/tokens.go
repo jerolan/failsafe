@@ -163,7 +163,7 @@ func (s *Service) Public(mux httpapi.Registrar, route, scope string, next httpap
 		}
 		if strings.EqualFold(kind, "Bearer") {
 			err = s.db.QueryRow(r.Context(), `
-				select t.identity_id is not null, t.scopes, coalesce(o.open_membership,false), coalesce(o.membership,0), u.id, case when t.identity_id is null then u.email else coalesce(provider_label(o.id,u.id,i.id),'') end, u.name, o.role, o.id, o.name, o.slug
+				select t.identity_id is not null, t.scopes, coalesce(o.open_membership,false), coalesce(o.membership,0), u.id, coalesce(person.label,u.email), coalesce(person.label,u.name), o.role, o.id, o.name, o.slug
 				from api_tokens t join users u on u.id = t.user_id
 				left join organization_identities i on i.id=t.identity_id
 				left join lateral (
@@ -173,6 +173,7 @@ func (s *Service) Public(mux httpapi.Registrar, route, scope string, next httpap
 					and ($3::bigint = 0 or o.id = (select p.organization_id from issues i join projects p on p.id = i.project_id where i.id = $3::bigint))
 					order by o.slug = $2 desc, m.created_at limit 1
 				) o on true
+				left join lateral (select provider_label(o.id,u.id,i.id) as label where i.id is not null) person on true
 				where not u.suspended and t.token_hash = $1`, loginDigest(strings.TrimSpace(secret)), org, issue, route == "PUT /api/0/organizations/{org}/").
 				Scan(&m.Scoped, &granted, &m.OpenMembership, &m.ID, &m.UserID, &m.Email, &m.Name, &role, &id, &name, &slug)
 		}
@@ -189,7 +190,6 @@ func (s *Service) Public(mux httpapi.Registrar, route, scope string, next httpap
 			*role = cappedRole(*role)
 			allowed := organizationScopes(*role)
 			granted = slices.DeleteFunc(granted, func(scope string) bool { return !slices.Contains(allowed, scope) })
-			m.Name = m.Email
 		}
 		orgRead := scope == ReadOrganization && slices.Contains(granted, WriteOrganization) ||
 			(scope == ReadOrganization || scope == WriteOrganization) && slices.Contains(granted, AdminOrganization)

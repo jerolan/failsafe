@@ -43,7 +43,7 @@ export function Shell({ member, organizations }: { member: Member; organizations
         </nav>
         <div className="account">
           {member.scoped && <small>Organization login · {member.provider}</small>}
-          <span title={member.email}>{member.scoped ? member.email : member.name || member.email}</span>
+          <span title={member.email}>{member.account ? member.email : member.name || member.email}</span>
           <button className="link" onClick={() => logout.mutate()} disabled={logout.isPending}>
             Log out
           </button>

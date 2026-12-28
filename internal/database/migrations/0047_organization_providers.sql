@@ -41,10 +41,12 @@ create index on identity_mail(identity_id) where identity_id is not null;
 
 -- These labels are never a login or a delivery address. Include the local ID
 -- so two providers or two people claiming the same name remain distinguishable.
+-- An account with its own address has no label: a provider cannot rename it.
 create function provider_label(org bigint, person bigint, connection_id bigint default null) returns text language sql stable as $$
     select concat_ws(' · ', p.name || ' (unverified, #' || i.user_id || ')',
         nullif(i.claimed_name,''), nullif(i.claimed_email,''))
     from organization_identities i join organization_providers p on p.id=i.provider_id
+    join users u on u.id=i.user_id and u.email='member:'||u.id
     where i.organization_id=org and i.user_id=person and (connection_id is null or i.id=connection_id)
     order by i.last_login desc,i.id desc limit 1
 $$;
