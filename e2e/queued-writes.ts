@@ -1,10 +1,10 @@
 import { type Database, expect } from "./harness.ts";
 
-// Queue the second write only after the first is waiting for the user row.
-// Both requests have verified the original credential before either commits.
-export async function queuedWrites(database: Database, first: () => Promise<Response>, second: () => Promise<Response>) {
+// Queue the second write only after the first is waiting for the row.
+// Both requests have passed the checks before the lock when either commits.
+export async function queuedWrites(database: Database, first: () => Promise<Response>, second: () => Promise<Response>, lock = "select id from users for update") {
   const holding = "from pg_stat_activity where datname=current_database() and application_name='hold_profile' and wait_event='PgSleep'";
-  const holder = database.sql("begin; set application_name='hold_profile'; select id from users for update; select pg_sleep(40); rollback").catch(() => undefined);
+  const holder = database.sql(`begin; set application_name='hold_profile'; ${lock}; select pg_sleep(40); rollback`).catch(() => undefined);
   const waiting = () => database.sql("select count(*) from pg_stat_activity where datname=current_database() and wait_event_type='Lock'");
   const pending: Promise<Response>[] = [];
   try {
