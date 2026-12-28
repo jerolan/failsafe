@@ -1117,6 +1117,10 @@ small .regression {
 .profile h2 { margin-top: 12px; }
 .profile section p { margin-top: 8px; }
 
+.profile section > [role="group"], .profile section > [role="group"] + form { margin-top: 16px; }
+.profile section > [role="group"] button { margin-top: 8px; }
+.alone > a:first-child { display: inline-block; padding: 16px 20px 0; }
+
 .security-keys { margin-top: 24px; }
 .security-keys form, .key-actions { margin-top: 12px; }
 .key-actions { display: flex; flex-wrap: wrap; gap: 8px; }
