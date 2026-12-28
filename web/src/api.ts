@@ -17,7 +17,7 @@ export class ApiError extends Error {
 export async function api<T = void>(path: string, options: { method?: string; body?: unknown; signal?: AbortSignal } = {}): Promise<T> {
   let response: Response;
   try {
-    response = await fetch(path.startsWith("/api/0/") ? path : `/internal${path}`, {
+    response = await fetch(path.startsWith("/api/0/") || path.startsWith("/_allauth/") ? path : `/internal${path}`, {
       method: options.method ?? "GET",
       headers: {
         ...(options.body === undefined ? {} : { "Content-Type": "application/json" }),
