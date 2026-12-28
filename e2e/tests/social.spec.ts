@@ -1,7 +1,8 @@
 import { execFileSync } from "node:child_process";
 import { generateKeyPairSync, randomUUID, sign, createHash } from "node:crypto";
 import { once } from "node:events";
-import { mkdtempSync, readFileSync, rmSync } from "node:fs";
+import { Smtp } from "../smtp.ts";
+import { appendFileSync, mkdtempSync, readFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { createServer, request } from "node:http";
 import { createServer as https } from "node:https";
@@ -28,7 +29,7 @@ async function fixture(database: Database, page: Page, real = false) {
     const url = new URL(req.url!, "https://" + req.headers.host);
     const name = names.find(n => issuers[n] && new URL(issuers[n]!).host === url.host) ?? (url.host.includes("github") ? "GitHub" : url.host.includes("digitalocean") ? "DigitalOcean" : "Nextcloud");
     const base = issuers[name];
-    const email = name.toLowerCase() + "@example.org";
+    const email = name.toLowerCase() + (state.verified ? "" : "-unconfirmed") + "@example.org";
     const send = (body: unknown) => { res.setHeader("Content-Type", "application/json"); res.end(JSON.stringify(body)); };
     if (name === "GitLab" && state.failure) {
       if (state.failure === "hang") return;
@@ -56,7 +57,7 @@ async function fixture(database: Database, page: Page, real = false) {
     if (req.headers.authorization !== "Bearer fixture") return res.writeHead(401).end();
     if (url.href === "https://api.github.com/user") return send({ id: state.subject, login: "person", email: owner.email });
     if (url.href === "https://api.github.com/user/emails") return send([{ email: owner.email, verified: true, primary: false }, { email, verified: state.verified, primary: true }]);
-    if (url.href === "https://api.digitalocean.com/v2/account") return send({ account: { uuid: "827b0214-5ae5-4cf6-94dc-50008a77c265", email, email_verified: state.verified } });
+    if (url.href === "https://api.digitalocean.com/v2/account") return send({ account: { uuid: "827b0214-5ae5-4cf6-94dc-50008a77c2" + state.subject, email, email_verified: state.verified } });
     if (url.pathname === "/cloud/ocs/v2.php/cloud/user" && req.headers["ocs-apirequest"] === "true") return send({ ocs: { meta: { status: "ok", statuscode: 200 }, data: { id: "person", email, "display-name": "Person" } } });
     res.writeHead(404).end();
   });
@@ -81,7 +82,14 @@ async function fixture(database: Database, page: Page, real = false) {
     env[name.toUpperCase() + "_CLIENT_ID"] = name;
     env[name.toUpperCase() + "_CLIENT_SECRET"] = "fixture-secret";
   }
-  if (real) await gitea(origin, env);
+  if (real) {
+    await gitea(origin, env);
+    const smtp = await Smtp.start();
+    page.on("close", () => smtp.stop());
+    Object.assign(env, smtp.options(env).env);
+    appendFileSync(dir + "/ca", readFileSync(smtp.certificate));
+    mailbox = smtp;
+  }
   const server = await Server.start(database, { env, files: { "/fixture.pem": dir + "/ca" } });
   await setUp(server);
   await page.route("https://**/*", async route => {
@@ -92,6 +100,7 @@ async function fixture(database: Database, page: Page, real = false) {
   });
   return { origin, state, server };
 }
+let mailbox: Smtp;
 let container = "";
 test.afterEach(async () => {
   if (container) await docker("rm", "-f", container);
@@ -134,7 +143,7 @@ async function use(page: Page, name: string, connect = false) {
     await page.waitForURL(url => url.pathname === "/login/oauth/authorize" || url.hostname === "localhost");
     if (new URL(page.url()).hostname !== "localhost") await page.locator("#authorize-app").click();
   }
-  await page.waitForURL(url => url.hostname === "localhost" && (url.searchParams.has("oidc") || url.pathname === "/"));
+  await page.waitForURL(url => url.hostname === "localhost" && (url.searchParams.has("oidc") || url.pathname !== "/login" && url.pathname !== "/profile"));
 }
 
 const member = async (page: Page, origin: string) => (await (await page.request.get(origin + "/internal/session")).json()).member;
@@ -145,12 +154,17 @@ test("configure all eight providers: connect, disconnect, first and repeated log
   await expect(page.getByText("Log in with Gitea")).toBeVisible();
   await evidence(page, "login");
   await page.request.post(origin + "/internal/login", { data: owner });
+  const cookies = await page.context().cookies(origin);
+  expect((await page.request.post(origin + "/internal/resend-confirmation")).status()).toBe(204);
+  await expect.poll(() => mailbox.recipients()).toEqual([owner.email]);
+  const token = new URL(mailbox.mails[0]!.mail.text!.match(/https?:\/\/\S+/)![0]).hash.slice(1);
+  expect((await page.request.post(origin + "/internal/confirm-email", { data: { token } })).status()).toBe(204);
   await page.goto(origin + "/profile");
   await expect(page.getByText("Connect Gitea", { exact: true })).toBeVisible();
   await evidence(page, "profile");
   for (const name of names) await test.step(name, async () => {
     await page.context().clearCookies();
-    await page.request.post(origin + "/internal/login", { data: owner });
+    await page.context().addCookies(cookies);
     await page.goto(origin + "/profile");
     await use(page, name, true);
     await page.getByRole("button", { name: "Disconnect " + name }).click();
@@ -175,7 +189,7 @@ test("only confirmed addresses count, and Microsoft binds issuer, tenant and sig
       await use(page, name);
       expect((await member(page, origin)).confirmed).toBe(verified);
     }
-    if (!verified) break;
+
   }
   for (const change of [{ tid: randomUUID() }, { key: randomUUID() }]) {
     Object.assign(state, { tid: tenant, key: "{tenantid}" }, change);
@@ -199,4 +213,17 @@ test("refused, hanging, 500, garbage and oversized discovery leave password and 
   expect((await member(page, origin)).confirmed).toBe(true);
   await page.context().clearCookies();
   expect((await page.request.post(origin + "/internal/login", { data: owner })).status()).toBe(204);
+});
+
+test("incomplete provider settings and invalid authorities stop startup without exposing credentials", async ({ database }) => {
+  const server = await Server.launch(database, { env: {
+    FAILSAFE_URL: "https://errors.example.org", GITHUB_CLIENT_SECRET: "fixture-secret",
+    GITLAB_URL: "https://user:fixture-secret@git.example.org", NEXTCLOUD_URL: "https://files.example.org?token=fixture-secret",
+    OKTA_URL: "invalid", GITEA_URL: "http://example.org", MICROSOFT_TENANT: "../common",
+    GOOGLE_CLIENT_ID: "incomplete", DIGITALOCEAN_CLIENT_ID: "incomplete",
+  } });
+  const { code, message } = await server.failure();
+  expect(code).not.toBe(0);
+  expect(message.includes("fixture-secret")).toBe(false);
+  for (const name of ["GITHUB_CLIENT_ID", "GITLAB_URL", "NEXTCLOUD_URL", "OKTA_URL", "GITEA_URL", "MICROSOFT_TENANT", "GOOGLE_CLIENT_SECRET", "DIGITALOCEAN_CLIENT_SECRET"]) expect(message).toContain(name);
 });
