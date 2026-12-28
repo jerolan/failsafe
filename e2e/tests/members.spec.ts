@@ -68,6 +68,8 @@ function changes() {
   for (const path of ["/internal/reset-password", "/api/0/users/me", "/api/0/users/me/password"]) add("PUT", path);
   for (const path of ["/internal/keys/start", "/internal/keys", "/internal/login/key", "/internal/passkey/start", "/internal/passkey"]) add("POST", path);
   add("PUT DELETE", "/internal/keys/{key}");
+  add("PUT", "/internal/operator/users/{user}");
+  add("PUT DELETE", "/internal/operator/organizations/{organization}/members/{member}");
   add("POST", "/internal/mfa/setup");
   add("POST", "/_allauth/browser/v1/auth/2fa/authenticate");
   add("POST DELETE", "/_allauth/browser/v1/account/authenticators/totp");
@@ -138,7 +140,7 @@ test("two managers cannot remove or demote each other at the same time", async (
       });
       // Both requests pass the first role check, and then wait for this lock.
       const lock = database.sql("begin; select id from organizations where id=1 for update; select pg_sleep(1); commit");
-      await expect.poll(() => database.sql("select count(*) from pg_stat_activity where wait_event='PgSleep'")).toBe("1");
+      await expect.poll(() => database.sql("select count(*) from pg_stat_activity where datname=current_database() and wait_event='PgSleep'")).toBe("1");
       const results = await Promise.all([change(server.url, first, id(false)), change(replica.url, second, id(true))]);
       await lock;
       expect(await database.sql("select count(*) from members where role='manager'")).toBe("1");

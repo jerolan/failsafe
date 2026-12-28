@@ -98,11 +98,14 @@ func (s *Service) profile(w http.ResponseWriter, r *http.Request) error {
 		if n := o.StacktraceOrder; n != nil && *n != -1 && *n != 1 && *n != 2 {
 			return httpapi.Invalid("stacktraceOrder", "Choose a stack trace order")
 		}
-		_, err := s.db.Exec(r.Context(), `update users set name=coalesce($2,name),timezone=coalesce($3,timezone),
-			theme=coalesce($4,theme),clock_24=coalesce($5,clock_24),stack_order=coalesce($6,stack_order) where id=$1`,
+		tag, err := s.db.Exec(r.Context(), `update users set name=coalesce($2,name),timezone=coalesce($3,timezone),
+			theme=coalesce($4,theme),clock_24=coalesce($5,clock_24),stack_order=coalesce($6,stack_order) where id=$1 and not suspended`,
 			m.UserID, input.Name, o.Timezone, o.PreferredTheme, o.Clock24Hours, o.StacktraceOrder)
 		if err != nil {
 			return err
+		}
+		if tag.RowsAffected() == 0 {
+			return httpapi.Fail(401, "Log in to continue")
 		}
 	}
 	err := s.db.QueryRow(r.Context(), `select name,created_at,timezone,theme,clock_24,stack_order from users where id=$1`, m.UserID).
@@ -149,7 +152,7 @@ func (s *Service) Theme(r *http.Request) string {
 	var theme string
 	if cookie, err := r.Cookie(sessionCookie); err == nil {
 		_ = s.db.QueryRow(r.Context(), `select theme from users join sessions on users.id=sessions.user_id
-			where token_hash=$1 and expires_at>now()`, hashToken(cookie.Value)).Scan(&theme)
+			where not users.suspended and token_hash=$1 and expires_at>now()`, hashToken(cookie.Value)).Scan(&theme)
 	}
 	return theme
 }

@@ -67,6 +67,7 @@ test("an upgrade from the first published image, and a restored backup, keep the
 
   for (const current of [database, restored]) {
     const server = await Server.start(current);
+    expect((await fetch(server.url + "/internal/operator/system", { headers: session })).status).toBe(200);
     // The first recurrence opens a new issue. Later recurrences join it.
     await runSdk("python", "crash", dsnFor(project, server));
     await runSdk("python", "crash", dsnFor(project, server));

@@ -318,3 +318,17 @@ test("password recovery leaves key protection in place", async ({ database, page
   expect((await send(s, pending, verify, { credential: await assertKey(page, options) })).status).toBe(401);
   expect((await send(s, "", "/internal/login", { ...owner, password })).status).toBe(202);
 });
+
+test("suspension rejects a signed passkey and invalidates pending MFA even after restore", async ({ database, page }) => {
+  const { s, codes } = await setup(page, database);
+  await database.sql("insert into users(email,password_hash) select 'admin@example.org',password_hash from users");
+  await docker("exec", s.container, "/failsafe", "make-operator", "admin@example.org");
+  const admin = cookie(await send(s, "", "/internal/login", { ...owner, email: "admin@example.org" }));
+  const pending = cookie(await send(s, "", "/internal/login", owner));
+  const { browser, options } = await begin(s);
+  const credential = await assertKey(page, options);
+  expect((await send(s, admin, "/internal/operator/users/1", { action: "suspend" }, "PUT")).status).toBe(204);
+  expect((await send(s, browser, "/internal/passkey", { credential })).status).toBe(400);
+  expect((await send(s, admin, "/internal/operator/users/1", { action: "restore" }, "PUT")).status).toBe(204);
+  expect((await send(s, pending, verify, { code: codes![0] })).status).toBe(401);
+});

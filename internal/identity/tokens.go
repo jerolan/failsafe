@@ -86,8 +86,11 @@ func (s *Service) createToken(w http.ResponseWriter, r *http.Request) error {
 	secret := make([]byte, 32)
 	_, _ = rand.Read(secret) // It never returns an error.
 	text := hex.EncodeToString(secret)
-	err := s.db.QueryRow(r.Context(), "insert into api_tokens (user_id, name, token_hash, scopes) values ($1, $2, $3, $4) returning id, created_at",
+	err := s.db.QueryRow(r.Context(), "insert into api_tokens (user_id, name, token_hash, scopes) select id, $2, $3, $4 from users where id=$1 and not suspended for share returning id, created_at",
 		From(r.Context()).UserID, token.Name, hashToken(text), token.Scopes).Scan(&token.ID, &token.CreatedAt)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return httpapi.Fail(401, "Log in to continue")
+	}
 	if err != nil {
 		return err
 	}
@@ -155,7 +158,7 @@ func (s *Service) Public(mux httpapi.Registrar, route, scope string, next httpap
 					and ($3::bigint = 0 or o.id = (select p.organization_id from issues i join projects p on p.id = i.project_id where i.id = $3::bigint))
 					order by o.slug = $2 desc, m.created_at limit 1
 				) o on true
-				where t.token_hash = $1`, hashToken(strings.TrimSpace(secret)), org, issue).
+				where not u.suspended and t.token_hash = $1`, hashToken(strings.TrimSpace(secret)), org, issue).
 				Scan(&granted, &m.OpenMembership, &m.ID, &m.UserID, &m.Email, &m.Name, &role, &id, &name, &slug)
 		}
 		if errors.Is(err, pgx.ErrNoRows) {

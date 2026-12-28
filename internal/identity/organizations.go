@@ -53,7 +53,7 @@ func (s *Service) destination(r *http.Request, user int64) (string, error) {
 func (s *Service) saveOrganization(w http.ResponseWriter, r *http.Request) error {
 	m := From(r.Context())
 	create := r.Method == http.MethodPost
-	if create && !s.creation {
+	if create && !s.creation && !m.Operator {
 		return httpapi.Fail(403, "Organization creation is not open")
 	}
 	var input struct {
@@ -71,6 +71,19 @@ func (s *Service) saveOrganization(w http.ResponseWriter, r *http.Request) error
 			return err
 		}
 		var o Organization
+		if create && !s.creation {
+			if err := recentOperator(r, tx); err != nil {
+				return err
+			}
+		} else if create {
+			tag, err := tx.Exec(ctx, "select from users where id=$1 and not suspended for share", m.UserID)
+			if err != nil {
+				return err
+			}
+			if tag.RowsAffected() == 0 {
+				return httpapi.Fail(403, "Organization creation is not open")
+			}
+		}
 		if !create {
 			err := tx.QueryRow(ctx, `select id, name, slug from organizations where id = $1 for update`, m.Organization.ID).Scan(&o.ID, &o.Name, &o.Slug)
 			if errors.Is(err, pgx.ErrNoRows) {
@@ -96,6 +109,11 @@ func (s *Service) saveOrganization(w http.ResponseWriter, r *http.Request) error
 		if create {
 			if err := tx.QueryRow(ctx, "insert into organizations (name, slug) values ($1, $2) returning id", o.Name, slug).Scan(&o.ID); err != nil {
 				return err
+			}
+			if m.Operator && !s.creation {
+				if err := audit(ctx, tx, m.UserID, "create-organization", m.UserID, o.ID); err != nil {
+					return err
+				}
 			}
 			if _, err := tx.Exec(ctx, "insert into members (organization_id, user_id, role) values ($1, $2, 'owner')", o.ID, m.UserID); err != nil {
 				return err
