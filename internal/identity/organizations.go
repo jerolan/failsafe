@@ -56,9 +56,6 @@ func (s *Service) saveOrganization(w http.ResponseWriter, r *http.Request) error
 	if create && !s.creation {
 		return httpapi.Fail(403, "Organization creation is not open")
 	}
-	if !create && m.Role != "owner" {
-		return httpapi.Fail(403, "Only owners can change this organization")
-	}
 	var input struct{ Name, Slug *string }
 	if err := httpapi.Read(w, r, &input); err != nil {
 		return err
@@ -72,12 +69,14 @@ func (s *Service) saveOrganization(w http.ResponseWriter, r *http.Request) error
 		}
 		var o Organization
 		if !create {
-			err := tx.QueryRow(ctx, `select o.id, o.name, o.slug from organizations o join members m on m.organization_id = o.id
-				where o.id = $1 and m.user_id = $2 and m.role = 'owner' for update`, m.Organization.ID, m.UserID).Scan(&o.ID, &o.Name, &o.Slug)
+			err := tx.QueryRow(ctx, `select id, name, slug from organizations where id = $1 for update`, m.Organization.ID).Scan(&o.ID, &o.Name, &o.Slug)
 			if errors.Is(err, pgx.ErrNoRows) {
 				return httpapi.ErrNotFound
 			}
 			if err != nil {
+				return err
+			}
+			if _, err := currentRole(ctx, tx, m, WriteOrganization); err != nil {
 				return err
 			}
 		}
@@ -190,10 +189,7 @@ func organizationDetail(ctx context.Context, db queryer, user, id int64) (map[st
 		return nil, err
 	}
 	result := publicOrganization(id, name, slug, created)
-	access := []string{ReadOrganization, ReadProjects, ReadEvents}
-	if role == "owner" {
-		access = append(access, WriteOrganization)
-	}
+	access := roleScopes[role]
 	result["access"], result["projects"], result["teams"] = access, projects, []string{}
 	return result, nil
 }

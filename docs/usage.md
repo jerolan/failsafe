@@ -16,7 +16,7 @@ The last three columns count attempts, including repeated attempts. They start w
 
 ## Event limits
 
-On **Usage**, owners and admins can set a monthly organization quota and reserve a percentage for each project. For example, with 100 events and 30% reserved for Shop, other projects can use at most 70. Shop can use its 30 and compete for the remaining 70. Fractions round down. Shares must total at most 100%. Changing a share does not reclaim events already accepted. The month starts at midnight UTC on the first. Enabling a quota includes retained events received this month. Deleting a project releases its unused reservation. Events it already used still count toward the organization quota until the month ends.
+On **Usage**, owners, managers and admins can set a monthly organization quota and reserve a percentage for each project. For example, with 100 events and 30% reserved for Shop, other projects can use at most 70. Shop can use its 30 and compete for the remaining 70. Fractions round down. Shares must total at most 100%. Changing a share does not reclaim events already accepted. The month starts at midnight UTC on the first. Enabling a quota includes retained events received this month. Deleting a project releases its unused reservation. Events it already used still count toward the organization quota until the month ends.
 
 Each active DSN can also have its own count per fixed window of 1 to 86,400 seconds. Boundaries are offset from the Unix epoch by the organization ID modulo the window length. Changing the count keeps the current usage. Changing the window starts a new count. Clear the count or enter zero in either DSN field to remove that limit. A monthly quota of zero blocks errors; a zero share reserves nothing.
 

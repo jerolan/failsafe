@@ -32,7 +32,7 @@ export function ProjectSettings({ keys = false, environments = false, links = fa
           <NavLink to={`${path}/settings/source-links`}>Source links</NavLink>
         </nav>
       </header>
-      {!canEdit && <p className="notice">These settings are read-only. Ask an owner or admin to make changes.</p>}
+      {!canEdit && <p className="notice">These settings are read-only. Ask a manager, owner or admin to make changes.</p>}
       {environments ? (
         <Environments key={slug} path={`${path}/environments`} canEdit={canEdit} />
       ) : links ? (

@@ -71,12 +71,12 @@ func (s *Service) Register(mux httpapi.Registrar) {
 	mux.Handle("GET /internal/repos", httpapi.Handler(s.repositories))
 	const path = "/internal/releases/{version}"
 	mux.Handle("GET "+path, httpapi.Handler(s.get))
-	mux.Handle("PUT "+path, httpapi.Handler(s.update))
+	mux.Handle("PUT "+path, identity.Scoped(identity.ManageReleases, s.update))
 	mux.Handle("GET "+path+"/commits", httpapi.Handler(s.commits))
 	mux.Handle("GET "+path+"/deploys", httpapi.Handler(s.deploys))
 	mux.Handle("GET "+path+"/issues", httpapi.Handler(s.issues))
 	mux.Handle("GET "+path+"/files", httpapi.Handler(s.files))
-	mux.Handle("DELETE "+path+"/files/{file}", httpapi.Handler(s.deleteFile))
+	mux.Handle("DELETE "+path+"/files/{file}", identity.Scoped(identity.ManageReleases, s.deleteFile))
 }
 
 // RegisterPublic adds the routes of the Sentry API. sentry-cli 2 uses the paths

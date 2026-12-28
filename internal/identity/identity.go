@@ -44,6 +44,9 @@ func New(db *pgxpool.Pool, publicURL string, creation bool) *Service {
 
 // Member is the person who makes a request, in their organization.
 type Member struct {
+	ID           int64        `json:"-"`
+	Scopes       []string     `json:"scopes"`
+	Assignable   []string     `json:"assignable"`
 	UserID       int64        `json:"-"`
 	Email        string       `json:"email"`
 	Name         string       `json:"name"`
@@ -80,7 +83,7 @@ func (s *Service) SetupCode(ctx context.Context) (string, error) {
 // Register adds the routes that work without a session.
 func (s *Service) Register(mux httpapi.Registrar) {
 	mux.Handle("POST /internal/organizations", s.Require(httpapi.Handler(s.saveOrganization)))
-	mux.Handle("PUT /internal/organization", s.Require(httpapi.Handler(s.saveOrganization)))
+	mux.Handle("PUT /internal/organization", s.Require(Scoped(WriteOrganization, s.saveOrganization)))
 	mux.Handle("GET /internal/session", httpapi.Handler(s.getSession))
 	mux.Handle("POST /internal/setup", httpapi.Handler(s.postSetup))
 	mux.Handle("POST /internal/login", httpapi.Handler(s.postLogin))
@@ -116,21 +119,23 @@ func (s *Service) member(r *http.Request) (*Member, error) {
 	}
 	var m Member
 	err = s.db.QueryRow(r.Context(), `
-		select u.id, u.email, u.name, coalesce(o.role,''), coalesce(o.id,0), coalesce(o.name,''), coalesce(o.slug,'')
+		select coalesce(o.membership,0), u.id, u.email, u.name, coalesce(o.role,''), coalesce(o.id,0), coalesce(o.name,''), coalesce(o.slug,'')
 		from sessions s join users u on u.id = s.user_id
 		left join lateral (
-			select o.id, o.name, o.slug, m.role from members m join organizations o on o.id = m.organization_id
+			select o.id, o.name, o.slug, m.role, m.id as membership from members m join organizations o on o.id = m.organization_id
 			where m.user_id = u.id and ($2 = '' or o.slug = $2 or o.id = (select organization_id from organization_aliases where slug = $2))
 			order by m.created_at, o.id limit 1
 		) o on true
 		where s.token_hash = $1 and s.expires_at > now()`, hashToken(cookie.Value), slug).
-		Scan(&m.UserID, &m.Email, &m.Name, &m.Role, &m.Organization.ID, &m.Organization.Name, &m.Organization.Slug)
+		Scan(&m.ID, &m.UserID, &m.Email, &m.Name, &m.Role, &m.Organization.ID, &m.Organization.Name, &m.Organization.Slug)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return nil, nil
 	}
 	if err == nil && slug != "" && m.Organization.ID == 0 {
 		return nil, httpapi.ErrNotFound
 	}
+	m.Scopes = roleScopes[m.Role]
+	m.Assignable = assignable(m.Role)
 	return &m, err
 }
 

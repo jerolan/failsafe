@@ -1,3 +1,4 @@
+import { CreateProjectLink } from "../components/CreateProjectLink";
 import { Period, Trend } from "../components/Trend";
 import { IssueMoves } from "../components/IssueMoves";
 import { keepPreviousData, useQuery } from "@tanstack/react-query";
@@ -38,9 +39,7 @@ export function Issues() {
     return (
       <Empty page title="Create your first project">
         <p>Failsafe groups the errors of your applications into issues. Create a project to get a DSN.</p>
-        <Link className="button primary" to="/projects/new">
-          Create project
-        </Link>
+        <CreateProjectLink />
       </Empty>
     );
   }

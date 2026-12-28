@@ -1,3 +1,4 @@
+import { CreateProjectLink } from "../components/CreateProjectLink";
 import { useQuery } from "@tanstack/react-query";
 import { Link } from "react-router";
 import { projectsQuery } from "../api";
@@ -14,9 +15,7 @@ export function Projects() {
     return (
       <Empty page title="Create your first project">
         <p>Use one project for each application. Each project has its own DSN.</p>
-        <Link className="button primary" to="/projects/new">
-          Create project
-        </Link>
+        <CreateProjectLink />
       </Empty>
     );
   }
@@ -24,9 +23,7 @@ export function Projects() {
     <>
       <div className="page-header">
         <h1>Projects</h1>
-        <Link className="button primary" to="/projects/new">
-          Create project
-        </Link>
+        <CreateProjectLink />
       </div>
       <ul className="cards">
         {projects.data.map((project) => (

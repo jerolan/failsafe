@@ -28,7 +28,7 @@ async function check(page: Page, name: string) {
 }
 
 // The list of screens comes from the application, so a new one cannot be forgotten.
-test("axe finds no accessibility problem on any screen", async ({ server, page, context }) => {
+test("axe finds no accessibility problem on any screen", async ({ server, page, context, database }) => {
   test.setTimeout(180_000);
   const found: string[] = [];
   await page.goto(server.url);
@@ -36,6 +36,8 @@ test("axe finds no accessibility problem on any screen", async ({ server, page, 
   await expect(page.getByRole("heading").first()).toBeVisible();
   found.push(...await check(page, "/setup"));
   const session = { cookie: await logIn(server, context) };
+  await database.sql(`with colleague as (insert into users(email,password_hash) select 'colleague@example.org',password_hash from users returning id)
+    insert into members(organization_id,user_id,role) select organizations.id,colleague.id,'member' from organizations,colleague`);
   const visit = async (path: string, name = path) => {
     await page.goto(server.url + path);
     await expect(page.getByRole("heading", { level: 1 })).toBeVisible();
