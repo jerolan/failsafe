@@ -25,10 +25,16 @@ type feedback struct {
 	Created time.Time `json:"created"`
 }
 
+// Probe by report, even for a count. A semi-join in the other direction
+// can scan every event of a large issue. The bounds let PostgreSQL prune
+// partitions at execution time unless the report arrived before its event.
+const reportOwner = `select issue_id from events where project_id=f.project_id and event_id=f.event_id
+	and day between coalesce(f.event_day,'-infinity'::date) and coalesce(f.event_day,'infinity'::date)
+	order by day desc limit 1`
+
 // Include sources still being merged. Keep this join out of issue lists.
-const onIssue = `f.project_id=$1 and f.event_id in (
-	select event_id from events where project_id=$1 and issue_id=any(
-		array[$2::bigint] || array(select source from issue_moves where destination=$2 and not split)))`
+const onIssue = `f.project_id=$1 and (` + reportOwner + `)=any(
+	array[$2::bigint] || array(select source from issue_moves where destination=$2 and not split))`
 
 const reportFields = `replace(f.event_id::text,'-',''),f.id,p.name,i.id,i.title,f.name,f.email,f.message,f.created_at`
 
@@ -80,8 +86,7 @@ func (s *Service) feedback(w http.ResponseWriter, r *http.Request) error {
 	} else {
 		rows, err = s.db.Query(r.Context(), `select `+reportFields+`
 			from feedback f join active_projects p on p.id=f.project_id
-			left join lateral (select issue_id from events where project_id=f.project_id and event_id=f.event_id
-				order by day desc limit 1) e on true
+			left join lateral (`+reportOwner+`) e on true
 			left join issue_moves m on m.source=e.issue_id and not m.split
 			left join issues i on i.id=coalesce(m.destination,e.issue_id) and i.event_count>0
 			where p.organization_id=$1 and (m.source is null or m.destination is not null)
