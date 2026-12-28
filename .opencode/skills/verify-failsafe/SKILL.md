@@ -30,7 +30,7 @@ It is read-only. It shows the container state, the health response, the image th
 
 ## Drive
 
-Use Playwright from `e2e/`. Install it once: `cd e2e && npm ci && npx playwright install chromium --only-shell`. Put a throwaway script in `e2e/.tmp/`, and run it with `node`:
+Use Playwright from `e2e/`. Install it once: `cd e2e && npm ci && npx playwright install chromium`. Put a throwaway script in `e2e/.tmp/`, and run it with `node`:
 
 ```ts
 import { chromium } from "@playwright/test";

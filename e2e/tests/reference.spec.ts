@@ -4,6 +4,8 @@ import { createProject, createToken, dsnFor, expect, listIssues, logIn, owner, s
 import { cases, type Observation, observe, releases, type Resolved, searches, sourceMaps } from "../reference/cases.ts";
 
 /** Failsafe differs from GlitchTip here on purpose. */
+// GlitchTip accepts only csp-report. We also accept Reporting API batches, filter noise,
+// and use Relay titles and violated policies as culprits (csp.spec.ts).
 // GlitchTip ignores a repeated dialog submission and looks up the issue only at receipt.
 // Failsafe replaces the answer and resolves late events on read (feedback.spec.ts).
 const decisions: Record<string, Partial<Observation> & { why: string }> = {

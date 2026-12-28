@@ -37,7 +37,7 @@ jobs:
       - run: docker build -t failsafe:ci --build-arg VERSION=${{ github.sha }} .
       - run: npm ci --no-audit --no-fund && npm run typecheck
         working-directory: e2e
-      - run: npx playwright install chromium --only-shell
+      - run: npx playwright install chromium
         working-directory: e2e
       # Chromium cancels its requests when an interface of the host gets an
       # address, and each new container adds one. https://issues.chromium.org/issues/41465264
