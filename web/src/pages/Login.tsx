@@ -1,3 +1,4 @@
+import { OpenID } from "./OpenID";
 import { useState } from "react";
 import { useQueryClient } from "@tanstack/react-query";
 import { keyProblem, useKeyPrompt } from "../keys";
@@ -7,7 +8,7 @@ import { Field, useForm } from "../components/forms";
 import { Logo } from "../components/Logo";
 import { useTitle } from "../title";
 
-export function Login({ keyOrigin, registration, mail }: { mail?: boolean; keyOrigin: string; registration?: boolean }) {
+export function Login({ keyOrigin, registration, mail, openID, invitation }: { openID?: boolean; invitation?: string; mail?: boolean; keyOrigin: string; registration?: boolean }) {
   useTitle("Log in");
   const [recover, setRecover] = useState(false);
   const [sent, setSent] = useState(false);
@@ -16,7 +17,8 @@ export function Login({ keyOrigin, registration, mail }: { mail?: boolean; keyOr
     setSent(true);
   });
   const client = useQueryClient();
-  const [pending, setPending] = useState<{ keys: boolean }>();
+  const params = new URLSearchParams(location.search);
+  const [pending, setPending] = useState<{ keys: boolean } | undefined>(params.get("oidc") === "mfa" ? { keys: params.has("keys") } : undefined);
   const device = useKeyPrompt();
   const problem = keyProblem(keyOrigin);
   const keyLogin = useForm(async () => {
@@ -61,6 +63,7 @@ export function Login({ keyOrigin, registration, mail }: { mail?: boolean; keyOr
         {device.active && <button type="button" onClick={device.cancel}>Cancel</button>}
         {keyLogin.formError && <ErrorMessage error={keyLogin.formError} />}
       </form>)}
+      {openID && !pending && <OpenID invitation={invitation} />}
       {!pending && (mail ? <button onClick={() => setRecover(true)}>Forgot password?</button> :
         <p>Forgot your password? Ask the server operator to verify your identity and run the <code>password-link</code> command in the Failsafe container.</p>)}
       {registration && !pending && <a href="/register">Register</a>}

@@ -65,6 +65,12 @@ function Account() {
       </main>
     );
   }
+  if (session.data.openID && session.data.member && location.pathname === "/" && sessionStorage.getItem("oidcInvitation")) {
+    const token = sessionStorage.getItem("oidcInvitation");
+    sessionStorage.removeItem("oidcInvitation");
+    window.location.replace(`/accept#${encodeURIComponent(token!)}`);
+    return <Loading />;
+  }
   if (accepting) return <Accept token={invitation} session={session.data} />;
   if (session.data.setup_required) {
     return (
@@ -78,7 +84,7 @@ function Account() {
     const from = path;
     return (
       <Routes>
-        <Route path="/login" element={<Login mail={session.data.mail} keyOrigin={session.data.keyOrigin} registration={session.data.registration} />} />
+        <Route path="/login" element={<Login openID={session.data.openID} mail={session.data.mail} keyOrigin={session.data.keyOrigin} registration={session.data.registration} />} />
         {session.data.registration && <Route path="/register" element={<Register mail={session.data.mail} />} />}
         <Route path="*" element={<Navigate to="/login" replace state={{ from }} />} />
       </Routes>

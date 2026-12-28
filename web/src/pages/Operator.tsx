@@ -24,14 +24,14 @@ export function Operator() {
 
 function System() {
   useTitle("System information");
-  const labels = { version: "Version", timezone: "Server time zone", registration: "User registration", organizationCreation: "Organization creation", mail: "Mail configured", archive: "Archive", mfa: "MFA key configured" };
+  const labels = { version: "Version", timezone: "Server time zone", registration: "User registration", openID: "OpenID Connect", socialRegistration: "OpenID registration", organizationCreation: "Organization creation", mail: "Mail configured", archive: "Archive", mfa: "MFA key configured" };
   const system = useQuery({ queryKey: ["system"], queryFn: ({ signal }) => api<Record<string, boolean | string>>("/operator/system", { signal }) });
   if (system.isPending) return <Loading />;
   if (system.isError) return <ErrorMessage error={system.error} onRetry={() => system.refetch()} />;
   return <>
     <h1>System information</h1>
     <dl>{Object.entries(labels).map(([key, label]) => {
-      const value = system.data[key];
+      const value = system.data[key] ?? false;
       return <div key={key}><dt>{label}</dt><dd>{typeof value === "boolean" ? value ? "Yes" : "No" : value}</dd></div>;
     })}</dl>
   </>;

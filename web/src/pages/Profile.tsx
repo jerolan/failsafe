@@ -1,3 +1,4 @@
+import { OpenID } from "./OpenID";
 import { EmailStatus } from "./Registration";
 import { MFA } from "./MFA";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
@@ -42,9 +43,10 @@ export function Profile({ member }: { member: Member }) {
       {saved && <p role="status">Profile saved</p>}
     </form>
     <AlertEmail member={member} />
-    <h2>Change password</h2>
+    {member.openID && <OpenID member={member} />}
+    <h2>{member.passwordless ? "Set a password" : "Change password"}</h2>
     <p>Changing your password signs out all other sessions. API tokens keep working.</p>
-    <PasswordForm />
+    <PasswordForm first={member.passwordless} />
     <MFA email={member.email} />
     <Sessions email={member.email} />
   </div>;
@@ -58,7 +60,7 @@ export function ResetPassword({ token }: { token: string }) {
   </main>;
 }
 
-function PasswordForm({ token }: { token?: string }) {
+function PasswordForm({ token, first }: { token?: string; first?: boolean }) {
   const reset = token !== undefined;
   const ref = useRef<HTMLFormElement>(null);
   const [saved, setSaved] = useState(false);
@@ -68,15 +70,16 @@ function PasswordForm({ token }: { token?: string }) {
     await api(reset ? "/reset-password" : "/api/0/users/me/password/", { method: "PUT", body: { ...body, token } });
     ref.current?.reset();
     if (reset) return window.location.replace("/login");
+    if (first) await client.invalidateQueries({ queryKey: ["session"] });
     await client.invalidateQueries({ queryKey: ["sessions"] });
     setSaved(true);
   });
   return <form ref={ref} onSubmit={form.onSubmit} onChange={() => setSaved(false)}>
-    {!reset && <Field label="Current password" name="password" type="password" autoComplete="current-password" required error={form.errorFor("password")} />}
+    {!reset && !first && <Field label="Current password" name="password" type="password" autoComplete="current-password" required error={form.errorFor("password")} />}
     <Field label="New password" name="passwordNew" type="password" autoComplete="new-password" required hint="8 to 256 characters" error={form.errorFor("passwordNew")} />
     <Field label="Confirm new password" name="passwordVerify" type="password" autoComplete="new-password" required error={form.errorFor("passwordVerify")} />
     {form.formError && <ErrorMessage error={form.formError} />}
-    <button className="primary" disabled={form.busy}>{reset ? "Set new password" : "Change password"}</button>
+    <button className="primary" disabled={form.busy}>{reset || first ? "Set new password" : "Change password"}</button>
     {saved && <p role="status">Password changed</p>}
   </form>;
 }

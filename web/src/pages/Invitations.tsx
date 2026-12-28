@@ -84,7 +84,7 @@ export function Accept({ token, session }: { token: string; session: Session }) 
   const logout = useMutation({ mutationFn: () => api("/logout", { method: "POST" }), onSuccess: () => client.invalidateQueries({ queryKey: ["session"] }) });
   if (offer.isPending) return <Loading />;
   if (offer.isError) return <main className="narrow"><h1>Invitation unavailable</h1><ErrorMessage error={offer.error} /></main>;
-  if (login && !session.member) return <Login keyOrigin={session.keyOrigin} />;
+  if (login && !session.member) return <Login openID={session.openID} invitation={token} keyOrigin={session.keyOrigin} />;
   const { organization, role } = offer.data.orgUser;
   return <main className="narrow">
     <h1>Join {organization.name}</h1><p>Invited role: {role}</p>

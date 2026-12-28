@@ -37,6 +37,7 @@ export async function api<T = void>(path: string, options: { method?: string; bo
 }
 
 export interface Session {
+  openID?: boolean;
   registration: boolean;
   mail: boolean;
   setup_required: boolean;
@@ -48,6 +49,9 @@ export interface Session {
 }
 
 export interface Member {
+  openID?: string;
+  passwordless?: boolean;
+  connected?: boolean;
   confirmed: boolean;
   mail: boolean;
   operator: boolean;
