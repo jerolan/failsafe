@@ -28,9 +28,10 @@ async function watch(server: Server) {
 }
 
 /** The number of rows in each table. */
+// The server adds empty daily partitions after its start, so an empty table is no difference.
 const rows = async (database: Database) =>
-  database.sql(`select string_agg(relname || '=' || (xpath('//c/text()', query_to_xml('select count(*) as c from ' || oid::regclass, false, true, '')))[1], ' ' order by relname)
-    from pg_class where relkind = 'r' and relnamespace = 'public'::regnamespace`);
+  (await database.sql(`select string_agg(relname || '=' || (xpath('//c/text()', query_to_xml('select count(*) as c from ' || oid::regclass, false, true, '')))[1], ' ' order by relname)
+    from pg_class where relkind = 'r' and relnamespace = 'public'::regnamespace`)).split(" ").filter((table) => !table.endsWith("=0")).join(" ");
 
 const sent = {
   node: ["attachment", "event", "log", "session", "span"],

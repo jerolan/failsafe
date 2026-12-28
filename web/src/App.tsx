@@ -16,6 +16,7 @@ import { History } from "./pages/History";
 import { Issues } from "./pages/Issues";
 import { Login } from "./pages/Login";
 import { Teams } from "./pages/Teams";
+import { Accept } from "./pages/Invitations";
 import { Members } from "./pages/Members";
 import { NewProject } from "./pages/NewProject";
 import { NotFound } from "./pages/NotFound";
@@ -28,6 +29,9 @@ import { Setup } from "./pages/Setup";
 import { Tokens } from "./pages/Tokens";
 
 // Capture the fragment once, before mounting the router or sending a request.
+const accepting = window.location.pathname === "/accept";
+const invitation = accepting ? window.location.hash.slice(1) : "";
+if (accepting) window.history.replaceState(null, "", "/accept");
 const reset = window.location.pathname === "/reset-password";
 const resetToken = reset ? window.location.hash.slice(1) : "";
 if (reset) window.history.replaceState(null, "", "/reset-password");
@@ -56,6 +60,7 @@ function Account() {
       </main>
     );
   }
+  if (accepting) return <Accept token={invitation} session={session.data} />;
   if (session.data.setup_required) {
     return (
       <Routes>

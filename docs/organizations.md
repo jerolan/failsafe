@@ -25,11 +25,29 @@ Choose a role next to another person and select **Save role**, or choose **Remov
 
 Access changes apply on the next request, including requests from open tabs and existing tokens. Drain replicas running older code before relying on role enforcement.
 
+### Invite by link
+
+In **Members**, enter an email address, choose a role and optional teams, and select **Invite member**. Managers can grant up to manager. Only owners can invite owners. Set `FAILSAFE_URL` to the public address on every replica. Failsafe emails the link if SMTP is configured. Otherwise, or if sending fails, copy it now and send it privately. Anyone with the link and the invited address could register first.
+
+Pending invitations grant no access and do not count toward the last-manager rule. A link works once for 30 days. **New link** invalidates the previous copy. **Cancel invitation** withdraws it. A deleted team disappears from the invitation. Renaming an organization or team preserves the invitation.
+
+Failsafe deliberately tightens the reference behavior:
+
+- Existing users must log in with the invited address and complete any second factor. A forwarded link cannot admit a different account. If signed in as someone else, switch accounts or ask the manager for an invitation to that address.
+- New users can register with the invited address even when public registration is closed. The address stays unconfirmed because a copied link proves possession of the link only. This does not change existing logins.
+- Acceptance checks the inviter's current membership and authority again. Someone who left or lost permission cannot grant access through an old link. An authorized manager can replace an invalid link.
+
+The page shows the organization and role. It does not display the invited address or whether it has an account. Trying a known address can reveal a match and whether login is required. Keep links private. Browser links carry the secret after `#`; configure proxies to redact `/api/0/accept/` paths for clients using the GlitchTip API.
+
 ### Member API
 
 Use `GET /api/0/organizations/{slug}/members/` to list members. Append `{memberId}/` for details, `PUT` with `{"orgRole":"admin"}` to change a role, or `DELETE` to remove a member (204). Use the membership ID from the list, distinct from the user ID. Roles are `member`, `admin`, `manager` and `owner`.
 
 Use `member:read` for GET, `member:write` for GET and PUT, or `member:admin` for all three methods. Deleting your own membership also requires `member:admin` on the token. A token never grants authority beyond the user's current role.
+
+POST to the member collection with `member:write` or `member:admin` and e.g. `{"email":"dev@example.org","orgRole":"member","teamRoles":[{"teamSlug":"mobile"}]}`. The response includes `inviteLink` once. Pending entries have `pending:true`, `user:null`, `expiresAt` and `needsNewLink`. Their ID stays the same after acceptance. Use `sendInvite:false` to skip email. Replacing a link with an API token requires `member:admin`. POST again with `reinvite:true` to resend with the original grants. PUT on a pending ID replaces its link and can change role or teams. DELETE cancels it. Add `?pending=true` to prevent a stale edit or cancellation affecting an accepted member. Limits per 24 hours: 100 per inviter, 100 per organization, 10 per address in that organization.
+
+`GET /api/0/accept/{id}/{token}/` previews the invitation. POST `{"acceptInvite":true}` with a full login session to accept. Browser registration sends the token in the request body to `/internal/invitation` instead.
 
 ## Teams and project access
 

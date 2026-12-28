@@ -119,6 +119,7 @@ func serve() error {
 	}
 	identities.System = identity.SystemInfo{Version: version, Timezone: "UTC", Creation: cfg.EnableOrganizationCreation,
 		Mail: cfg.Email != nil, Archive: kind, MFA: cfg.MFAKey != ""}
+	identities.Mailer = cfg.Email
 	setupCode, err := identities.SetupCode(ctx)
 	if err != nil {
 		return err

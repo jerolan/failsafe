@@ -106,6 +106,8 @@ const operatorRoutes = [
   "PUT /internal/operator/organizations/{organization}/members/{member}", "DELETE /internal/operator/organizations/{organization}/members/{member}",
 ];
 const noObject = [
+  "POST /internal/members", `POST ${org}/members`, "POST /internal/invitation",
+  "GET /api/0/accept/{member}/{token}", "POST /api/0/accept/{member}/{token}",
   "GET /internal/teams", "POST /internal/teams", `GET ${org}/teams`, `POST ${org}/teams`,
   // Account and user-scoped credentials (tokens belong to a user across organizations).
   "GET /internal/session", "POST /internal/login", "POST /internal/logout", "POST /internal/setup",
@@ -207,6 +209,10 @@ for (const closed of [false, true]) test(closed ? "each route isolates closed pr
     for (const route of noObject.filter(route => route.startsWith("GET "))) {
       const path = route.slice(4).replace("{org}", active);
       let response = await request(active, path);
+      if (path.startsWith("/api/0/accept/")) {
+        expect(response.status).toBe(404);
+        continue;
+      }
       if (path === "/_allauth/browser/v1/account/authenticators") {
         expect(response.status, path).toBe(401);
         response = await fetch(server.url + path, { headers: { cookie: session.cookie, "X-Organization": active } });

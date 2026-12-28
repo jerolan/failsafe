@@ -20,6 +20,12 @@ func (s *Service) RegisterMembers(private, public httpapi.Registrar) {
 		private.Handle(method+" /internal/members"+suffix, Scoped(scope, h))
 		s.Public(public, method+" /api/0/organizations/{org}/members"+suffix+"/", scope, h)
 	}
+	register("POST", "", WriteMembers, s.invite)
+	for _, method := range []string{"GET", "POST"} {
+		handler := http.NewCrossOriginProtection().Handler(httpapi.Handler(s.acceptInvitation))
+		public.Handle(method+" /api/0/accept/{member}/{token}/{$}", handler)
+		public.Handle(method+" /api/0/accept/{member}/{token}", handler)
+	}
 	register("GET", "", ReadMembers, s.members)
 	register("GET", "/{member}", ReadMembers, s.members)
 	register("PUT", "/{member}", WriteMembers, s.changeMember)
@@ -35,19 +41,27 @@ type membership struct {
 	Created time.Time
 	Teams   []string
 	Active  bool
+	Expires *time.Time
+	InviterRole string
 }
 
 func (m membership) response(actor *Member) map[string]any {
-	return map[string]any{
+	result := map[string]any{
 		"id": m.ID, "email": m.Email, "dateCreated": m.Created, "pending": false,
 		"user": map[string]any{"id": m.User, "name": m.Name, "email": m.Email, "username": m.Email, "isActive": m.Active},
 		"role": m.Role, "orgRole": m.Role, "roleName": strings.ToUpper(m.Role[:1]) + m.Role[1:],
 		"isMe": m.ID == strconv.FormatInt(actor.ID, 10), "isOwner": m.Role == "owner", "teams": m.Teams,
 	}
+	if m.Expires != nil {
+		result["pending"], result["user"], result["isOwner"] = true, nil, false
+		result["expiresAt"] = m.Expires
+		result["needsNewLink"] = !m.Expires.After(time.Now()) || !slices.Contains(assignable(m.InviterRole), m.Role)
+	}
+	return result
 }
 
-const selectMembers = `select m.id::text, u.id::text, u.email, u.name, m.role, m.created_at,
-	array(select t.slug from team_members tm join teams t on t.id=tm.team_id where tm.member_id=m.id order by t.slug), not u.suspended
+const selectMembers = `select m.id::text, u.id::text as user_id, u.email, u.name, m.role, m.created_at,
+	array(select t.slug from team_members tm join teams t on t.id=tm.team_id where tm.member_id=m.id order by t.slug), not u.suspended, null::timestamptz, ''::text
 	from members m join users u on u.id=m.user_id where m.organization_id=$1`
 
 func (s *Service) members(w http.ResponseWriter, r *http.Request) error {
@@ -56,7 +70,10 @@ func (s *Service) members(w http.ResponseWriter, r *http.Request) error {
 	if !httpapi.IsText(id) {
 		return httpapi.ErrNotFound
 	}
-	rows, err := s.db.Query(r.Context(), selectMembers+" and ($2='' or m.id::text=$2) and ($3='' or exists(select from team_members tm join teams t on t.id=tm.team_id where tm.member_id=m.id and t.slug=$3)) order by m.id", actor.Organization.ID, id, r.PathValue("team"))
+	rows, err := s.db.Query(r.Context(), `select * from (`+selectMembers+`
+		and ($3='' or exists(select from team_members tm join teams t on t.id=tm.team_id where tm.member_id=m.id and t.slug=$3))
+		union all `+selectInvitations+` and i.organization_id=$1 and $3='') as people
+		where ($2='' or id=$2) order by id::bigint`, actor.Organization.ID, id, r.PathValue("team"))
 	if err != nil {
 		return err
 	}
@@ -72,6 +89,10 @@ func (s *Service) members(w http.ResponseWriter, r *http.Request) error {
 	}
 	result := make([]map[string]any, 0, len(all))
 	for _, m := range all {
+		// Invitations require a real inviter membership, never operator authority.
+		if r.PathValue("organization") != "" && m.Expires != nil {
+			continue
+		}
 		result = append(result, m.response(actor))
 	}
 	if r.PathValue("organization") != "" {
@@ -103,7 +124,7 @@ func (s *Service) changeMember(w http.ResponseWriter, r *http.Request) error {
 		return httpapi.ErrNotFound
 	}
 	remove := r.Method == http.MethodDelete
-	var input struct{ OrgRole, Role string }
+	var input inviteInput
 	scope := WriteMembers
 	if remove {
 		scope = AdminMembers
@@ -117,11 +138,12 @@ func (s *Service) changeMember(w http.ResponseWriter, r *http.Request) error {
 		if input.OrgRole == "" {
 			input.OrgRole = input.Role
 		}
-		if !slices.Contains(roles, input.OrgRole) {
+		if input.OrgRole != "" && !slices.Contains(roles, input.OrgRole) {
 			return httpapi.Invalid("orgRole", "Choose an organization role.")
 		}
 	}
 	var target membership
+	var link string
 	err = pgx.BeginFunc(ctx, s.db, func(tx pgx.Tx) error {
 		// All membership changes serialize on one row before reading any roles.
 		if _, err := tx.Exec(ctx, "select id from organizations where id=$1 for update", org); err != nil {
@@ -144,10 +166,20 @@ func (s *Service) changeMember(w http.ResponseWriter, r *http.Request) error {
 		}
 		target, err = pgx.CollectOneRow(rows, pgx.RowToStructByPos[membership])
 		if errors.Is(err, pgx.ErrNoRows) {
-			return httpapi.ErrNotFound
+			if operator {
+				return httpapi.ErrNotFound
+			}
+			target, link, err = editInvitation(ctx, tx, actor, role, id, input, remove)
+			return err
 		}
 		if err != nil {
 			return err
+		}
+		if r.URL.Query().Get("pending") == "true" || input.Regenerate || input.Reinvite {
+			return httpapi.ErrNotFound
+		}
+		if !remove && input.OrgRole == "" {
+			return httpapi.Invalid("orgRole", "Choose an organization role.")
 		}
 		ceiling := slices.Index(roles, role)
 		if slices.Index(roles, target.Role) > ceiling {
@@ -200,5 +232,5 @@ func (s *Service) changeMember(w http.ResponseWriter, r *http.Request) error {
 		w.WriteHeader(204)
 		return nil
 	}
-	return httpapi.Write(w, 200, target.response(actor))
+	return s.inviteResponse(w, r, target, link, 200, input.SendInvite)
 }

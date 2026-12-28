@@ -19,6 +19,7 @@ import (
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
 
+	"github.com/jerolan/failsafe/internal/email"
 	"github.com/jerolan/failsafe/internal/httpapi"
 	"github.com/jerolan/failsafe/internal/schedule"
 )
@@ -36,6 +37,8 @@ const (
 // Service manages users and their sessions.
 type Service struct {
 	System   SystemInfo
+	Mailer *email.Server
+	publicURL string
 	rp       *wa.WebAuthn
 	cipher   cipher.AEAD
 	db       *pgxpool.Pool
@@ -45,7 +48,7 @@ type Service struct {
 
 // New returns the identity service. The public URL decides the cookie security.
 func New(db *pgxpool.Pool, publicURL, mfaKey string, creation bool) *Service {
-	return &Service{rp: relyingParty(publicURL), cipher: mfaCipher(mfaKey), db: db, creation: creation, secure: strings.HasPrefix(publicURL, "https://")}
+	return &Service{publicURL: publicURL, rp: relyingParty(publicURL), cipher: mfaCipher(mfaKey), db: db, creation: creation, secure: strings.HasPrefix(publicURL, "https://")}
 }
 
 // Member is the person who makes a request, in their organization.
@@ -93,6 +96,7 @@ func (s *Service) SetupCode(ctx context.Context) (string, error) {
 // Register adds the routes that work without a session.
 func (s *Service) Register(mux httpapi.Registrar) {
 	s.registerOperator(mux)
+	mux.Handle("POST /internal/invitation", httpapi.Handler(s.acceptInvitation))
 	mux.Handle("POST /internal/keys/start", s.account(s.manageMFA))
 	mux.Handle("POST /internal/keys", s.account(s.manageMFA))
 	mux.Handle("PUT /internal/keys/{key}", s.account(s.manageMFA))
