@@ -7,7 +7,7 @@ Failsafe sends an email or calls a webhook when an issue has enough events in a 
 - Create, edit, and delete the rules of a project: number of events, minutes, environments, and recipients.
 - Send a test to a recipient before you save the rule. It shows the newest issue of the project, or "Failsafe test" if there is none.
 - An issue that meets a rule sends one alert for that rule, with a link to the issue. A regression does not send another one. Issues that meet the rule at the same time share one alert.
-- A failed delivery is tried again: 5 attempts in about 36 minutes. The page of the rule shows the result.
+- A failed delivery is tried again: 5 attempts in about 36 minutes. Only a failed connection and the answers 408, 429, and 5xx are tried again. The page of the rule shows the result.
 - Each email address gets its own email. Without `SMTP_HOST`, Failsafe works, and the form explains that email is not configured.
 - Webhooks cannot reach the network of the server, unless the operator sets `ALLOW_PRIVATE_WEBHOOKS`.
 
@@ -54,4 +54,4 @@ Automated proof: `cd e2e && npx playwright test alerts email`. It compares the c
 
 ## Chat formats
 
-Use the local receiver above with no production credentials. Select **Feishu (Lark)** in **Format**. Return HTTP 200 with `{"code":19024,"msg":"Key Words Not Found"}` and select **Send test**. Check the refusal below the button. Return `{"code":0}` and try again. Save the rule and reload to check the format. For all seven formats, run `tests/chat.spec.ts` in `e2e/` against the built image. Its local HTTP server checks requests and returns example replies.
+Use the local receiver above with no production credentials. Select **Feishu (Lark)** in **Format**. Change the receiver to answer with a body: HTTP 200 with `{"code":19024,"msg":"Key Words Not Found"}` and select **Send test**. Check the refusal below the button. Return `{"code":0}` and try again. Save the rule and reload to check the format. For all seven formats, run `tests/chat.spec.ts` in `e2e/` against the built image. Its local HTTP server checks requests and returns example replies. Another format in **Format** removes the address that you entered. Members who can edit a rule can read its addresses and keys.

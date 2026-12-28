@@ -9,6 +9,7 @@ An operator starts the image with a PostgreSQL address. Failsafe prepares the da
 - Upgrade from an older published image, and start on a restored backup, with the same data.
 - Refuse a database with tables of another application, and name each wrong setting.
 - Refuse a schema that is newer than the image, and PostgreSQL before version 16.
+- Refuse an incomplete [archive](archive.md) configuration.
 - Report health at `/healthz`: 200, or 503 while the database does not answer.
 - Finish the requests in progress on SIGTERM, for up to 20 seconds.
 
@@ -32,6 +33,8 @@ The operator runs `docker run` or `docker compose up`, then opens `FAILSAFE_URL`
 - The server waits up to 60 seconds for a database that does not answer. A wrong password stops it immediately.
 - Without `FAILSAFE_URL`, the server logs a warning and uses `http://localhost:<PORT>`.
 - Docker picks a new host port after a restart when the port is not fixed. `instance.sh` fixes it.
+
+A backup of the database does not contain archived events. Restore the archive too, and open an archived event after each restore. Without it, `/healthz` still answers 200, but archived events answer 503 and the cleanup of old events stops.
 
 For a rolling upgrade, pull `ghcr.io/jerolan/failsafe:main`, then run
 `npx playwright test sourcemaps.spec.ts -g 'upgrade the published image'` in `e2e`

@@ -5,7 +5,7 @@ The operator creates the first user and organization in the browser. A stranger 
 ## Sub-features
 
 - First-run setup with a code, once.
-- Log in with email and password. Ten logins for one email in 1 minute stop more attempts, as in Sentry.
+- Log in with email and password. All replicas share one limit for each email address, in uppercase or lowercase: attempt 11 in one minute gets 429, as in Sentry.
 - Log out, which ends the session on the server.
 
 ## How to get to it (user POV)

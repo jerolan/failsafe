@@ -6,7 +6,8 @@ A developer finds the relevant issues in a long list.
 
 - Filter by project, environment, status, and time. A period such as "Last 24 hours" uses the last event. "Between dates" needs an event on these UTC days.
 - Search by text: the title, the culprit, the message, and each exception in the chain. All words must match.
-- Search by tag: `release:shop@1.0`, `"payment card":"visa gold"`, `has:release`, `level:warning`, `is:ignored`, or an event ID.
+- Search by tag: `release:shop@1.0`, `"payment card":"visa gold"`, `has:release`, `level:warning`, or an event ID. Between quotes, `\"` is a quote. `is:ignored`, `is:resolved`, and `is:unresolved` change the filter "Status".
+- Open an issue directly with its short ID, for example `DEMO-1`.
 - Sort by last seen, first seen, or number of events. The largest value is first.
 - Keep the complete view in the address, and move through pages of 50 issues.
 
@@ -30,7 +31,8 @@ Automated proof: `go test ./internal/issues`, and `cd e2e && npx playwright test
 ## Gotchas
 
 - The list shows only unresolved issues until you select another status.
-- The text comes from the first event of an issue. Tags come from all its events.
+- The text comes from the newest event of an issue. Tags come from all its events.
+- A [hidden environment](projects.md#hide-and-show-an-environment) is not in the filter, but its address still works.
 - Events from before migration 0006 have no tags in the search.
 - A tag must match completely, also in uppercase and lowercase. `release:shop` does not find `shop@1.0`.
 - `*` is not a wildcard. Part of a word is sufficient.

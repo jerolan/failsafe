@@ -9,7 +9,8 @@ A developer changes only the DSN of an application. Its next error reaches Fails
 - Accept events from browser applications on other sites.
 - Reject a wrong key, and an event over 1 MB, and a request over 200 MB after decompression. Sentry has the same limits.
 - Answer 503 with `Retry-After` when the server or its database cannot take more.
-- Accept and discard transactions, spans, sessions, logs, attachments, and unknown item types. Keep the error of the same envelope.
+- Keep errors and [feedback](feedback.md). Accept and discard transactions, spans, sessions, logs, attachments, and unknown item types, but keep the error of the same envelope.
+- Count the errors that an SDK reports as discarded. [Usage](usage.md) shows them.
 - Show when the first event arrived.
 
 ## How to get to it (user POV)
@@ -20,7 +21,7 @@ Copy the DSN from the project page into the application. The project page says "
 
 1. `instance.sh setup`, then `dsn=$(instance.sh dsn)`. Open `/projects/demo` in the browser and keep it open.
 2. `cd e2e && node sdks.ts python crash "$dsn"`. The page shows "The first event arrived on" after a few seconds: it asks every 2 seconds.
-3. Use other senders in the same way: `node`, `python`, `python-1` (store endpoint, needs Python 3.12 or earlier), `go`, `browser`, or `cli`. The cases are `crash`, `rich`, `message`, `telemetry`, and `fingerprint` (only `node`). `cli` ignores the case.
+3. Use other senders in the same way: `node`, `python`, `python-1` (store endpoint, needs Python 3.12 or earlier), `go`, `browser`, or `cli`. Most SDKs have the cases `crash`, `rich`, `message`, and `telemetry`. The sources in `e2e/sdks/` have more, such as `fingerprint` and `grouping` (`node`), `privacy` (`python`), and `feedback` and `limits` (`browser`). `cli` ignores the case.
 4. `node sdks.ts node telemetry "$dsn"`. The SDK also sends spans, sessions, logs, and an attachment, but `/issues` shows only "Checkout failed", with one more event.
 5. Change one character of the key in the DSN. The SDK sends, but nothing arrives.
 
@@ -41,3 +42,5 @@ Automated proof: `cd e2e && npx playwright test ingest telemetry reference`.
 ## Event limits
 
 Open Usage as an owner. Set a DSN to one event per 3600 seconds. Send two different errors and retry the first ID. Expect 200, 429, 200. Inspect Retry-After and X-Sentry-Rate-Limits, then refresh Usage for the active DSN, reset time and one refused event. Clear the count, save, and send another error. Reserve half of a monthly quota of four for another project: the first project must now stop and the second can send two errors. See `e2e/tests/limits.spec.ts` for SDK backoff and replica checks.
+
+A DSN count or window of zero removes that limit, but a monthly quota of zero refuses all errors. Monthly limits start again at the first day of the month in UTC. Deleting a project does not give back what it used, so use a new organization for the example with four events.

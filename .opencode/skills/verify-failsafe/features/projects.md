@@ -28,6 +28,7 @@ Automated proof: `cd e2e && npx playwright test projects`.
 
 - The DSN uses `FAILSAFE_URL`, not the address in the browser. Set it correctly before you copy a DSN.
 - The copy button needs HTTPS or localhost. Elsewhere it asks to copy by hand.
+- The setup steps use the oldest active client key. Without an active key, the page says "No active DSN" and links to "Manage client keys".
 - "Platform" on the project page changes the steps that you read, not the project.
 
 ## Project settings

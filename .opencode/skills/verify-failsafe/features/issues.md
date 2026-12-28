@@ -6,7 +6,7 @@ A developer opens the issue list and sees one line for each problem, with its co
 
 - Group equal events of one project. Match the exception type and application calls or the full stack. Without a stack, compare messages after removing variable values.
 - Follow a fingerprint that the SDK sets. `{{ default }}` in it stands for the default rule.
-- Show the title, culprit, level, project, event count, and first and last occurrence.
+- Show the short ID, title, culprit, level, project, event count, trend, comments, and first and last occurrence. "Moving events" shows during a large merge.
 - Count each event ID one time, also with several replicas.
 
 ## How to get to it (user POV)

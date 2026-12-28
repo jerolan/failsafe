@@ -38,5 +38,8 @@ Automated proof: `cd e2e && npx playwright test status`.
 3. Reopen it. Choose **Current release**, then **Apply**. Check for **Resolved in billing@2.0.1**. Send the crash again and reload. Check for **Regression**.
 4. Select several issues from one project. Choose **Named release**, enter `billing@2.0.1`, then press Enter. Selecting issues from different projects should explain why this choice is unavailable.
 5. Resolve the invoice issue in **Next release** again. Send the same error from `billing@2.0.2`. The first event on that release is a regression.
+6. Commit a fix with `Fixes <short ID>` as in [issue commits](releases.md#issue-commits). It resolves the issue in that release.
 
-Automated proof: `cd e2e && npx playwright test --no-deps resolution.spec.ts`.
+"Current release" is the newest one by date. "Next release" compares version numbers if the project uses semantic versions. An event of an older release increases the count, but is not a regression.
+
+Automated proof: `cd e2e && npx playwright test --no-deps resolution.spec.ts commits.spec.ts`.
