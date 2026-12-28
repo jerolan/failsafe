@@ -38,12 +38,15 @@ func (s *Service) resolve(r *http.Request, ids []int64, status string, details *
 	return pgx.BeginFunc(ctx, s.db, func(tx pgx.Tx) error {
 		// A split must not delete the tags between the check of moves and the
 		// anchor selection.
+		if err := identity.LockAccess(ctx, tx, identity.WriteEvents); err != nil {
+			return err
+		}
 		if _, err := tx.Exec(ctx, lockForChange); err != nil {
 			return err
 		}
 		rows, err := tx.Query(ctx, `select i.id,i.project_id,
 			exists(select from issue_moves where source=i.id or destination=i.id)
-			from issues i join active_projects p on p.id=i.project_id
+			from issues i join `+identity.Projects(r.Context())+` p on p.id=i.project_id
 			where i.id=any($1) and i.event_count>0 and p.organization_id=$2 and ($3::bigint=0 or p.id=$3)
 			order by i.id for no key update of i`, ids, identity.From(ctx).Organization.ID, project)
 		if err != nil {

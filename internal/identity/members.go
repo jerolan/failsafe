@@ -33,6 +33,7 @@ type membership struct {
 	Name    string
 	Role    string
 	Created time.Time
+	Teams   []string
 }
 
 func (m membership) response(actor *Member) map[string]any {
@@ -40,11 +41,12 @@ func (m membership) response(actor *Member) map[string]any {
 		"id": m.ID, "email": m.Email, "dateCreated": m.Created, "pending": false,
 		"user": map[string]any{"id": m.User, "name": m.Name, "email": m.Email, "username": m.Email, "isActive": true},
 		"role": m.Role, "orgRole": m.Role, "roleName": strings.ToUpper(m.Role[:1]) + m.Role[1:],
-		"isMe": m.ID == strconv.FormatInt(actor.ID, 10), "isOwner": m.Role == "owner", "teams": []string{},
+		"isMe": m.ID == strconv.FormatInt(actor.ID, 10), "isOwner": m.Role == "owner", "teams": m.Teams,
 	}
 }
 
-const selectMembers = `select m.id::text, u.id::text, u.email, u.name, m.role, m.created_at
+const selectMembers = `select m.id::text, u.id::text, u.email, u.name, m.role, m.created_at,
+	array(select t.slug from team_members tm join teams t on t.id=tm.team_id where tm.member_id=m.id order by t.slug)
 	from members m join users u on u.id=m.user_id where m.organization_id=$1`
 
 func (s *Service) members(w http.ResponseWriter, r *http.Request) error {
@@ -53,7 +55,7 @@ func (s *Service) members(w http.ResponseWriter, r *http.Request) error {
 	if !httpapi.IsText(id) {
 		return httpapi.ErrNotFound
 	}
-	rows, err := s.db.Query(r.Context(), selectMembers+" and ($2='' or m.id::text=$2) order by m.id", actor.Organization.ID, id)
+	rows, err := s.db.Query(r.Context(), selectMembers+" and ($2='' or m.id::text=$2) and ($3='' or exists(select from team_members tm join teams t on t.id=tm.team_id where tm.member_id=m.id and t.slug=$3)) order by m.id", actor.Organization.ID, id, r.PathValue("team"))
 	if err != nil {
 		return err
 	}

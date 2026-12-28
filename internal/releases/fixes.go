@@ -7,6 +7,7 @@ import (
 
 	"github.com/jackc/pgx/v5"
 
+	"github.com/jerolan/failsafe/internal/identity"
 	"github.com/jerolan/failsafe/internal/issuefix"
 )
 
@@ -48,12 +49,15 @@ func (r *references) add(position int, message string) {
 	}
 }
 
-// Use only projects in this release, including historical names. A merge
-// flattens redirects, so one lookup suffices even for an old short ID.
-const targets = `with names as (
-	select p.id,p.slug from release_projects rp join active_projects p on p.id=rp.project_id
+func (r references) apply(ctx context.Context, tx pgx.Tx, org, release int64) error {
+	if _, err := tx.Exec(ctx, "lock table issues in row exclusive mode"); err != nil {
+		return err
+	}
+	// Match current and historical slugs only in accessible release projects.
+	targets := `with names as (
+	select p.id,p.slug from release_projects rp join ` + identity.Projects(ctx) + ` p on p.id=rp.project_id
 	where rp.release_id=$1 and p.organization_id=$2
-	union all select p.id,a.slug from release_projects rp join active_projects p on p.id=rp.project_id
+	union all select p.id,a.slug from release_projects rp join ` + identity.Projects(ctx) + ` p on p.id=rp.project_id
 	join project_aliases a on a.project_id=p.id and a.organization_id=$2
 	where rp.release_id=$1 and p.organization_id=$2
 ), targets as (
@@ -62,10 +66,6 @@ const targets = `with names as (
 	join issues i on i.id=coalesce(n.redirected_to,n.issue_id) and i.project_id=p.id and i.event_count>0
 ) `
 
-func (r references) apply(ctx context.Context, tx pgx.Tx, org, release int64) error {
-	if _, err := tx.Exec(ctx, "lock table issues in row exclusive mode"); err != nil {
-		return err
-	}
 	args := []any{release, org, r.positions, r.slugs, r.numbers}
 	// Wait in issue order before reading existing links in a fresh snapshot.
 	if _, err := tx.Exec(ctx, targets+`select id from issues where id in (select id from targets)

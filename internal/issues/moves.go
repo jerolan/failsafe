@@ -73,10 +73,13 @@ func (s *Service) projectFilter(r *http.Request) (int64, error) {
 
 func (s *Service) routeOnce(ctx context.Context, ids []int64, project int64, change func(pgx.Tx, []Issue) error) error {
 	return pgx.BeginFunc(ctx, s.db, func(tx pgx.Tx) error {
+		if err := identity.LockAccess(ctx, tx, identity.WriteEvents); err != nil {
+			return err
+		}
 		if _, err := tx.Exec(ctx, "set local lock_timeout = '500ms'; lock table issues in share row exclusive mode"); err != nil {
 			return err
 		}
-		rows, err := tx.Query(ctx, selectIssues+`and i.id = any($2) and ($3::bigint = 0 or p.id = $3)
+		rows, err := tx.Query(ctx, selectIssues(ctx)+`and i.id = any($2) and ($3::bigint = 0 or p.id = $3)
 			order by i.first_seen, i.event_count desc, i.id for share of p`, identity.From(ctx).Organization.ID, ids, project)
 		if err != nil {
 			return err

@@ -58,7 +58,7 @@ func (s *Service) organizationEnvironments(w http.ResponseWriter, r *http.Reques
 	}
 	// A shared name can qualify for both lists. Keep its ID independent of the filter.
 	rows, err := s.db.Query(r.Context(), `select min(e.id), e.name from project_environments e
-		join active_projects p on p.id = e.project_id where p.organization_id = $1
+		join `+identity.Projects(r.Context())+` p on p.id = e.project_id where p.organization_id = $1
 		group by e.name having $2::boolean is null or bool_or(e.is_hidden = $2) order by e.name`,
 		identity.From(r.Context()).Organization.ID, hidden)
 	if err != nil {

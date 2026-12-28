@@ -84,10 +84,23 @@ function decisions() {
   add("POST", org + "/releases", { body: { version: "new", projects: ["private"] }, invalid: "projects" });
   add("POST", org + "/artifactbundle/assemble", { body: { projects: ["private"], checksum: "a".repeat(40), chunks: ["a".repeat(40)] }, invalid: "projects" });
   for (const base of ["/internal", org]) add("GET PUT DELETE", base + "/members/{member}", { body: { orgRole: "member" } });
+  for (const [team, people, projects] of [
+    ["/internal/teams/{team}", "/internal/members", "/internal/projects/{project}"],
+    ["/api/0/teams/{org}/{team}", org + "/members", project],
+  ] as const) {
+    add("GET PUT DELETE", team, { body: { slug: "renamed" } });
+    add("GET", team + "/members", { empty: "array" });
+    add("GET", team + "/projects");
+    add("POST DELETE", people + "/{member}/teams/{team}");
+    add("GET", projects + "/teams");
+    add("POST DELETE", projects + "/teams/{team}");
+  }
+  add("POST", "/api/0/teams/{org}/{team}/projects", { body: { name: "Shop" } });
   return probes;
 }
 
 const noObject = [
+  "GET /internal/teams", "POST /internal/teams", `GET ${org}/teams`, `POST ${org}/teams`,
   // Account and user-scoped credentials (tokens belong to a user across organizations).
   "GET /internal/session", "POST /internal/login", "POST /internal/logout", "POST /internal/setup",
   "POST /internal/keys/start", "POST /internal/keys", "PUT /internal/keys/{key}", "DELETE /internal/keys/{key}",
@@ -109,7 +122,7 @@ const noObject = [
   `POST ${org}/repos`, `GET ${org}/chunk-upload`, `POST ${org}/chunk-upload`,
 ];
 
-test("each object route isolates organizations even for a shared owner", async ({ database }) => {
+for (const closed of [false, true]) test(closed ? "each route isolates closed projects for sessions and tokens" : "each object route isolates organizations even for a shared owner", async ({ database }) => {
   test.setTimeout(120_000);
   const probes = decisions();
   const registered = execFileSync("go", ["run", "./routes"], { cwd: new URL("../", import.meta.url), encoding: "utf8" });
@@ -117,7 +130,7 @@ test("each object route isolates organizations even for a shared owner", async (
 
   const server = await Server.start(database, { env: { ENABLE_ORGANIZATION_CREATION: "true" } });
   const session = await setUp(server);
-  const token = await createToken(server, session, ["member:admin", "org:read", "org:write", "event:admin", "project:admin", "project:releases"]);
+  const token = await createToken(server, session, ["team:admin", "member:admin", "org:read", "org:write", "event:admin", "project:admin", "project:releases"]);
   const request = (organization: string, path: string, method = "GET", body?: unknown) => fetch(server.url + path, {
     method, redirect: "manual", headers: {
       "X-Organization": organization, "Content-Type": "application/json",
@@ -131,13 +144,13 @@ test("each object route isolates organizations even for a shared owner", async (
   };
   const shop = await createProject(server, session);
   expect((await post(dsnFor(shop, server), `{}\n{"type":"event"}\n${JSON.stringify({ event_id: newId(), message: "Acme issue" })}\n`)).status).toBe(200);
-  const local = (await listIssues(server, session))[0]!.id;
+  let local = (await listIssues(server, session))[0]!.id;
   expect((await request("acme", "/internal/organizations", "POST", { name: "Beta" })).status).toBe(201);
   const remote = await beta("/projects", { name: "Private" });
   const event = newId();
   const version = "private@1";
   const dsn = dsnFor(remote, server);
-  expect((await post(dsn, `{}\n{"type":"event"}\n${JSON.stringify({ event_id: event, message: "Beta issue", release: version, environment: "production" })}\n`)).status).toBe(200);
+  expect((await post(dsn, `{}\n{"type":"event"}\n${JSON.stringify({ event_id: event, message: "Beta issue", tags: { hidden: "classified-tag" }, release: version, environment: "classified-env" })}\n`)).status).toBe(200);
   expect((await post(dsn, `{}\n{"type":"user_report"}\n${JSON.stringify({ event_id: event, name: "Ana", email: "ana@example.com", comments: "Beta feedback" })}\n`)).status).toBe(200);
   const issue = (await beta("/issues")).issues[0];
   const note = await beta(`/issues/${issue.id}/comments`, { text: "Beta comment" });
@@ -146,8 +159,8 @@ test("each object route isolates organizations even for a shared owner", async (
   const upload = await runCli("2", { url: server.url, token, org: "beta", project: "private" }, "sourcemaps", "upload", "--release", version, await buildMinifiedApp());
   expect(upload.code).toBe(0);
   const values: Record<string, string> = {
-    member: (await beta("/members"))[0].id, org: "acme", slug: remote.slug, project: remote.slug, projectID: String(remote.id), issue: String(issue.id), event, version,
-    rule: String(alert.id), comment: note.id, mapping: String(link.id), environment: "production",
+    team: "beta", member: (await beta("/members"))[0].id, org: "acme", slug: remote.slug, project: remote.slug, projectID: String(remote.id), issue: String(issue.id), event, version,
+    rule: String(alert.id), comment: note.id, mapping: String(link.id), environment: "classified-env",
     key: (await beta("/projects/private/keys"))[0].id, feedback: (await beta("/feedback")).items[0].id,
     hash: (await beta(`/issues/${issue.id}/hashes`)).fingerprints[0].id, file: (await beta(`/releases/${version}/files`)).items[0].id,
   };
@@ -161,8 +174,46 @@ test("each object route isolates organizations even for a shared owner", async (
     }
     return result;
   };
+  const active = closed ? "beta" : "acme";
+  const forbidden = /beta\/private|private@1|Beta (issue|feedback|comment|rule)|classified-|"slug":"private"|ana@example.com/i;
+  if (closed) {
+    expect((await request("beta", `/api/0/organizations/beta/releases/${version}/`, "PUT", { commits: [{ id: "abc1234", message: "classified-commit" }] })).status).toBe(200);
+    const visible = await beta("/projects", { name: "Shop" });
+    expect((await post(dsnFor(visible, server), `{}\n{"type":"event"}\n${JSON.stringify({ event_id: newId(), message: "Public issue" })}\n`)).status).toBe(200);
+    local = (await beta("/issues?project=shop")).issues[0].id;
+    values.org = "beta";
+    expect((await request("beta", "/internal/teams", "POST", { slug: "sealed" })).status).toBe(201);
+    expect((await request("beta", "/internal/projects/private/teams/sealed", "POST")).status).toBe(201);
+    expect((await request("beta", "/internal/members/me/teams/sealed", "DELETE")).status).toBe(200);
+    values.team = "missing";
+    values.member = "1";
+    expect((await request("beta", "/internal/projects/private/teams/beta", "DELETE")).status).toBe(200);
+    expect((await request("beta", "/internal/organization", "PUT", { openMembership: false })).status).toBe(200);
+  }
   const before = await snapshot();
   expect((await request("beta", `/api/0/issues/${issue.id}/`)).status).toBe(200);
+  if (closed) {
+    await database.sql("update members set role='admin' where organization_id=2");
+    const legacy = await fetch(`${server.url}/api/0/issues/${issue.id}/`, { headers: { authorization: `Bearer ${token}` } });
+    expect(legacy.status).toBe(404);
+    const destination = await fetch(`${server.url}/internal/session?from=/issues/${issue.id}`, { headers: session });
+    expect((await destination.json()).destination).toBe("");
+    for (const route of noObject.filter(route => route.startsWith("GET "))) {
+      const path = route.slice(4).replace("{org}", active);
+      let response = await request(active, path);
+      if (path === "/_allauth/browser/v1/account/authenticators") {
+        expect(response.status, path).toBe(401);
+        response = await fetch(server.url + path, { headers: { cookie: session.cookie, "X-Organization": active } });
+      }
+      expect(response.status, path).toBe(200);
+      expect(await response.text(), path).not.toMatch(forbidden);
+    }
+    for (const path of ["/internal/issues", "/internal/issues?query=Beta", "/internal/environments", "/internal/feedback", "/internal/teams/beta", "/internal/teams/sealed", "/api/0/teams/beta/sealed/projects/", "/api/0/teams/beta/beta/projects/", "/api/0/organizations/beta/releases/", "/api/0/organizations/beta/issues/"]) {
+      const response = await request(active, path);
+      expect(response.status, path).toBe(200);
+      expect(await response.text(), path).not.toMatch(forbidden);
+    }
+  }
   for (const probe of probes) {
     const { method, path, query = "", empty, invalid } = probe;
     const bindings = { ...values };
@@ -174,9 +225,11 @@ test("each object route isolates organizations even for a shared owner", async (
     if (path.startsWith(project)) variants.push({ ...bindings, project: String(remote.id) });
     for (const variant of variants) {
       const target = (path + query).replace(/\{(\w+)\}/g, (_, name: string) => variant[name]!);
-      const response = await request("acme", target, method, method === "PATCH" ? { ...change, ids: [issue.id] } : probe.body);
+      const response = await request(active, target, method, method === "PATCH" ? { ...change, ids: [issue.id] } : probe.body);
       const label = `${method} ${path}`;
-      expect.soft(response.status, label).toBe(empty ? 200 : invalid ? 400 : 404);
+      if (closed) expect.soft(await response.clone().text(), label).not.toMatch(forbidden);
+      const denied = closed && (path === "/internal/limits" || (method !== "GET" && path.endsWith("/members/{member}")));
+      expect.soft(response.status, label).toBe(denied ? 403 : empty ? 200 : invalid ? 400 : 404);
       if (empty || invalid) {
         const data = await response.json();
         if (invalid) expect.soft(data.field, label).toBe(invalid);
@@ -186,12 +239,15 @@ test("each object route isolates organizations even for a shared owner", async (
   }
   const ids = `?id=${local}&id=${issue.id}`;
   for (const base of ["/internal/issues", "/api/0/organizations/acme/issues/", "/api/0/projects/acme/shop/issues/"]) {
-    expect((await request("acme", base + ids, "PUT", { merge: true })).status).toBe(404);
-    if (!base.includes("/projects/")) expect((await request("acme", base + ids, "DELETE")).status).toBe(404);
+    expect((await request(active, base.replace("acme", active) + ids, "PUT", { merge: true })).status).toBe(404);
+    if (!base.includes("/projects/")) expect((await request(active, base.replace("acme", active) + ids, "DELETE")).status).toBe(404);
     // Status changes intentionally skip unknown IDs (status.spec.ts).
-    expect((await request("acme", base + ids, "PUT", change)).status).toBe(200);
+    expect((await request(active, base.replace("acme", active) + ids, "PUT", change)).status).toBe(200);
   }
-  expect((await request("acme", "/internal/issues", "PATCH", { ids: [local, issue.id], status: "ignored" })).status).toBe(204);
-  expect(await listIssues(server, session, "status=all")).toMatchObject([{ id: local, status: "ignored" }]);
+  expect((await request(active, "/internal/issues", "PATCH", { ids: [local, issue.id], status: "ignored" })).status).toBe(204);
+  if (closed) {
+    expect((await beta("/issues?status=all")).issues).toMatchObject([{ id: local, status: "ignored" }]);
+    await database.sql("update members set role='owner' where organization_id=2");
+  } else expect(await listIssues(server, session, "status=all")).toMatchObject([{ id: local, status: "ignored" }]);
   expect(await snapshot()).toEqual(before);
 });

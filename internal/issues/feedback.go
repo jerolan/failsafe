@@ -45,7 +45,7 @@ func (f feedback) public() map[string]any {
 
 func (s *Service) eventReport(r *http.Request, issue Issue, id string) (*feedback, error) {
 	rows, err := s.db.Query(r.Context(), `select `+reportFields+` from feedback f
-		join active_projects p on p.id=f.project_id join issues i on i.project_id=p.id and i.id=$2
+		join `+identity.Projects(r.Context())+` p on p.id=f.project_id join issues i on i.project_id=p.id and i.id=$2
 		where f.project_id=$1 and f.event_id=$3::uuid order by f.id desc limit 1`, issue.Project.ID, issue.ID, id)
 	if err != nil {
 		return nil, err
@@ -80,12 +80,12 @@ func (s *Service) feedback(w http.ResponseWriter, r *http.Request) error {
 	var err error
 	if issue.ID != 0 {
 		rows, err = s.db.Query(r.Context(), `select `+reportFields+` from feedback f
-			join active_projects p on p.id=f.project_id join issues i on i.project_id=p.id and i.id=$2
+			join `+identity.Projects(r.Context())+` p on p.id=f.project_id join issues i on i.project_id=p.id and i.id=$2
 			where `+onIssue+` and f.id<coalesce($3::bigint,9223372036854775807)
 			order by f.id desc limit $4`, issue.Project.ID, issue.ID, before, pageSize+1)
 	} else {
 		rows, err = s.db.Query(r.Context(), `select `+reportFields+`
-			from feedback f join active_projects p on p.id=f.project_id
+			from feedback f join `+identity.Projects(r.Context())+` p on p.id=f.project_id
 			left join lateral (`+reportOwner+`) e on true
 			left join issue_moves m on m.source=e.issue_id and not m.split
 			left join issues i on i.id=coalesce(m.destination,e.issue_id) and i.event_count>0

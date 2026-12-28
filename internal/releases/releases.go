@@ -113,18 +113,27 @@ func public(release Release) any {
 	}
 }
 
-const selectReleases = `
+func visibleDeploy(ctx context.Context) string {
+	if identity.From(ctx).Global() {
+		return "true"
+	}
+	return `exists (select from deploy_projects dp join ` + identity.Projects(ctx) + ` p on p.id=dp.project_id where dp.deploy_id=d.id)`
+}
+
+func selectReleases(ctx context.Context) string {
+	return `
 	select r.id, r.version, r.ref, r.created_at, r.released_at, (
 		select coalesce(json_agg(json_build_object('name', p.name, 'slug', p.slug) order by lower(p.name), p.id), '[]')
-		from release_projects rp join active_projects p on p.id = rp.project_id where rp.release_id = r.id
+		from release_projects rp join ` + identity.Projects(ctx) + ` p on p.id = rp.project_id where rp.release_id = r.id
 	), r.status,
 	(select count(*) from release_commits where release_id = r.id),
-	(select count(*) from deploys where release_id = r.id),
-	(` + deployQuery + ` where d.release_id = r.id order by d.id desc limit 1),
+	(select count(*) from deploys d where d.release_id = r.id and ` + visibleDeploy(ctx) + `),
+	(` + deployQuery + ` where d.release_id = r.id and ` + visibleDeploy(ctx) + ` order by d.id desc limit 1),
 	(` + commitQuery + ` where c.release_id = r.id and position = 0)
 	from releases r where r.organization_id = $1 and exists (
-		select from release_projects rp join active_projects p on p.id = rp.project_id where rp.release_id = r.id
+		select from release_projects rp join ` + identity.Projects(ctx) + ` p on p.id = rp.project_id where rp.release_id = r.id
 	) `
+}
 
 const inProjects = "exists (select from release_projects rp where rp.release_id = r.id and rp.project_id = any($2)) "
 
@@ -134,13 +143,13 @@ func (s *Service) find(r *http.Request) (Release, error) {
 	if !ValidVersion(version) {
 		return Release{}, httpapi.ErrNotFound
 	}
-	query, args := selectReleases+"and r.version = $2", []any{identity.From(r.Context()).Organization.ID, version}
+	query, args := selectReleases(r.Context())+"and r.version = $2", []any{identity.From(r.Context()).Organization.ID, version}
 	if r.PathValue("project") != "" {
 		project, err := projects.InPath(r, s.db)
 		if err != nil {
 			return Release{}, err
 		}
-		query, args = selectReleases+"and "+inProjects+"and r.version = $3", []any{args[0], []int64{project}, version}
+		query, args = selectReleases(r.Context())+"and "+inProjects+"and r.version = $3", []any{args[0], []int64{project}, version}
 	}
 	rows, err := s.db.Query(r.Context(), query, args...)
 	if err != nil {
@@ -226,11 +235,22 @@ func (s *Service) create(w http.ResponseWriter, r *http.Request) error {
 		return err
 	}
 	err = pgx.BeginFunc(r.Context(), s.db, func(tx pgx.Tx) error {
-		id, err := ensure(r.Context(), tx, organizationID, in, append(ids, more...))
-		if err == nil {
-			err = in.save(r.Context(), tx, organizationID, id)
+		ctx := r.Context()
+		id, err := Ensure(ctx, tx, organizationID, in.Version, append(ids, more...))
+		if err != nil {
+			return err
 		}
-		return err
+		// As in Sentry, only a member of all its projects changes a version. An
+		// upload or an event still adds a project.
+		tag, err := tx.Exec(ctx, `update releases set ref=coalesce(ref,$2), released_at=coalesce(released_at,$3),
+			status=coalesce(nullif($4,''),status) where id=$1`+allProjects(ctx), id, in.Ref, in.Released, in.Status)
+		if err != nil {
+			return err
+		}
+		if tag.RowsAffected() == 0 {
+			return httpapi.Invalid("projects", "This version also belongs to a project that you cannot access. Upload its files without creating the release, or ask a manager for access")
+		}
+		return in.save(ctx, tx, organizationID, id)
 	})
 	if err != nil {
 		return err
@@ -241,20 +261,24 @@ func (s *Service) create(w http.ResponseWriter, r *http.Request) error {
 // Ensure returns the ID of a release. It makes the release if it does not exist,
 // and adds the projects.
 func Ensure(ctx context.Context, tx pgx.Tx, organizationID int64, version string, projects []int64) (int64, error) {
-	return ensure(ctx, tx, organizationID, input{Version: version}, projects)
-}
-
-func ensure(ctx context.Context, tx pgx.Tx, organizationID int64, in input, projects []int64) (id int64, err error) {
-	err = tx.QueryRow(ctx, `
-		insert into releases as r (organization_id, version, ref, released_at, status) values ($1, $2, $3, $4, coalesce(nullif($5,''), 'open'))
-		on conflict (organization_id, version) do update set
-			ref = coalesce(r.ref, excluded.ref), released_at = coalesce(r.released_at, excluded.released_at),
-			status = coalesce(nullif($5, ''), r.status), used_on = excluded.used_on
-		returning id`, organizationID, in.Version, in.Ref, in.Released, in.Status).Scan(&id)
+	var id int64
+	err := tx.QueryRow(ctx, `
+		insert into releases (organization_id, version) values ($1, $2)
+		on conflict (organization_id, version) do update set used_on = excluded.used_on
+		returning id`, organizationID, version).Scan(&id)
 	if err != nil {
 		return 0, err
 	}
 	return id, addProjects(ctx, tx, id, projects)
+}
+
+// Metadata and deletion affect the whole version, including other teams.
+func allProjects(ctx context.Context) string {
+	if identity.From(ctx).Global() {
+		return ""
+	}
+	return ` and not exists (select from release_projects rp join active_projects a on a.id=rp.project_id where rp.release_id=$1
+		and rp.project_id not in (select id from ` + identity.Projects(ctx) + ` p))`
 }
 
 // update changes only what the request contains.
@@ -276,7 +300,7 @@ func (s *Service) apply(w http.ResponseWriter, r *http.Request, in input, status
 		return err
 	}
 	err = pgx.BeginFunc(r.Context(), s.db, func(tx pgx.Tx) error {
-		tag, err := tx.Exec(r.Context(), "update releases set status = coalesce(nullif($4, ''), status), ref = coalesce($2, ref), released_at = coalesce($3, released_at), used_on = (now() at time zone 'utc')::date where id = $1", release.ID, in.Ref, in.Released, in.Status)
+		tag, err := tx.Exec(r.Context(), "update releases set status = coalesce(nullif($4, ''), status), ref = coalesce($2, ref), released_at = coalesce($3, released_at), used_on = (now() at time zone 'utc')::date where id = $1"+allProjects(r.Context()), release.ID, in.Ref, in.Released, in.Status)
 		if err != nil {
 			return err
 		}
@@ -310,7 +334,7 @@ func addProjects(ctx context.Context, tx pgx.Tx, releaseID int64, ids []int64) e
 }
 
 func (s *Service) answer(w http.ResponseWriter, r *http.Request, status int, version string) error {
-	rows, err := s.db.Query(r.Context(), selectReleases+"and r.version = $2", identity.From(r.Context()).Organization.ID, version)
+	rows, err := s.db.Query(r.Context(), selectReleases(r.Context())+"and r.version = $2", identity.From(r.Context()).Organization.ID, version)
 	if err != nil {
 		return err
 	}
@@ -345,8 +369,12 @@ func (s *Service) delete(w http.ResponseWriter, r *http.Request) error {
 	if err != nil {
 		return err
 	}
-	if _, err := s.db.Exec(r.Context(), "delete from releases where id = $1", release.ID); err != nil {
+	tag, err := s.db.Exec(r.Context(), "delete from releases where id = $1"+allProjects(r.Context()), release.ID)
+	if err != nil {
 		return err
+	}
+	if tag.RowsAffected() == 0 {
+		return httpapi.ErrNotFound
 	}
 	w.WriteHeader(http.StatusNoContent)
 	return nil
@@ -362,7 +390,7 @@ type page struct {
 
 // page reads the list. If the filter is nil, it contains all projects.
 func (s *Service) page(r *http.Request, filter []int64, after, before string, size int) (page, error) {
-	query, args := selectReleases, []any{identity.From(r.Context()).Organization.ID}
+	query, args := selectReleases(r.Context()), []any{identity.From(r.Context()).Organization.ID}
 	if filter != nil {
 		query, args = query+"and "+inProjects, append(args, filter)
 	}

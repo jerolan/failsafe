@@ -156,6 +156,8 @@ test("a developer moves through a long list while new events arrive", async ({ s
     await page.goto(`${server.url}/issues`);
     await page.getByLabel("Sort by").selectOption({ label: sort });
     await expect(page).toHaveURL(sort === "Last seen" ? /issues$/ : /sort=/);
+    // The rows of the previous order stay until the new ones arrive.
+    if (sort !== "Last seen") await expect(page.getByRole("link", { name: "Next" })).toHaveAttribute("href", /sort=/);
     const seen: string[][] = [];
     for (const size of [50, 50, 21]) {
       await expect(titles(page)).toHaveCount(size);
@@ -179,6 +181,33 @@ test("a developer moves through a long list while new events arrive", async ({ s
     await expect(page.getByRole("link", { name: "Previous" })).toHaveCount(0);
     await expect(titles(page)).toHaveCount(50);
   }
+});
+
+test("a slow new order offers no page of the previous order", async ({ server, database, context, page }) => {
+  const cookie = await logIn(server, context);
+  const project = await createProject(server, { cookie });
+  await send(server, project, { message: "Real" });
+  await database.sql(`insert into issues (project_id, fingerprint, title, culprit, level, event_count, first_seen, last_seen)
+    select (select id from projects), gen_random_uuid(), 'Issue ' || n, '', 'error', n, now(), now() - interval '1 minute' * n from generate_series(1, 60) n`);
+  await page.goto(`${server.url}/issues`);
+  const next = page.getByRole("link", { name: "Next" });
+  await expect(next).toBeVisible();
+  let answer = () => {};
+  const held = new Promise<void>((resolve) => (answer = resolve));
+  await page.route(/internal\/issues\?sort=events/, async (route) => {
+    await held;
+    await route.continue();
+  });
+  const asked = page.waitForRequest(/internal\/issues\?sort=events/);
+  await page.getByLabel("Sort by").selectOption({ label: "Events" });
+  await asked;
+  await expect(titles(page).first()).toHaveText("Real");
+  await expect(next).toHaveCount(0);
+  answer();
+  await expect(titles(page).first()).toHaveText("Issue 60");
+  await next.click();
+  await expect(titles(page)).toHaveCount(11);
+  await expect(titles(page).first()).toHaveText("Issue 10");
 });
 
 test("a wrong address of the list gives a clear answer", async ({ server }) => {

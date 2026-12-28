@@ -16,12 +16,12 @@ func (s *Service) limits(w http.ResponseWriter, r *http.Request) error {
 		select date_trunc('month',now(),'UTC') as start
 	), totals as (
 		select p.*,coalesce(u.used,0) as used,coalesce(u.refused,0) as refused
-		from active_projects p cross join month left join quota_usage u on u.project_id=p.id and u.period=month.start
+		from `+identity.Projects(r.Context())+` p cross join month left join quota_usage u on u.project_id=p.id and u.period=month.start
 		where p.organization_id=$1
 	)
 	select jsonb_build_object('monthly',o.monthly_events,'used',coalesce((
-		select sum(used) from quota_usage where organization_id=$1 and period=month.start),0),
-		'refused',coalesce((select sum(org_refused) from quota_usage where organization_id=$1 and period=month.start),0),
+		select sum(used) from quota_usage where organization_id=$1 and ($2 or project_id in (select id from totals)) and period=month.start),0),
+		'refused',coalesce((select sum(org_refused) from quota_usage where organization_id=$1 and ($2 or project_id in (select id from totals)) and period=month.start),0),
 		'resets',((month.start at time zone 'UTC') + interval '1 month') at time zone 'UTC',
 		'projects',coalesce(jsonb_agg(jsonb_build_object('slug',t.slug,'name',t.name,'share',t.quota_share,
 		'used',t.used,'refused',t.refused,'keys',coalesce((
@@ -33,7 +33,7 @@ func (s *Service) limits(w http.ResponseWriter, r *http.Request) error {
 			where k.project_id=t.id and k.public_key is not null
 		),'[]')) order by t.slug) filter(where t.id is not null),'[]'))
 	from organizations o cross join month left join totals t on true where o.id=$1 group by o.id,month.start`,
-		identity.From(r.Context()).Organization.ID).Scan(&body)
+		identity.From(r.Context()).Organization.ID, identity.From(r.Context()).Global()).Scan(&body)
 	if err != nil {
 		return err
 	}
@@ -43,6 +43,9 @@ func (s *Service) limits(w http.ResponseWriter, r *http.Request) error {
 func (s *Service) setLimits(w http.ResponseWriter, r *http.Request) error {
 	ctx := r.Context()
 	member := identity.From(ctx)
+	if !member.Global() {
+		return httpapi.Fail(403, "Only a manager can change quotas with closed membership.")
+	}
 	var in struct {
 		Monthly *int64
 		Shares  map[string]*int

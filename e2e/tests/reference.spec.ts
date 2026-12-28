@@ -6,6 +6,9 @@ import { cases, type Observation, observe, releases, type Resolved, searches, so
 /** Failsafe differs from GlitchTip here on purpose. */
 // GlitchTip enables passkeys. We require verification for every passwordless assertion,
 // plus explicit confirmation of discoverability at enrollment (keys.spec.ts).
+// Team grants use Sentry project:write, and removing a grant also requires
+// access to that team. Managers can close membership; members may still leave.
+// There are no team endpoint recordings in this corpus (teams.spec.ts).
 // GlitchTip accepts one step of drift and previews recovery codes. We follow Sentry's two steps,
 // issue ten codes on confirmation and store only hashes, so they cannot be displayed again (mfa.spec.ts).
 // Membership follows Sentry: no primary owner or set_owner, no changing your own

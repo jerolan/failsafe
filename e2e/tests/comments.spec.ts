@@ -58,7 +58,7 @@ test("comments follow the survivor, newest first, and disappear with the issue",
   for (const name of ["Tea", "Coffee"]) {
     await post(dsn, envelope(newId(), name).replace(/}\n$/, `,"fingerprint":["${name}"]}\n`));
     await page.goto(`${server.url}/issues`);
-    await page.getByRole("link", { name }).click();
+    await page.getByRole("link", { name, exact: true }).click();
     await page.getByRole("textbox", { name: "New comment" }).fill(`Check ${name}`);
     await page.getByRole("button", { name: "Add comment" }).click();
     await expect(page.getByText(`Check ${name}`)).toBeVisible();
