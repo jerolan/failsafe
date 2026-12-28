@@ -369,3 +369,30 @@ test("deleting a project removes private releases and maps but keeps shared rele
     expect(await database.sql(`select version from ${table} join releases on release_id = releases.id`)).toBe("shared");
   }
 });
+
+test("deleting the last release name removes its blob, while another release still resolves shared files", async ({ server, database, page }) => {
+  const { session, token, project } = await prepare(server);
+  const folder = await buildMinifiedApp();
+  for (const version of ["first", "second"]) {
+    await run("2", server, token, "sourcemaps", "upload", "--release", version, folder);
+  }
+  const files = async (version: string) => (await api(server, token, `releases/${version}/files/`)).json() as Promise<{ id: string; name: string }[]>;
+  const first = await files("first");
+  expect(first.length).toBeGreaterThan(1);
+  for (const version of ["first", "second"]) {
+    const list = await files(version);
+    expect(list.map(f => f.name)).toEqual(first.map(f => f.name));
+    for (const file of list) {
+      const path = `releases/${version}/files/${file.id}/`;
+      expect(await (await api(server, token, path)).json()).toMatchObject({ name: file.name });
+      expect((await api(server, token, path, { method: "DELETE" })).status).toBe(204);
+      expect((await api(server, token, path)).status).toBe(404);
+    }
+    expect(await files(version)).toEqual([]);
+    if (version === "first") {
+      const found = await fail(page, folder, server, session, project, { release: "second" });
+      expect(found.frames[0]).toMatchObject({ function: "countItems", file: expect.stringContaining("cart.ts") });
+    }
+  }
+  expect(await database.sql("select count(*) from source_files")).toBe("0");
+});
