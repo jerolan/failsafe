@@ -45,3 +45,13 @@ Automated proof: `cd e2e && npx playwright test releases deploys reference`.
 - The first event of a version creates its release, not finalized. A deleted release comes back with its next event.
 - The cleanup deletes a release that no event and no build used for 90 days, or for `RETENTION_DAYS` if it is longer. The first release of an issue stays.
 - Version 4 stores data in `HOME` and sends its environment with its own events. Give it a new `HOME`, and only the variables that it needs.
+
+## Issue commits
+
+1. Report an SDK error with a release and an in-app frame in `checkout/payment.js`.
+2. Commit a change to that file and run `releases set-commits <version> --local`.
+3. Open the issue. Check **Suspect commits** for the file. Expand **First release** with Enter to see the checkout history.
+4. Commit a fix with `Fixes <short ID>`. Create a later release and upload its local history. Reload the issue and check **Fixing commits** and the resolved version.
+5. Reopen the issue and repeat the upload. Check that the issue stays open.
+
+Automated proof: `cd e2e && npx playwright test commits.spec.ts deploys.spec.ts`.
