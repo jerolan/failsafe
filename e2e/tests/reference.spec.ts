@@ -1,6 +1,6 @@
 import { readFile } from "node:fs/promises";
 import { corpus, envelope, newId, post, replay } from "../corpus.ts";
-import { createProject, createToken, dsnFor, expect, listIssues, setUp, test, until } from "../harness.ts";
+import { createProject, createToken, dsnFor, expect, listIssues, logIn, owner, setUp, test, until } from "../harness.ts";
 import { cases, type Observation, observe, releases, type Resolved, searches, sourceMaps } from "../reference/cases.ts";
 
 /** Failsafe differs from GlitchTip here on purpose. */
@@ -271,4 +271,41 @@ test("unlike GlitchTip 7, the fixed release itself regresses", async ({ server }
   })).status).toBe(204);
   await send();
   expect(await listIssues(server, session)).toMatchObject([{ id: issue!.id, regressed_at: expect.any(String) }]);
+});
+
+// GlitchTip permits blank text and manager overrides on organization routes.
+// Sentry trims text and looks up a note for its author only, even for owners.
+test("only the author can change a comment, even when the reader owns the organization", async ({ server, database, page, context }) => {
+  const session = { cookie: await logIn(server, context) };
+  const project = await createProject(server, session);
+  await post(dsnFor(project, server), envelope(newId()));
+  const issue = (await listIssues(server, session))[0]!;
+  const path = `${server.url}/internal/issues/${issue.id}/comments`;
+  expect((await fetch(path)).status).toBe(401);
+  expect((await page.request.post(path, { data: { text: " \n " } })).status()).toBe(400);
+  // Invites and account deletion have no UI yet.
+  await database.sql(`with author as (insert into users(email,password_hash)
+    select 'writer@example.org',password_hash from users returning id)
+    insert into members(organization_id,user_id,role) select organizations.id,author.id,'member' from organizations,author`);
+  const writer = await context.browser()!.newContext();
+  try {
+    const login = await writer.request.post(`${server.url}/internal/login`, { data: { ...owner, email: "writer@example.org" } });
+    expect(login.ok()).toBe(true);
+    const response = await writer.request.post(path, { data: { text: "  Evidence  " } });
+    expect(response.status()).toBe(201);
+    const note = await response.json();
+    expect(note).toMatchObject({ data: { text: "Evidence" }, user: { email: "writer@example.org" }, type: "note" });
+    await page.goto(`${server.url}/issues/${issue.id}`);
+    const item = page.getByRole("region", { name: "Comments" }).getByRole("article");
+    await expect(item).toContainText("Evidence");
+    await expect(item.getByRole("button")).toHaveCount(0);
+    expect((await page.request.put(`${path}/${note.id}`, { data: { text: "tampered" } })).status()).toBe(404);
+    expect((await page.request.delete(`${path}/${note.id}`)).status()).toBe(404);
+    await database.sql("delete from users where email='writer@example.org'");
+    await page.reload();
+    await expect(item).toContainText("Deleted user");
+    await expect(item).toContainText("Evidence");
+  } finally {
+    await writer.close();
+  }
 });

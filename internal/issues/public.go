@@ -18,6 +18,13 @@ func (s *Service) RegisterPublic(mux *http.ServeMux, auth *identity.Service) {
 	}
 	for _, base := range []string{"issues/{issue}/", "organizations/{org}/issues/{issue}/"} {
 		get(base, s.publicIssue)
+		for _, suffix := range []string{"notes/", "comments/"} {
+			path := "/api/0/" + base + suffix
+			auth.Public(mux, "GET "+path, identity.ReadEvents, s.comments)
+			auth.Public(mux, "POST "+path, identity.WriteEvents, s.changeComment)
+			auth.Public(mux, "PUT "+path+"{comment}/", identity.WriteEvents, s.changeComment)
+			auth.Public(mux, "DELETE "+path+"{comment}/", identity.WriteEvents, s.changeComment)
+		}
 		get(base+"tags/", s.tags)
 		get(base+"events/", s.timeline)
 		get(base+"events/{event}/", s.event)
@@ -29,7 +36,7 @@ func (s *Service) RegisterPublic(mux *http.ServeMux, auth *identity.Service) {
 
 func group(i Issue) map[string]any {
 	return map[string]any{"id": fmt.Sprint(i.ID), "shortId": i.ShortID, "title": i.Title, "culprit": i.Culprit,
-		"level": i.Level, "status": i.Status, "statusDetails": i.publicFix, "firstSeen": i.FirstSeen, "lastSeen": i.LastSeen, "count": fmt.Sprint(i.EventCount),
+		"level": i.Level, "status": i.Status, "statusDetails": i.publicFix, "firstSeen": i.FirstSeen, "lastSeen": i.LastSeen, "count": fmt.Sprint(i.EventCount), "numComments": i.NumComments,
 		"project": map[string]any{"id": fmt.Sprint(i.Project.ID), "name": i.Project.Name, "slug": i.Project.Slug}}
 }
 

@@ -959,3 +959,27 @@ small .regression {
 .issue-history .actions { margin-block: 1rem; flex-wrap: wrap; }
 .issue-history input { min-width: 0; max-width: 100%; }
 .issue-history li { margin-block: .5rem; }
+
+.comments {
+  margin-block: 1rem;
+  padding: 1rem;
+  background: var(--surface);
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  overflow-wrap: anywhere;
+}
+
+.comments article {
+  margin-top: 1rem;
+  padding-top: 1rem;
+  border-top: 1px solid var(--line);
+}
+
+.comments textarea {
+  display: block;
+  width: 100%;
+  resize: vertical;
+  margin-block: 6px;
+}
+
+.comments pre { overflow: auto; }

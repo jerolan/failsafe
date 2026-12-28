@@ -41,6 +41,7 @@ type Issue struct {
 	RegressedAt *time.Time `json:"regressed_at"`
 	Moving      bool       `json:"moving,omitempty"`
 	Details     Resolution `json:"statusDetails"`
+	NumComments int64      `json:"numComments"`
 	publicFix   Resolution
 }
 
@@ -53,6 +54,10 @@ type Project struct {
 
 // Register adds the routes of the private API.
 func (s *Service) Register(mux *http.ServeMux) {
+	mux.Handle("GET /internal/issues/{issue}/comments", httpapi.Handler(s.comments))
+	mux.Handle("POST /internal/issues/{issue}/comments", httpapi.Handler(s.changeComment))
+	mux.Handle("PUT /internal/issues/{issue}/comments/{comment}", httpapi.Handler(s.changeComment))
+	mux.Handle("DELETE /internal/issues/{issue}/comments/{comment}", httpapi.Handler(s.changeComment))
 	mux.Handle("GET /internal/issues", httpapi.Handler(s.list))
 	mux.Handle("PUT /internal/issues", httpapi.Handler(s.bulk))
 	mux.Handle("DELETE /internal/issues", httpapi.Handler(s.bulk))
@@ -75,7 +80,8 @@ const selectIssues = `
 		coalesce(f.kind,''), case when f.kind='next' then coalesce((
 			select r.version from release_projects rp join releases r on r.id=rp.release_id
 			where rp.project_id=f.project_id and r.created_at>f.created_at
-			order by r.created_at,r.id limit 1),'') else coalesce(f.version,'') end
+			order by r.created_at,r.id limit 1),'') else coalesce(f.version,'') end,
+		(select count(*) from issue_comments where issue_id=i.id)
 	from issues i join issue_numbers n on n.issue_id = i.id join active_projects p on p.id = i.project_id
 	left join issue_resolutions f on f.issue_id=i.id
 	where p.organization_id = $1 and i.event_count > 0 `
@@ -83,7 +89,7 @@ const selectIssues = `
 func scan(row pgx.CollectableRow) (i Issue, err error) {
 	var number int64
 	var kind, version string
-	err = row.Scan(&i.ID, &number, &i.Title, &i.Culprit, &i.Level, &i.Status, &i.Project.ID, &i.Project.Name, &i.Project.Slug, &i.EventCount, &i.FirstSeen, &i.LastSeen, &i.RegressedAt, &i.Moving, &kind, &version)
+	err = row.Scan(&i.ID, &number, &i.Title, &i.Culprit, &i.Level, &i.Status, &i.Project.ID, &i.Project.Name, &i.Project.Slug, &i.EventCount, &i.FirstSeen, &i.LastSeen, &i.RegressedAt, &i.Moving, &kind, &version, &i.NumComments)
 	// Sentry exposes a known release in the API. The issue page retains
 	// the original choice even when that release is the semver anchor.
 	if kind != "" {

@@ -1,3 +1,4 @@
+import { Comments } from "../components/Comments";
 import { Fingerprints } from "../components/IssueMoves";
 import { useQuery } from "@tanstack/react-query";
 import { Link, useParams } from "react-router";
@@ -82,6 +83,7 @@ export function IssuePage() {
       ) : (
         <Loading />
       )}
+      <Comments key={issue.data.id} issue={issue.data.id} />
     </>
   );
 }
