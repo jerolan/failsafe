@@ -14,6 +14,7 @@ jobs:
     timeout-minutes: 10
     env:
       FAILSAFE_IMAGE: failsafe:ci
+      ARCHIVE_MINIO_IMAGE: bitnamilegacy/minio@sha256:b3d51900e846b92f7503ca6be07d2e8c56ebb6a13a60bc71b8777c716c074bcf
     steps:
       - uses: actions/checkout@v7
         with:
