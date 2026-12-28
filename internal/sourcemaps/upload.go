@@ -70,7 +70,7 @@ func New(db *pgxpool.Pool) (*Service, error) {
 }
 
 // RegisterPublic adds the routes that sentry-cli uses.
-func (s *Service) RegisterPublic(mux *http.ServeMux, identities *identity.Service) {
+func (s *Service) RegisterPublic(mux httpapi.Registrar, identities *identity.Service) {
 	const path = "/api/0/organizations/{org}/"
 	identities.Public(mux, "GET "+path+"chunk-upload/", identity.ManageReleases, s.settings)
 	identities.Public(mux, "POST "+path+"chunk-upload/", identity.ManageReleases, s.receive)

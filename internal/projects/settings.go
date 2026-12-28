@@ -17,7 +17,7 @@ import (
 	"github.com/jerolan/failsafe/internal/identity"
 )
 
-func (s *Service) settings(mux *http.ServeMux, auth *identity.Service) {
+func (s *Service) settings(mux httpapi.Registrar, auth *identity.Service) {
 	register := func(method, suffix, scope string, handle func(http.ResponseWriter, *http.Request, int64) error) {
 		h := httpapi.Handler(func(w http.ResponseWriter, r *http.Request) error {
 			member := identity.From(r.Context())

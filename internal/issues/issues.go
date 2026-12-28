@@ -21,10 +21,15 @@ import (
 )
 
 // Service reads issues and changes their status. The package events creates them.
-type Service struct{ db *pgxpool.Pool }
+type Service struct {
+	db        *pgxpool.Pool
+	publicURL string
+}
 
 // New returns the issue service.
-func New(db *pgxpool.Pool) *Service { return &Service{db: db} }
+func New(db *pgxpool.Pool, publicURL string) *Service {
+	return &Service{db: db, publicURL: publicURL}
+}
 
 // Issue is a set of events linked by one or more fingerprints.
 type Issue struct {
@@ -55,7 +60,7 @@ type Project struct {
 }
 
 // Register adds the routes of the private API.
-func (s *Service) Register(mux *http.ServeMux) {
+func (s *Service) Register(mux httpapi.Registrar) {
 	mux.Handle("GET /internal/feedback", httpapi.Handler(s.feedback))
 	mux.Handle("GET /internal/issues/{issue}/feedback", httpapi.Handler(s.feedback))
 	mux.Handle("GET /internal/issues/{issue}/comments", httpapi.Handler(s.comments))

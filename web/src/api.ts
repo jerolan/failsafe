@@ -1,5 +1,9 @@
 import { queryOptions } from "@tanstack/react-query";
 
+// Crossing an organization boundary always loads a fresh document and query cache.
+export const organizationBase = window.location.pathname.match(/^\/organizations\/[^/]+/)?.[0] ?? "";
+export const organizationSlug = organizationBase.split("/")[2];
+
 export class ApiError extends Error {
   constructor(
     readonly status: number,
@@ -15,7 +19,10 @@ export async function api<T = void>(path: string, options: { method?: string; bo
   try {
     response = await fetch(`/internal${path}`, {
       method: options.method ?? "GET",
-      headers: options.body === undefined ? undefined : { "Content-Type": "application/json" },
+      headers: {
+        ...(options.body === undefined ? {} : { "Content-Type": "application/json" }),
+        ...(organizationSlug ? { "X-Organization": organizationSlug } : {}),
+      },
       body: options.body === undefined ? undefined : JSON.stringify(options.body),
       signal: options.signal,
     });
@@ -31,6 +38,9 @@ export async function api<T = void>(path: string, options: { method?: string; bo
 
 export interface Session {
   setup_required: boolean;
+  organizations: Member["organization"][];
+  canCreate: boolean;
+  destination?: string;
   member: Member | null;
 }
 

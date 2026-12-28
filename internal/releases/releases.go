@@ -66,7 +66,7 @@ type Project struct {
 }
 
 // Register adds the routes of the private API.
-func (s *Service) Register(mux *http.ServeMux) {
+func (s *Service) Register(mux httpapi.Registrar) {
 	mux.Handle("GET /internal/releases", httpapi.Handler(s.list))
 	mux.Handle("GET /internal/repos", httpapi.Handler(s.repositories))
 	const path = "/internal/releases/{version}"
@@ -81,7 +81,7 @@ func (s *Service) Register(mux *http.ServeMux) {
 
 // RegisterPublic adds the routes of the Sentry API. sentry-cli 2 uses the paths
 // of a project, and later versions use the paths of the organization.
-func (s *Service) RegisterPublic(mux *http.ServeMux, identities *identity.Service) {
+func (s *Service) RegisterPublic(mux httpapi.Registrar, identities *identity.Service) {
 	for _, path := range []string{"/api/0/organizations/{org}/releases/", "/api/0/projects/{org}/{project}/releases/"} {
 		identities.Public(mux, "GET "+path, identity.ManageReleases, projects.RedirectMoved(s.db, s.listPublic))
 		identities.Public(mux, "POST "+path, identity.ManageReleases, s.create)

@@ -1,0 +1,50 @@
+import { api, type Session } from "../api";
+import { ErrorMessage } from "../components/feedback";
+import { Field, useForm } from "../components/forms";
+import { useTitle } from "../title";
+
+export function OrganizationSettings({ session }: { session: Session }) {
+  useTitle("Organization");
+  const member = session.member!;
+  const org = member.organization;
+  if (!org.slug) return (
+    <main className="narrow">
+      <h1>No organization yet</h1>
+      <p>Ask an organization owner to add you to their organization.</p>
+      {session.canCreate && <OrganizationForm />}
+      <button className="link" onClick={async () => {
+        await api("/logout", { method: "POST" });
+        window.location.assign("/login");
+      }}>Log out</button>
+    </main>
+  );
+  return (
+    <div className="narrow">
+      <h1>Organization</h1>
+      <p>{org.name} · {member.role}</p>
+      {member.role === "owner" && <OrganizationForm organization={org} />}
+      {session.canCreate && <OrganizationForm />}
+    </div>
+  );
+}
+
+function OrganizationForm({ organization }: { organization?: { name: string; slug: string } }) {
+  const form = useForm(async (body) => {
+    if (!organization && !body.slug) delete body.slug;
+    const result = await api<{ slug: string }>(organization ? "/organization" : "/organizations", {
+      method: organization ? "PUT" : "POST", body,
+    });
+    window.location.assign(`/organizations/${result.slug}/${organization ? "organization" : "issues"}`);
+  });
+  return (
+    <form onSubmit={form.onSubmit}>
+      <h2>{organization ? "Settings" : "New organization"}</h2>
+      <Field label={organization ? "Organization name" : "New organization name"} name="name" required maxLength={100}
+        defaultValue={organization?.name} error={form.errorFor("name")} />
+      <Field label={organization ? "Slug" : "New slug (optional)"} name="slug" required={!!organization} maxLength={48}
+        defaultValue={organization?.slug} error={form.errorFor("slug")} />
+      {form.formError && <ErrorMessage error={form.formError} />}
+      <button className="primary" disabled={form.busy}>{organization ? "Save changes" : "Create organization"}</button>
+    </form>
+  );
+}

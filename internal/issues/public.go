@@ -12,7 +12,7 @@ import (
 	"github.com/jerolan/failsafe/internal/identity"
 )
 
-func (s *Service) RegisterPublic(mux *http.ServeMux, auth *identity.Service) {
+func (s *Service) RegisterPublic(mux httpapi.Registrar, auth *identity.Service) {
 	get := func(path string, h httpapi.Handler) {
 		auth.Public(mux, "GET /api/0/"+path, identity.ReadEvents, h)
 	}
@@ -36,8 +36,9 @@ func (s *Service) RegisterPublic(mux *http.ServeMux, auth *identity.Service) {
 	get("organizations/{org}/issues/", s.publicList)
 }
 
-func group(i Issue) map[string]any {
-	return map[string]any{"id": fmt.Sprint(i.ID), "shortId": i.ShortID, "title": i.Title, "culprit": i.Culprit,
+func (s *Service) group(r *http.Request, i Issue) map[string]any {
+	link := fmt.Sprintf("%s/organizations/%s/issues/%d", s.publicURL, identity.From(r.Context()).Organization.Slug, i.ID)
+	return map[string]any{"id": fmt.Sprint(i.ID), "permalink": link, "shortId": i.ShortID, "title": i.Title, "culprit": i.Culprit,
 		"level": i.Level, "status": i.Status, "statusDetails": i.publicFix, "firstSeen": i.FirstSeen, "lastSeen": i.LastSeen, "count": fmt.Sprint(i.EventCount), "numComments": i.NumComments,
 		"project": map[string]any{"id": fmt.Sprint(i.Project.ID), "name": i.Project.Name, "slug": i.Project.Slug}}
 }
@@ -52,13 +53,13 @@ func (s *Service) publicIssue(w http.ResponseWriter, r *http.Request) error {
 			return httpapi.ErrNotFound
 		}
 		return httpapi.Write(w, 200, map[string]any{"organizationSlug": identity.From(r.Context()).Organization.Slug,
-			"projectSlug": i.Project.Slug, "groupId": fmt.Sprint(i.ID), "group": group(i), "shortId": i.ShortID})
+			"projectSlug": i.Project.Slug, "groupId": fmt.Sprint(i.ID), "group": s.group(r, i), "shortId": i.ShortID})
 	}
 	var count int64
 	if err := s.db.QueryRow(r.Context(), `select count(*) from feedback f where `+onIssue, i.Project.ID, i.ID).Scan(&count); err != nil {
 		return err
 	}
-	result := group(i)
+	result := s.group(r, i)
 	result["userReportCount"] = count
 	return httpapi.Write(w, 200, result)
 }
@@ -77,7 +78,7 @@ func (s *Service) publicList(w http.ResponseWriter, r *http.Request) error {
 	}
 	all := []map[string]any{}
 	for _, i := range p.Issues {
-		item := group(i)
+		item := s.group(r, i)
 		item["stats"] = i.Stats
 		all = append(all, item)
 	}

@@ -185,7 +185,7 @@ test("old project links and build slugs follow renames until reused or deleted",
   expect(await moved.json()).toMatchObject({ slug: "basket" });
   for (const suffix of ["", "/settings", "/settings/keys"]) {
     await page.goto(`${server.url}/projects/shop${suffix}?a=1#here`);
-    await expect(page).toHaveURL(`${server.url}/projects/basket${suffix}?a=1#here`);
+    await expect(page).toHaveURL(`${server.url}/organizations/acme/projects/basket${suffix}?a=1#here`);
   }
   await expect(page.getByLabel("DSN: Default", { exact: true })).toHaveText(original.dsn);
   const cli = await runCli("2", { url: server.url, token, org: "acme", project: "shop" }, "releases", "new", "legacy@1");

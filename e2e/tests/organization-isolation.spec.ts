@@ -1,0 +1,187 @@
+import { execFileSync } from "node:child_process";
+import { newId, post } from "../corpus.ts";
+import { createProject, createToken, dsnFor, expect, listIssues, Server, setUp, test } from "../harness.ts";
+import { buildMinifiedApp, runCli } from "../sdks.ts";
+
+const org = "/api/0/organizations/{org}";
+const project = "/api/0/projects/{org}/{project}";
+const recipient = { kind: "webhook", address: "https://example.com/hook" };
+const rule = { name: "Beta rule", project: "private", quantity: 2, minutes: 5, recipients: [recipient] };
+const mapping = { repository: "beta/private", url: "https://github.com/beta/private", provider: "GitHub", branch: "main", stack: "app/", source: "src/" };
+const change = { status: "resolved" };
+
+type Probe = { method: string; path: string; body?: unknown; query?: string; empty?: string; invalid?: string };
+
+// Keep route patterns here, separate from fixture values. Every new registration
+// needs either a probe or an explicit reason why it has no object to select.
+function decisions() {
+  const probes: Probe[] = [];
+  const add = (methods: string, path: string, options: Omit<Probe, "method" | "path"> = {}) => {
+    for (const method of methods.split(" ")) probes.push({ method, path, ...options });
+  };
+  for (const base of ["/internal/projects/{slug}", project]) {
+    add("GET PUT DELETE", base, { body: { name: "Changed" } });
+    add("GET POST", base + "/keys", { body: { name: "Changed" } });
+    add("GET PUT DELETE", base + "/keys/{key}", { body: { name: "Changed" } });
+    add("GET POST", base + "/source-links", { body: mapping });
+    add("DELETE", base + "/source-links/{mapping}");
+    add("GET", base + "/environments");
+    add("PUT", base + (base === project ? "/environments/{environment}" : "/environments"), { body: { name: "production", isHidden: true } });
+  }
+  for (const base of ["/internal/issues/{issue}", org + "/issues/{issue}", "/api/0/issues/{issue}"]) {
+    const internal = base.startsWith("/internal");
+    add("GET", base);
+    add("GET", base + "/tags");
+    add("GET", base + "/events");
+    add("GET", base + "/events/{event}");
+    if (!base.startsWith("/api/0/issues")) add("GET", base + "/events/{event}/json");
+    add("GET", base + (internal ? "/feedback" : "/user-reports"));
+    add("GET", base + "/hashes");
+    add("PUT", base + "/hashes", { query: "?id={hash}" });
+    if (!internal) {
+      add("PUT DELETE", base, { body: change });
+      add("GET", base + "/commits");
+    }
+    for (const suffix of internal ? ["/comments"] : ["/comments", "/notes"]) {
+      add("GET POST", base + suffix, { body: { text: "New comment" } });
+      add("PUT DELETE", base + suffix + "/{comment}", { body: { text: "Changed" } });
+    }
+  }
+  add("GET", org + "/shortids/{issue}");
+  add("GET PUT DELETE", "/internal/alert-rules/{rule}", { body: { ...rule, name: "Changed" } });
+  add("GET", "/internal/alert-rules/{rule}/alerts");
+  add("PUT", "/internal/limits", { body: { shares: { private: 5 } } });
+  for (const base of ["/internal/releases/{version}", org + "/releases/{version}", project + "/releases/{version}"]) {
+    add("GET PUT", base, { body: { ref: "changed" } });
+    add("GET", base + "/commits");
+    add("GET", base + "/files");
+    add("DELETE", base + "/files/{file}");
+    if (!base.startsWith(project)) add("GET", base + "/deploys");
+    if (!base.startsWith("/internal")) {
+      add("DELETE", base);
+      add("GET", base + "/files/{file}");
+    }
+  }
+  add("GET", "/internal/releases/{version}/issues");
+  add("POST", org + "/releases/{version}/commits", { body: [] });
+  add("POST", org + "/releases/{version}/deploys", { body: { environment: "production" } });
+  add("GET POST", project + "/releases", { body: { version: "new" } });
+  for (const base of ["/internal/issues", org + "/issues", project + "/issues"]) {
+    add(base.startsWith(project) ? "PUT" : "PUT DELETE", base, { query: "?id={issue}", body: change });
+  }
+  add("PATCH", "/internal/issues");
+  add("GET", "/internal/issues", { query: "?project={slug}", empty: "issues" });
+  add("GET", "/internal/environments", { query: "?project={slug}", empty: "array" });
+  add("GET", "/internal/feedback", { query: "?before={feedback}", empty: "items" });
+  add("GET", org + "/issues", { query: "?project={slug}", empty: "array" });
+  add("GET", org + "/releases", { query: "?project={projectID}", empty: "array" });
+  add("GET", org + "/repos", { query: "?query=beta", empty: "array" });
+  add("GET", "/internal/repos", { query: "?query=beta", empty: "items" });
+  // Body references use the existing missing-field contract, including for
+  // nonexistent slugs. A distinct error would disclose another tenant's slug.
+  add("POST", "/internal/alert-rules", { body: rule, invalid: "project" });
+  add("POST", "/internal/alert-tests", { body: { project: "private", ...recipient }, invalid: "project" });
+  add("POST", org + "/releases", { body: { version: "new", projects: ["private"] }, invalid: "projects" });
+  add("POST", org + "/artifactbundle/assemble", { body: { projects: ["private"], checksum: "a".repeat(40), chunks: ["a".repeat(40)] }, invalid: "projects" });
+  return probes;
+}
+
+const noObject = [
+  // Account and user-scoped credentials (tokens belong to a user across organizations).
+  "GET /internal/session", "POST /internal/login", "POST /internal/logout", "POST /internal/setup",
+  "GET /internal/tokens", "POST /internal/tokens", "DELETE /internal/tokens/{id}", "GET /api/0", "GET /api/0/users/me",
+  // The organization itself is the target, covered by organizations.spec.ts.
+  "POST /internal/organizations", "PUT /internal/organization", "GET /api/0/organizations", "POST /api/0/organizations",
+  `GET ${org}`, `PUT ${org}`,
+  // Unfiltered collections, creation without an object reference, and upload transport.
+  "GET /internal/usage", "GET /internal/limits", "GET /internal/projects", "POST /internal/projects", "GET /internal/releases",
+  "GET /internal/alert-settings", "GET /internal/alert-rules", `GET ${org}/projects`, `GET ${org}/environments`,
+  `POST ${org}/repos`, `GET ${org}/chunk-upload`, `POST ${org}/chunk-upload`,
+];
+
+test("each object route isolates organizations even for a shared owner", async ({ database }) => {
+  test.setTimeout(120_000);
+  const probes = decisions();
+  const registered = execFileSync("go", ["run", "./routes"], { cwd: new URL("../", import.meta.url), encoding: "utf8" });
+  expect([...noObject, ...probes.map(p => `${p.method} ${p.path}`)].sort()).toEqual([...new Set(registered.trim().split(/\r?\n/))].sort());
+
+  const server = await Server.start(database, { env: { ENABLE_ORGANIZATION_CREATION: "true" } });
+  const session = await setUp(server);
+  const token = await createToken(server, session, ["org:read", "org:write", "event:admin", "project:admin", "project:releases"]);
+  const request = (organization: string, path: string, method = "GET", body?: unknown) => fetch(server.url + path, {
+    method, redirect: "manual", headers: {
+      "X-Organization": organization, "Content-Type": "application/json",
+      ...(path.startsWith("/internal") ? { cookie: session.cookie } : { authorization: `Bearer ${token}` }),
+    }, body: method === "GET" || method === "DELETE" ? undefined : JSON.stringify(body),
+  });
+  const beta = async (path: string, body?: unknown) => {
+    const response = await request("beta", "/internal" + path, body ? "POST" : "GET", body);
+    expect(response.status, path).toBe(body ? 201 : 200);
+    return response.json();
+  };
+  const shop = await createProject(server, session);
+  expect((await post(dsnFor(shop, server), `{}\n{"type":"event"}\n${JSON.stringify({ event_id: newId(), message: "Acme issue" })}\n`)).status).toBe(200);
+  const local = (await listIssues(server, session))[0]!.id;
+  expect((await request("acme", "/internal/organizations", "POST", { name: "Beta" })).status).toBe(201);
+  const remote = await beta("/projects", { name: "Private" });
+  const event = newId();
+  const version = "private@1";
+  const dsn = dsnFor(remote, server);
+  expect((await post(dsn, `{}\n{"type":"event"}\n${JSON.stringify({ event_id: event, message: "Beta issue", release: version, environment: "production" })}\n`)).status).toBe(200);
+  expect((await post(dsn, `{}\n{"type":"user_report"}\n${JSON.stringify({ event_id: event, name: "Ana", email: "ana@example.com", comments: "Beta feedback" })}\n`)).status).toBe(200);
+  const issue = (await beta("/issues")).issues[0];
+  const note = await beta(`/issues/${issue.id}/comments`, { text: "Beta comment" });
+  const alert = await beta("/alert-rules", rule);
+  const link = await beta("/projects/private/source-links", mapping);
+  const upload = await runCli("2", { url: server.url, token, org: "beta", project: "private" }, "sourcemaps", "upload", "--release", version, await buildMinifiedApp());
+  expect(upload.code).toBe(0);
+  const values: Record<string, string> = {
+    org: "acme", slug: remote.slug, project: remote.slug, projectID: String(remote.id), issue: String(issue.id), event, version,
+    rule: String(alert.id), comment: note.id, mapping: String(link.id), environment: "production",
+    key: (await beta("/projects/private/keys"))[0].id, feedback: (await beta("/feedback")).items[0].id,
+    hash: (await beta(`/issues/${issue.id}/hashes`)).fingerprints[0].id, file: (await beta(`/releases/${version}/files`)).items[0].id,
+  };
+  for (const [name, value] of Object.entries(values)) expect(value, name).toMatch(/^(?!undefined$).+/);
+  const snapshot = async () => {
+    const result = [];
+    for (const path of ["/projects/private", "/projects/private/keys", "/projects/private/source-links", "/projects/private/environments",
+      `/issues/${issue.id}`, `/issues/${issue.id}/comments`, `/issues/${issue.id}/hashes`, `/issues/${issue.id}/events/${event}/json`,
+      "/feedback", "/alert-rules", `/releases/${version}`, `/releases/${version}/files`, `/releases/${version}/deploys`, `/releases/${version}/commits`]) {
+      result.push(await beta(path));
+    }
+    return result;
+  };
+  const before = await snapshot();
+  expect((await request("beta", `/api/0/issues/${issue.id}/`)).status).toBe(200);
+  for (const probe of probes) {
+    const { method, path, query = "", empty, invalid } = probe;
+    const bindings = { ...values };
+    if (path.includes("shortids")) bindings.issue = issue.shortId;
+    const variants = [bindings];
+    // Also try a valid local parent with a foreign child ID.
+    if (/\{(comment|event)\}/.test(path)) variants.push({ ...bindings, issue: String(local) });
+    if (/\{(key|mapping)\}/.test(path)) variants.push({ ...bindings, slug: "shop", project: "shop" });
+    if (path.startsWith(project)) variants.push({ ...bindings, project: String(remote.id) });
+    for (const variant of variants) {
+      const target = (path + query).replace(/\{(\w+)\}/g, (_, name: string) => variant[name]!);
+      const response = await request("acme", target, method, method === "PATCH" ? { ...change, ids: [issue.id] } : probe.body);
+      const label = `${method} ${path}`;
+      expect.soft(response.status, label).toBe(empty ? 200 : invalid ? 400 : 404);
+      if (empty || invalid) {
+        const data = await response.json();
+        if (invalid) expect.soft(data.field, label).toBe(invalid);
+        if (empty) expect.soft(empty === "array" ? data : data[empty], label).toEqual([]);
+      }
+    }
+  }
+  const ids = `?id=${local}&id=${issue.id}`;
+  for (const base of ["/internal/issues", "/api/0/organizations/acme/issues/", "/api/0/projects/acme/shop/issues/"]) {
+    expect((await request("acme", base + ids, "PUT", { merge: true })).status).toBe(404);
+    if (!base.includes("/projects/")) expect((await request("acme", base + ids, "DELETE")).status).toBe(404);
+    // Status changes intentionally skip unknown IDs (status.spec.ts).
+    expect((await request("acme", base + ids, "PUT", change)).status).toBe(200);
+  }
+  expect((await request("acme", "/internal/issues", "PATCH", { ids: [local, issue.id], status: "ignored" })).status).toBe(204);
+  expect(await listIssues(server, session, "status=all")).toMatchObject([{ id: local, status: "ignored" }]);
+  expect(await snapshot()).toEqual(before);
+});
