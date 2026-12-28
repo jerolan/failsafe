@@ -13,12 +13,36 @@ Use a bearer token at `/api/0/projects/{organization}/{project}/`. The token can
 | Scope | Operations relative to the project URL |
 | --- | --- |
 | `project:read` | GET the project, `keys/` or `keys/{publicKey}/` |
-| `project:write` | PUT the project (`name`, `slug`, `platform`), POST `keys/` (`name`), PUT `keys/{publicKey}/` (`name`, `isActive`) |
+| `project:write` | PUT the project (`name`, `slug`, `platform`, [privacy options](#data-scrubbing)), POST `keys/` (`name`), PUT `keys/{publicKey}/` (`name`, `isActive`) |
 | `project:admin` | DELETE the project or `keys/{publicKey}/` |
 
 A key response includes `dsn.public`. Unlike the confirmation form, the API accepts a DELETE without a request body. Treat tokens with `project:admin` as destructive credentials.
 
 For a former project slug, GET returns HTTP 302 with the current URL and slug. POST, PUT and DELETE apply directly to the current project so that redirect handling cannot change the method or drop the body. Deleting the project also removes its old addresses.
+
+## Data scrubbing
+
+Open **Project settings → General → Data scrubbing** as an owner or admin. New projects scrub secrets by default. Projects created before the upgrade keep scrubbing off until you enable it. Changes apply from the next authenticated SDK request on every upgraded replica. They do not rewrite stored events, feedback or alerts. During a rolling upgrade, even a project created by an old replica gets the new default, but that replica cannot filter incoming data. Drain old writers before relying on filtering.
+
+The project API accepts partial updates. For example:
+
+```json
+{
+  "dataScrubber": true,
+  "dataScrubberDefaults": true,
+  "sensitiveFields": ["passport"],
+  "safeFields": ["tokenCount"],
+  "scrubEmails": true,
+  "scrubIPAddresses": true
+}
+```
+
+- `dataScrubber` enables extra sensitive fields and, when `dataScrubberDefaults` is on, built-in rules. Sensitive names match case-insensitive substrings, so `passport` covers `myPassportNumber`. Defaults cover password, secret, token, credential, auth, session and key names such as `api_key`. This can catch unrelated fields like `author`. `safeFields` exempts exact names regardless of case from name matching. Each list accepts 32 names of up to 64 bytes each.
+- Default value checks look for 13–19 digit cards with a valid Luhn checksum, PEM private key headers, bearer credentials, JWT-like strings and passwords in URLs. A match replaces the entire value with `[Filtered]`, including a whole message, query or cookie string if it contains a match. Safe names do not bypass these checks.
+- Email and IP filtering are independent and initially off. Email filtering hides addresses in text and clears feedback contact addresses. IP filtering drops `ip_address`, `REMOTE_ADDR` and `client_ip`, filters forwarding headers, and looks for IPv4, IPv6 and `{{auto}}` in text. Failsafe keeps other user identifiers and does not invent an ID from the IP.
+- Checks cover event values, including request data, frame variables, breadcrumbs, tags, source URLs, resolved source context, CSP reports and feedback. JSON request bodies sent as strings are parsed too. Content deeper than 64 levels is filtered. The issue still uses the original grouping digests so changing settings does not split an issue.
+
+Filter at the SDK too. These rules can miss encoded, fragmented or unfamiliar formats and arbitrary personal data. Keep secrets out of field names, event IDs, releases and uploaded source files. The server preserves top-level `event_id` and `release`, and does not rewrite source map files. Grouping digests are deterministic and can reveal that two inputs match.
 
 ## Content Security Policy reports
 

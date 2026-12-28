@@ -42,6 +42,12 @@ export interface Member {
 }
 
 export interface Project {
+  dataScrubber: boolean;
+  dataScrubberDefaults: boolean;
+  scrubIPAddresses: boolean;
+  scrubEmails: boolean;
+  sensitiveFields: string[];
+  safeFields: string[];
   id: number;
   name: string;
   slug: string;

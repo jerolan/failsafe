@@ -83,6 +83,9 @@ function General({ project, path }: { project: Project; path: string }) {
         </form>
       </section>
       <section>
+        <Privacy project={project} path={path} />
+      </section>
+      <section>
         <h2>Delete project</h2>
         <p>All DSNs stop working immediately. Events, issues and alert rules are permanently deleted in the background.</p>
         <form className="page-form" onSubmit={remove.onSubmit}>
@@ -91,6 +94,40 @@ function General({ project, path }: { project: Project; path: string }) {
           <div><button disabled={remove.busy || confirmation !== project.name}>Delete project</button></div>
         </form>
       </section>
+    </>
+  );
+}
+
+function Privacy({ project, path }: { project: Project; path: string }) {
+  const client = useQueryClient();
+  const [saved, setSaved] = useState(false);
+  const fields = (text: string) => text.split(",").map(value => value.trim()).filter(Boolean);
+  const form = useForm(async values => {
+    const body = {
+      dataScrubber: !!values.dataScrubber, dataScrubberDefaults: !!values.dataScrubberDefaults,
+      scrubIPAddresses: !!values.scrubIPAddresses, scrubEmails: !!values.scrubEmails,
+      sensitiveFields: fields(values.sensitiveFields!), safeFields: fields(values.safeFields!),
+    };
+    const updated = await api<Project>(path, { method: "PUT", body });
+    client.setQueryData(["projects", updated.slug], updated);
+    await client.invalidateQueries({ queryKey: ["projects"] });
+    setSaved(true);
+  });
+  return (
+    <>
+      <h2>Data scrubbing</h2>
+      <p>New projects scrub secrets by default. Existing projects keep their previous settings until you change them. Stored events stay unchanged.</p>
+      <form className="page-form" onSubmit={form.onSubmit} onChange={() => setSaved(false)}>
+        <label><input type="checkbox" name="dataScrubber" defaultChecked={project.dataScrubber} /> Scrub sensitive fields</label>
+        <label><input type="checkbox" name="dataScrubberDefaults" defaultChecked={project.dataScrubberDefaults} /> Include default rules for passwords, tokens, cards and private keys</label>
+        <Field name="sensitiveFields" label="Extra sensitive fields" hint="Comma-separated parts of field names. Case does not matter." defaultValue={project.sensitiveFields.join(", ")} error={form.errorFor("sensitiveFields")} />
+        <Field name="safeFields" label="Safe fields" hint="Exact field names, separated by commas. Value patterns still apply." defaultValue={project.safeFields.join(", ")} error={form.errorFor("safeFields")} />
+        <label><input type="checkbox" name="scrubEmails" defaultChecked={project.scrubEmails} /> Hide email addresses</label>
+        <label><input type="checkbox" name="scrubIPAddresses" defaultChecked={project.scrubIPAddresses} /> Hide IP addresses</label>
+        {form.formError && <ErrorMessage error={form.formError} />}
+        <div><button className="primary" disabled={form.busy}>Save privacy settings</button></div>
+        {saved && <p role="status">Privacy settings saved.</p>}
+      </form>
     </>
   );
 }

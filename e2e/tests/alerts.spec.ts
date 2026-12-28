@@ -1,3 +1,4 @@
+import { zstdDecompressSync } from "node:zlib";
 import { readFile } from "node:fs/promises";
 import { createServer, type IncomingHttpHeaders, type ServerResponse } from "node:http";
 import type { AddressInfo } from "node:net";
@@ -412,5 +413,66 @@ test("the API rejects rules that are not valid and people without a session", as
   for (const [method, path] of [["GET", ""], ["GET", `/${id}`], ["PUT", `/${id}`], ["DELETE", `/${id}`], ["GET", `/${id}/alerts`]] as const) {
     expect((await call(server, "", `/alert-rules${path}`, method)).status).toBe(401);
     if (path) expect((await call(server, session.cookie, `/alert-rules${path.replace(String(id), "999")}`, method)).status).toBe(404);
+  }
+});
+
+test("scrub secrets before storage, search and webhook delivery", async ({ server, context, page, database, receiver }) => {
+  test.slow();
+  const cookie = await logIn(server, context);
+  const project = await createProject(server, { cookie });
+  const dsn = dsnFor(project, server);
+  const path = "/projects/shop";
+  expect(await (await call(server, cookie, path)).json()).toMatchObject({ dataScrubber: true, dataScrubberDefaults: true, scrubIPAddresses: false });
+  await page.setViewportSize({ width: 1280, height: 720 });
+  await page.goto(`${server.url}/projects/shop/settings`);
+  await page.getByLabel("Extra sensitive fields").fill("passport");
+  await page.getByLabel("Safe fields").fill("tokenCount");
+  await page.getByLabel("Hide email addresses").check();
+  await page.getByLabel("Hide IP addresses").check();
+  await page.getByRole("button", { name: "Save privacy settings" }).click();
+  await expect(page.getByText("Privacy settings saved.")).toBeVisible();
+  const evidence = process.env.T525_EVIDENCE;
+  if (evidence) await page.screenshot({ path: `${evidence}/t525-settings.png` });
+  await addRule(server, cookie, project, receiver.url);
+  const secrets = Array.from({ length: 19 }, (_, i) => `needle${i}x`);
+  const s = secrets;
+  const id = newId();
+  await post(dsn, envelope(`Checkout Bearer ${s[0]}`, {
+    logentry: { message: "Bearer %s", params: ["paramNeedle"] },
+    event_id: id, transaction: `https://guest:${s[1]}@example.com`, fingerprint: [`Bearer ${s[2]}`],
+    tags: [["authToken", s[3]], ["tokenCount", "visible"]], extra: { myPassportNo: s[4], key: `-----BEGIN PRIVATE KEY-----\n${s[5]}\n-----END PRIVATE KEY-----` },
+    request: { headers: [["Authorization", s[6]], ["X-Forwarded-For", "203.0.113.45"]], env: { REMOTE_ADDR: s[7] },
+      data: JSON.stringify({ user_password: s[8] }), cookies: `session=${s[9]}`, query_string: `api%5Fkey=${s[10]}`, url: `https://shop.test/?token=${s[11]}` },
+    user: { ip_address: "{{auto}}", email: `${s[12]}@example.com` },
+    breadcrumbs: [{ message: "4111111111111111", data: { password: s[13] } }],
+    stacktrace: { frames: [{ filename: `pay.js?token=${s[14]}`, vars: { secret: s[15] } }] },
+  }));
+  await post(dsn, `{}\n{"type":"feedback"}\n${JSON.stringify({ contexts: { feedback: { message: `Bearer ${s[16]}`, contact_email: `${s[17]}@example.com` } } })}\n`);
+  await post(dsn, `{}\n{"type":"user_report"}\n${JSON.stringify({ event_id: id, comments: `Bearer ${s[18]}`, email: "hidden@example.com" })}\n`);
+  expect(await database.sql("select count(*) from feedback")).toBe("2");
+  await page.goto(`${server.url}/issues/SHOP-1`);
+  await page.getByText("Event JSON", { exact: true }).click();
+  await context.grantPermissions(["clipboard-read", "clipboard-write"]);
+  await page.getByRole("button", { name: "Copy event JSON" }).click();
+  await expect.poll(() => page.evaluate(() => navigator.clipboard.readText())).toContain("[Filtered]");
+  const json = await page.evaluate(() => navigator.clipboard.readText());
+  expect(json).toContain("visible");
+  if (evidence) await page.screenshot({ path: `${evidence}/t525-event.png` });
+  await until("filtered alert", async () => receiver.messages.length, 60_000);
+  const dialog = new URL("/api/embed/error-page/", server.url);
+  dialog.search = new URLSearchParams({ dsn, eventId: newId() }).toString();
+  const body = new URLSearchParams({ name: "Bearer nameNeedle", email: "dialogNeedle@example.com", comments: "Bearer commentNeedle" });
+  expect((await fetch(dialog, { method: "POST", body })).status).toBe(200);
+  const csp = { "csp-report": { "effective-directive": "script-src", "source-file": "https://cdn.test/?password=sourceNeedle",
+    "blocked-uri": "https://evil.test/?token=blockedNeedle", "script-sample": "Bearer scriptNeedle", "document-uri": "https://[2001:db8::42]/" } };
+  expect((await post(dsn, JSON.stringify(csp), { endpoint: "security", headers: { "Content-Type": "application/csp-report" } })).status).toBe(200);
+  const rows = await database.sql("select encode(data, 'hex') from events union all select encode(originals, 'hex') from events where originals is not null");
+  const stored = rows.split("\n").filter(Boolean).map(hex => zstdDecompressSync(Buffer.from(hex, "hex")).toString());
+  expect(stored.some(text => text.includes("script-src"))).toBe(true);
+  expect(await listIssues(server, { cookie }, "query=needle")).toEqual([]);
+  const dump = await docker("exec", database.server, "pg_dump", "-U", "postgres", database.name);
+  const outputs = [...stored, dump, await server.logs(), JSON.stringify(receiver.messages), json, JSON.stringify(await listIssues(server, { cookie }))];
+  for (const secret of [...secrets, "paramNeedle", "nameNeedle", "dialogNeedle", "commentNeedle", "sourceNeedle", "blockedNeedle", "scriptNeedle", "2001:db8::42", "4111111111111111", "203.0.113.45", "{{auto}}", "hidden@example.com"]) {
+    expect(outputs.findIndex(text => text.includes(secret)), secret).toBe(-1);
   }
 });

@@ -44,3 +44,12 @@ Automated proof: `cd e2e && npx playwright test projects`.
 2. On an HTTPS site, set `Content-Security-Policy: img-src 'none'; report-uri ADDRESS` and load an external image. Repeat with `report-to errors` instead of `report-uri ADDRESS` and `Reporting-Endpoints: errors="ADDRESS"`. Keep Chromium open for delivery. The TLS fixture in `e2e/tests/csp.spec.ts` exercises both paths.
 3. Open Issues. Select the blocked image and check the directive, document and blocked URI under Content Security Policy. Change the image path and check the same issue grows.
 4. Send a report with a `moz-extension://` source. After the next flush, check Filtered in Usage grows and Accepted stays unchanged.
+
+## Scrub incoming data
+
+1. As an owner, open **Project settings → General**. In **Data scrubbing**, verify both default checkboxes are on for a new project.
+2. Enter `passport` in **Extra sensitive fields** and `tokenCount` in **Safe fields**. Check **Hide IP addresses** and **Hide email addresses**, save privacy settings and reload.
+3. Send an event with `extra` containing `passport`, `tokenCount` and `password` and a user with an email and IP address. Open **Event JSON**. Only `tokenCount` should keep its original value.
+4. Disable the settings and send another event. Verify the first event stays filtered.
+
+Automated proof: `cd e2e && npx playwright test projects.spec.ts alerts.spec.ts -g 'privacy|scrub'`.
