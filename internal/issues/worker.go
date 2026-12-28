@@ -7,6 +7,7 @@ import (
 
 	"github.com/jackc/pgx/v5"
 
+	"github.com/jerolan/failsafe/internal/archive"
 	"github.com/jerolan/failsafe/internal/events"
 	"github.com/jerolan/failsafe/internal/releases"
 	"github.com/jerolan/failsafe/internal/schedule"
@@ -172,62 +173,78 @@ func finishSplit(ctx context.Context, tx pgx.Tx, source, dest int64) error {
 	const ends = ` from
 		(select received_at,event_id,data from events where issue_id=$1 order by received_at,event_id limit 1) a,
 		(select received_at,event_id,data,originals from events where issue_id=$1 order by received_at desc,event_id desc limit 1) b`
-	const positions = `select a.received_at,a.event_id,b.received_at,b.event_id`
-	type span struct {
-		first, last time.Time
-		start, end  [16]byte
+	type endpoint struct {
+		at time.Time
+		id [16]byte
 	}
 	type result struct {
-		span
-		summary events.Summary
-		version string
+		first, last endpoint
+		summary     events.Summary
+		version     string
 	}
 	results := map[int64]result{}
-	for _, id := range []int64{source, dest} {
+	read := func(id int64, locked bool) error {
 		var r result
 		var data, originals, earliest []byte
-		err := tx.QueryRow(ctx, positions+",a.data,b.data,b.originals"+ends, id).Scan(
-			&r.first, &r.start, &r.last, &r.end, &earliest, &data, &originals)
+		err := tx.QueryRow(ctx, `select a.received_at,a.event_id,b.received_at,b.event_id,a.data,b.data,b.originals`+ends, id).Scan(
+			&r.first.at, &r.first.id, &r.last.at, &r.last.id, &earliest, &data, &originals)
 		if errors.Is(err, pgx.ErrNoRows) {
-			continue
+			delete(results, id)
+			return nil
 		}
 		if err != nil {
 			return err
 		}
-		p, err := events.Stored(ctx, data, originals)
-		if err != nil {
-			return err
+		prior := results[id]
+		r.summary, r.version = prior.summary, prior.version
+		// A busy issue usually has a newer local event by now. Only defer
+		// if refreshing a changed endpoint would need storage under lock.
+		if r.last != prior.last {
+			if locked && archive.Archived(data) {
+				return pgx.ErrNoRows
+			}
+			p, err := events.Stored(ctx, data, originals)
+			if err != nil {
+				return err
+			}
+			r.summary = p.Summary()
 		}
-		start, err := events.Stored(ctx, earliest, nil)
-		if err != nil {
-			return err
-		}
-		r.summary = p.Summary()
-		if version := string(start.Release); releases.ValidVersion(version) {
-			r.version = version
+		if r.first != prior.first {
+			if locked && archive.Archived(earliest) {
+				return pgx.ErrNoRows
+			}
+			start, err := events.Stored(ctx, earliest, nil)
+			if err != nil {
+				return err
+			}
+			r.version = string(start.Release)
+			if !releases.ValidVersion(r.version) {
+				r.version = ""
+			}
 		}
 		results[id] = r
+		return nil
+	}
+	for _, id := range []int64{source, dest} {
+		if err := read(id, false); err != nil {
+			return err
+		}
 	}
 	if err := lockPair(ctx, tx, source, dest); err != nil {
 		return err
 	}
 	for _, id := range []int64{source, dest} {
-		var now span
-		r, exists := results[id]
-		err := tx.QueryRow(ctx, positions+ends, id).Scan(&now.first, &now.start, &now.last, &now.end)
-		if errors.Is(err, pgx.ErrNoRows) && !exists {
-			continue
-		}
-		if err != nil {
+		if err := read(id, true); err != nil {
 			return err
 		}
-		if !exists || now != r.span {
-			return pgx.ErrNoRows // Roll back and resume the move on the next tick.
+		r, exists := results[id]
+		if !exists {
+			continue
 		}
 		s := r.summary
-		_, err = tx.Exec(ctx, `update issues i set first_seen=$2,last_seen=$3,title=$4,culprit=$5,level=$6,search=$7,
+		_, err := tx.Exec(ctx, `update issues i set first_seen=$2,last_seen=$3,title=$4,culprit=$5,level=$6,search=$7,
 			first_release_id=(select r.id from releases r join projects p on p.organization_id=r.organization_id where p.id=i.project_id and r.version=$8)
-			where i.id=$1`, id, r.first, r.last, s.Title, s.Culprit, s.Level, s.Search, r.version)
+			where i.id=$1`, id, r.first.at, r.last.at, s.Title, s.Culprit, s.Level, s.Search, r.version)
 		if err != nil {
 			return err
 		}

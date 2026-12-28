@@ -19,8 +19,10 @@ import (
 
 // Zstandard frames never start with FS01. The reference includes everything
 // needed to authenticate a single read, even on a busy database connection.
+func Archived(data []byte) bool { return bytes.HasPrefix(data, []byte("FS01")) }
+
 func Resolve(ctx context.Context, data, originals []byte) ([]byte, []byte, error) {
-	if !bytes.HasPrefix(data, []byte("FS01")) {
+	if !Archived(data) {
 		return data, originals, nil
 	}
 	if len(data) == 52 {
