@@ -1,0 +1,32 @@
+# Operators
+
+Open **Operator** from the main navigation or the page for accounts without an organization. **System** shows the version, UTC server time zone, whether users can register, whether anyone can create organizations, mail configuration status, archive type and MFA key status. Self-registration is closed. These are read-only settings for the replica that answered.
+
+The person who completes setup becomes the first operator. An organization owner has no instance privileges by virtue of ownership. Operators can create organizations in the browser even when `ENABLE_ORGANIZATION_CREATION=false`. API tokens never grant operator privileges or this exemption. To read projects or issues, operators need membership and the usual team access.
+
+## Manage accounts
+
+Choose **Users**. Search by part of an email address or name, then press Enter. Use **Next** and **Previous** to browse 50 results at a time. Verify the address before choosing **Make operator** or **Remove operator access**. You cannot suspend yourself. Keep at least one active operator. For any operator change, including membership edits, sign in within the last three hours. Log out and sign in again if prompted.
+
+**Suspend** ends all sessions, pending password logins and password links. It blocks password, passkey and personal API token access on every upgraded replica. **Restore** requires a fresh browser login. Unrevoked tokens work again immediately, so revoke any compromised tokens. The password, enrolled factors, operator flag, memberships and assignments stay in place. Invitations from a suspended user cannot be previewed or accepted. Members shows that a new link is needed. An active manager can replace the link. Restoring the inviter re-enables an unexpired, unreplaced link if their role still allows the invitation. A suspended recipient cannot join or register again with the same address. DSNs still accept events. Alert destinations are explicit addresses or webhooks. Edit the alert rule separately if delivery must stop.
+
+Choose **Organizations** and search by name or slug. Open an organization to change roles or remove members. The [owner rules](organizations.md#members-and-roles) apply, including the ban on changing your own role. A suspended owner or manager still counts toward the minimum. If the only manager or owner is suspended, restore them or promote another existing member before removing them. Suspension alone does not transfer ownership.
+
+## Upgrade and recovery
+
+All earlier releases created the first user and first organization in one transaction. The upgrade compares their original creation timestamps and checks that exactly one user matches. Email, name, slug and later ownership changes do not affect the choice. If the records are missing or ambiguous, the upgrade grants no access. Verify the intended active account independently and run:
+
+```sh
+docker compose exec failsafe /failsafe make-operator person@example.org
+```
+
+The command also works if the original operator loses access. It does not restore a suspended user. Reload the browser to see **Operator**.
+
+Drain old replicas before using suspension. An old process can still accept passwords and tokens and issue sessions without checking suspension. New replicas reject those sessions while suspended and clear them on restore. An old process that completes initial setup during rollout still creates an operator.
+
+PostgreSQL records successful changes in `operator_audit` in the same transaction. `actor_id` identifies the acting user. A null actor denotes setup, upgrade or a container command (`make-operator`, `remove-mfa`, `password-link`). `target_id` identifies the affected user. `organization_id` records the organization for membership changes and creation by exemption. IDs survive deletion. To review recent changes:
+
+```sql
+select occurred_at, actor_id, action, target_id, organization_id
+from operator_audit order by id desc limit 50;
+```

@@ -16,15 +16,17 @@ import (
 // PasswordLink replaces any outstanding link. Fragments stay out of HTTP requests.
 func (s *Service) PasswordLink(ctx context.Context, email string) (string, error) {
 	token := NewToken()
-	tag, err := s.db.Exec(ctx, `insert into password_links(user_id, token_hash, expires_at)
-		select id, $2, now() + interval '1 hour' from users where lower(email) = lower($1) for update
-		on conflict (user_id) do update set token_hash = excluded.token_hash, expires_at = excluded.expires_at`,
-		strings.TrimSpace(email), hashToken(token))
+	var id int64
+	err := s.db.QueryRow(ctx, `with link as (insert into password_links(user_id, token_hash, expires_at)
+		select id, $2, now() + interval '1 hour' from users where lower(email) = lower($1) and not suspended for update
+		on conflict (user_id) do update set token_hash = excluded.token_hash, expires_at = excluded.expires_at returning user_id)
+		insert into operator_audit(action,target_id) select 'password-link',user_id from link returning id`,
+		strings.TrimSpace(email), hashToken(token)).Scan(&id)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return "", errors.New("no user with that email address")
+	}
 	if err != nil {
 		return "", err
-	}
-	if tag.RowsAffected() == 0 {
-		return "", errors.New("no user with that email address")
 	}
 	return "/reset-password#" + token, nil
 }
@@ -65,7 +67,7 @@ func (s *Service) changePassword(w http.ResponseWriter, r *http.Request) error {
 	var old, email, name string
 	if member == nil {
 		err := s.db.QueryRow(ctx, `select u.id, u.email, u.name from password_links l join users u on u.id=l.user_id
-			where l.token_hash=$1 and l.expires_at>now()`, hashToken(input.Token)).Scan(&id, &email, &name)
+			where not u.suspended and l.token_hash=$1 and l.expires_at>now()`, hashToken(input.Token)).Scan(&id, &email, &name)
 		if errors.Is(err, pgx.ErrNoRows) {
 			return invalid
 		}
@@ -99,7 +101,9 @@ func (s *Service) changePassword(w http.ResponseWriter, r *http.Request) error {
 	err = pgx.BeginFunc(ctx, s.db, func(tx pgx.Tx) error {
 		// Serialize with logins and link issuance. Recheck the credential after waiting.
 		var current string
-		if err := tx.QueryRow(ctx, "select password_hash from users where id=$1 for update", id).Scan(&current); err != nil {
+		if err := tx.QueryRow(ctx, "select password_hash from users where id=$1 and not suspended for update", id).Scan(&current); errors.Is(err, pgx.ErrNoRows) {
+			return invalid
+		} else if err != nil {
 			return err
 		}
 		if member == nil {

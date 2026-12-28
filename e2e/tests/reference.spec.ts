@@ -1,3 +1,6 @@
+// GlitchTip 7 delegates instance administration to Django and exposes public
+// settings. Failsafe uses session-only operator pages and a fixed state summary.
+// An ordinary bearer token never inherits the operator creation exemption.
 import { readFile } from "node:fs/promises";
 import { corpus, envelope, newId, post, replay } from "../corpus.ts";
 import { createProject, createToken, dsnFor, expect, listIssues, logIn, owner, setUp, test, until } from "../harness.ts";

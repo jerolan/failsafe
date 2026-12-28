@@ -72,6 +72,8 @@ function changes() {
   for (const path of ["/internal/reset-password", "/api/0/users/me", "/api/0/users/me/password"]) add("PUT", path);
   for (const path of ["/internal/keys/start", "/internal/keys", "/internal/login/key", "/internal/passkey/start", "/internal/passkey"]) add("POST", path);
   add("PUT DELETE", "/internal/keys/{key}");
+  add("PUT", "/internal/operator/users/{user}");
+  add("PUT DELETE", "/internal/operator/organizations/{organization}/members/{member}");
   add("POST", "/internal/mfa/setup");
   add("POST", "/_allauth/browser/v1/auth/2fa/authenticate");
   add("POST DELETE", "/_allauth/browser/v1/account/authenticators/totp");

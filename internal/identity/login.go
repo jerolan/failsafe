@@ -21,7 +21,7 @@ func (s *Service) beginLogin(w http.ResponseWriter, r *http.Request, id int64, h
 	err := pgx.BeginFunc(ctx, s.db, func(tx pgx.Tx) error {
 		// Recheck the password after waiting, then read factors in a fresh
 		// statement so concurrent enrollment cannot be missed.
-		tag, err := tx.Exec(ctx, "select id from users where id=$1 and password_hash=$2 for update", id, hash)
+		tag, err := tx.Exec(ctx, "select id from users where id=$1 and password_hash=$2 and not suspended for update", id, hash)
 		if err != nil {
 			return err
 		}
@@ -76,7 +76,7 @@ func (s *Service) finishLogin(w http.ResponseWriter, r *http.Request) error {
 		var id int64
 		var hash string
 		err := tx.QueryRow(ctx, `select u.id,u.password_hash from users u join pending_logins p on p.user_id=u.id
-			where p.token_hash=$1 for update of u`, challenge).Scan(&id, &hash)
+			where p.token_hash=$1 and not u.suspended for update of u`, challenge).Scan(&id, &hash)
 		if errors.Is(err, pgx.ErrNoRows) {
 			return expired
 		}

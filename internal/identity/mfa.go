@@ -213,6 +213,9 @@ func (s *Service) RemoveMFA(ctx context.Context, email string) error {
 		}
 		_, err = tx.Exec(ctx, `with pending as (delete from pending_logins where user_id=$1),
 			links as (delete from password_links where user_id=$1) delete from sessions where user_id=$1`, id)
-		return err
+		if err != nil {
+			return err
+		}
+		return audit(ctx, tx, 0, "remove-mfa", id, 0)
 	})
 }

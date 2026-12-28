@@ -44,6 +44,7 @@ test("axe finds no accessibility problem on any screen", async ({ server, page, 
     found.push(...await check(page, name));
   };
   for (const path of ["/issues", "/projects", "/feedback", "/alerts", "/releases", "/usage"]) await visit(path, `empty ${path}`);
+  for (const path of ["/operator", "/operator/users", "/operator/organizations", "/operator/organizations/1"]) await visit(path);
   await visit("/reset-password#sample");
   const invitation = await page.request.post(server.url + "/internal/members", { data: { email: "guest@example.com", orgRole: "member" } });
   const { hash } = new URL((await invitation.json()).inviteLink);

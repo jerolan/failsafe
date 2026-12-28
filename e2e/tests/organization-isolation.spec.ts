@@ -99,6 +99,12 @@ function decisions() {
   return probes;
 }
 
+// Instance-wide routes use explicit operator authorization (operator.spec.ts).
+const operatorRoutes = [
+  "GET /internal/operator/system", "GET /internal/operator/users", "GET /internal/operator/organizations",
+  "PUT /internal/operator/users/{user}", "GET /internal/operator/organizations/{organization}/members",
+  "PUT /internal/operator/organizations/{organization}/members/{member}", "DELETE /internal/operator/organizations/{organization}/members/{member}",
+];
 const noObject = [
   "POST /internal/members", `POST ${org}/members`, "POST /internal/invitation",
   "GET /api/0/accept/{member}/{token}", "POST /api/0/accept/{member}/{token}",
@@ -128,7 +134,7 @@ for (const closed of [false, true]) test(closed ? "each route isolates closed pr
   test.setTimeout(120_000);
   const probes = decisions();
   const registered = execFileSync("go", ["run", "./routes"], { cwd: new URL("../", import.meta.url), encoding: "utf8" });
-  expect([...noObject, ...probes.map(p => `${p.method} ${p.path}`)].sort()).toEqual([...new Set(registered.trim().split(/\r?\n/))].sort());
+  expect([...operatorRoutes, ...noObject, ...probes.map(p => `${p.method} ${p.path}`)].sort()).toEqual([...new Set(registered.trim().split(/\r?\n/))].sort());
 
   const server = await Server.start(database, { env: { ENABLE_ORGANIZATION_CREATION: "true" } });
   const session = await setUp(server);

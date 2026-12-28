@@ -97,10 +97,10 @@ func (s *Service) verifyPasskey(ctx context.Context, tx pgx.Tx, state wa.Session
 		return 0, nil
 	}
 	// Resolve the account once and lock it before re-reading the credential.
-	// Future account status checks belong here, alongside the handle check.
+	// A suspension that won the lock invalidates even a signed response.
 	var id int64
 	err = tx.QueryRow(ctx, `select u.id from users u join authenticators a on a.user_id=u.id
-		where a.kind='webauthn' and a.passkey and a.credential_id=$1 and u.webauthn_handle=$2 for update of u`,
+		where not u.suspended and a.kind='webauthn' and a.passkey and a.credential_id=$1 and u.webauthn_handle=$2 for update of u`,
 		[]byte(parsed.RawID), parsed.Response.UserHandle).Scan(&id)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return 0, nil

@@ -42,12 +42,12 @@ func main() {
 		err = serve()
 	case "healthcheck":
 		err = healthcheck()
-	case "password-link", "remove-mfa":
+	case "password-link", "remove-mfa", "make-operator":
 		err = accountCommand()
 	case "version":
 		fmt.Println(version)
 	default:
-		err = fmt.Errorf("unknown command %q. Use serve, password-link, remove-mfa, healthcheck, or version", command)
+		err = fmt.Errorf("unknown command %q. Use serve, make-operator, password-link, remove-mfa, healthcheck, or version", command)
 	}
 	if err != nil {
 		fmt.Fprintln(os.Stderr, "failsafe:", err)
@@ -71,6 +71,9 @@ func accountCommand() error {
 	}
 	defer pool.Close()
 	accounts := identity.New(pool, cfg.URL, cfg.MFAKey, false)
+	if os.Args[1] == "make-operator" {
+		return accounts.MakeOperator(ctx, os.Args[2])
+	}
 	if os.Args[1] == "remove-mfa" {
 		return accounts.RemoveMFA(ctx, os.Args[2])
 	}
@@ -107,6 +110,15 @@ func serve() error {
 	defer store.Close()
 
 	identities := identity.New(pool, cfg.URL, cfg.MFAKey, cfg.EnableOrganizationCreation)
+	kind := "off"
+	if age > 0 {
+		kind = "filesystem"
+		if os.Getenv("ARCHIVE_S3_BUCKET") != "" {
+			kind = "s3"
+		}
+	}
+	identities.System = identity.SystemInfo{Version: version, Timezone: "UTC", Creation: cfg.EnableOrganizationCreation,
+		Mail: cfg.Email != nil, Archive: kind, MFA: cfg.MFAKey != ""}
 	identities.Mailer = cfg.Email
 	setupCode, err := identities.SetupCode(ctx)
 	if err != nil {
