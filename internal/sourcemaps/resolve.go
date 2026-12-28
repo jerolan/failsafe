@@ -185,15 +185,17 @@ func (s *Service) locate(ctx context.Context, project int64, release, dist strin
 				select from release_projects rp join active_projects owner on owner.id = rp.project_id where rp.release_id = r.id
 			)
 		), found as (
-			select n.* from source_names n where n.release_id = (select id from released) and n.base = any($4)
+			select n.* from source_names n where n.release_id = (select id from released) and n.base = any($4) and ($1=any(n.upload_projects) or (n.upload_projects is null and exists (select from release_projects where release_id=n.release_id and project_id=$1)))
 		)
 		select file_id, debug_id, dist, name, map_name, is_map from source_names
 		where organization_id = (select organization_id from active_projects where id = $1) and debug_id = any($2)
+			and ($1=any(upload_projects) or (upload_projects is null and (select open_membership from organizations where id=organization_id)))
 		union all
 		select file_id, debug_id, dist, name, map_name, is_map from found
 		union
 		select n.file_id, n.debug_id, n.dist, n.name, n.map_name, n.is_map from found f
-		join source_names n on n.release_id = f.release_id and n.dist = f.dist and n.name = f.map_name`,
+		join source_names n on n.release_id = f.release_id and n.dist = f.dist and n.name = f.map_name
+		where n.upload_projects is null or $1=any(n.upload_projects)`,
 		project, ids, release, bases)
 	if err != nil {
 		return err

@@ -294,7 +294,7 @@ func (s *Service) deploy(w http.ResponseWriter, r *http.Request) error {
 	), links as (
 		insert into deploy_projects (deploy_id, project_id)
 		select d.id, p.id from added d join release_projects rp on d.release_id = rp.release_id
-		join active_projects p on p.id = rp.project_id where $7::text[] is null or p.slug = any($7)
+		join `+identity.Projects(r.Context())+` p on p.id = rp.project_id where $7::text[] is null or p.slug = any($7)
 	) select `+deployJSON+` from added d`,
 		release.ID, in.Environment, in.Name, in.URL, in.DateStarted, in.DateFinished, []string(in.Projects)).Scan(&result)
 	if errors.Is(err, pgx.ErrNoRows) {

@@ -431,17 +431,17 @@ func (s *Service) store(ctx context.Context, to target, file *chunkReader) error
 		for _, n := range all {
 			if n.debugID == nil {
 				batch.Queue(`
-					insert into source_names (file_id, organization_id, is_map, release_id, dist, name, map_name) values ($1, $2, $3, $4, $5, $6, $7)
+					insert into source_names (file_id, organization_id, is_map, release_id, dist, name, map_name, upload_projects) values ($1, $2, $3, $4, $5, $6, $7, $8)
 					on conflict (release_id, dist, name) where release_id is not null
-					do update set uploaded_at = now(), file_id = excluded.file_id, is_map = excluded.is_map, map_name = excluded.map_name`,
-					n.file, to.organizationID, n.isMap, releaseID, n.dist, n.name, n.mapName)
+					do update set uploaded_at = now(), file_id = excluded.file_id, is_map = excluded.is_map, map_name = excluded.map_name, upload_projects = excluded.upload_projects`,
+					n.file, to.organizationID, n.isMap, releaseID, n.dist, n.name, n.mapName, to.projects)
 				continue
 			}
 			batch.Queue(`
-				insert into source_names (file_id, organization_id, is_map, debug_id, name, map_name) values ($1, $2, $3, $4, $5, $6)
+				insert into source_names (file_id, organization_id, is_map, debug_id, name, map_name, upload_projects) values ($1, $2, $3, $4, $5, $6, $7)
 				on conflict (organization_id, debug_id, is_map) where debug_id is not null
-				do update set file_id = excluded.file_id, name = excluded.name, map_name = excluded.map_name`,
-				n.file, to.organizationID, n.isMap, n.debugID, n.name, n.mapName)
+				do update set file_id = excluded.file_id, name = excluded.name, map_name = excluded.map_name, upload_projects = excluded.upload_projects`,
+				n.file, to.organizationID, n.isMap, n.debugID, n.name, n.mapName, to.projects)
 		}
 		return tx.SendBatch(ctx, batch).Close()
 	})

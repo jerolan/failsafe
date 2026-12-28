@@ -17,6 +17,7 @@ import (
 // RegisterPublic adds the routes of the Sentry API.
 func (s *Service) RegisterPublic(mux httpapi.Registrar, identities *identity.Service) {
 	s.settings(mux, identities)
+	identities.Public(mux, "POST /api/0/teams/{org}/{team}/projects/", identity.WriteProjects, s.create)
 	identities.Public(mux, "GET /api/0/organizations/{org}/environments/", identity.ReadOrganization, s.organizationEnvironments)
 	identities.Public(mux, "GET /api/0/organizations/{org}/projects/", identity.ReadProjects, s.listPublic)
 	identities.Public(mux, "GET /api/0/projects/{org}/{project}/", identity.ReadProjects, RedirectMoved(s.db, s.getPublic))
@@ -33,7 +34,7 @@ func Resolve(ctx context.Context, db *pgxpool.Pool, organizationID int64, names 
 	}
 	rows, err := db.Query(ctx, `
 		select p.id from unnest($2::text[]) as wanted (name), lateral (
-			select id from active_projects where organization_id = $1 and (slug = wanted.name or id::text = wanted.name or id = (
+			select id from `+identity.Projects(ctx)+` where organization_id = $1 and (slug = wanted.name or id::text = wanted.name or id = (
 				select project_id from project_aliases where organization_id = $1 and slug = wanted.name
 			)) order by slug = wanted.name desc, id::text = wanted.name desc limit 1
 		) p`, organizationID, known)
@@ -52,9 +53,9 @@ func RedirectMoved(db *pgxpool.Pool, next httpapi.Handler) httpapi.Handler {
 			return next(w, r)
 		}
 		var slug string
-		err := db.QueryRow(r.Context(), `select p.slug from project_aliases a join active_projects p on p.id = a.project_id
+		err := db.QueryRow(r.Context(), `select p.slug from project_aliases a join `+identity.Projects(r.Context())+` p on p.id = a.project_id
 			where a.organization_id = $1 and a.slug = $2 and not exists (
-				select from active_projects where organization_id = $1 and (slug = $2 or id::text = $2)
+				select from `+identity.Projects(r.Context())+` where organization_id = $1 and (slug = $2 or id::text = $2)
 			)`, identity.From(r.Context()).Organization.ID, name).Scan(&slug)
 		if errors.Is(err, pgx.ErrNoRows) {
 			return next(w, r)
@@ -93,16 +94,16 @@ func public(p Project) map[string]any {
 	}
 	return map[string]any{
 		"id": strconv.FormatInt(p.ID, 10), "name": p.Name, "slug": p.Slug, "platform": platform, "dateCreated": p.CreatedAt,
-		"firstEvent": p.FirstEventAt, "status": "active", "hasAccess": true, "isMember": true, "isBookmarked": false,
+		"firstEvent": p.FirstEventAt, "status": "active", "hasAccess": true, "isMember": p.IsMember, "isBookmarked": false,
 		"dataScrubber": p.DataScrubber, "dataScrubberDefaults": p.DataScrubberDefaults,
 		"safeFields": p.SafeFields, "sensitiveFields": p.SensitiveFields,
 		"scrubEmails": p.ScrubEmails, "scrubIPAddresses": p.ScrubIPAddresses,
-		"isInternal": false, "isPublic": false, "features": []string{}, "teams": []string{},
+		"isInternal": false, "isPublic": false, "features": []string{}, "teams": p.Teams,
 	}
 }
 
 func (s *Service) listPublic(w http.ResponseWriter, r *http.Request) error {
-	rows, err := s.db.Query(r.Context(), selectProject+" order by lower(p.name), p.id", identity.From(r.Context()).Organization.ID)
+	rows, err := s.db.Query(r.Context(), selectProject(r.Context())+" order by lower(p.name), p.id", identity.From(r.Context()).Organization.ID)
 	if err != nil {
 		return err
 	}
@@ -123,7 +124,7 @@ func (s *Service) getPublic(w http.ResponseWriter, r *http.Request) error {
 		return err
 	}
 	organization := identity.From(r.Context()).Organization
-	rows, err := s.db.Query(r.Context(), selectProject+" and p.id = $2", organization.ID, id)
+	rows, err := s.db.Query(r.Context(), selectProject(r.Context())+" and p.id = $2", organization.ID, id)
 	if err != nil {
 		return err
 	}

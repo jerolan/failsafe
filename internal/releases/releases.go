@@ -113,18 +113,27 @@ func public(release Release) any {
 	}
 }
 
-const selectReleases = `
+func visibleDeploy(ctx context.Context) string {
+	if identity.From(ctx).Global() {
+		return "true"
+	}
+	return `exists (select from deploy_projects dp join ` + identity.Projects(ctx) + ` p on p.id=dp.project_id where dp.deploy_id=d.id)`
+}
+
+func selectReleases(ctx context.Context) string {
+	return `
 	select r.id, r.version, r.ref, r.created_at, r.released_at, (
 		select coalesce(json_agg(json_build_object('name', p.name, 'slug', p.slug) order by lower(p.name), p.id), '[]')
-		from release_projects rp join active_projects p on p.id = rp.project_id where rp.release_id = r.id
+		from release_projects rp join ` + identity.Projects(ctx) + ` p on p.id = rp.project_id where rp.release_id = r.id
 	), r.status,
 	(select count(*) from release_commits where release_id = r.id),
-	(select count(*) from deploys where release_id = r.id),
-	(` + deployQuery + ` where d.release_id = r.id order by d.id desc limit 1),
+	(select count(*) from deploys d where d.release_id = r.id and ` + visibleDeploy(ctx) + `),
+	(` + deployQuery + ` where d.release_id = r.id and ` + visibleDeploy(ctx) + ` order by d.id desc limit 1),
 	(` + commitQuery + ` where c.release_id = r.id and position = 0)
 	from releases r where r.organization_id = $1 and exists (
-		select from release_projects rp join active_projects p on p.id = rp.project_id where rp.release_id = r.id
+		select from release_projects rp join ` + identity.Projects(ctx) + ` p on p.id = rp.project_id where rp.release_id = r.id
 	) `
+}
 
 const inProjects = "exists (select from release_projects rp where rp.release_id = r.id and rp.project_id = any($2)) "
 
@@ -134,13 +143,13 @@ func (s *Service) find(r *http.Request) (Release, error) {
 	if !ValidVersion(version) {
 		return Release{}, httpapi.ErrNotFound
 	}
-	query, args := selectReleases+"and r.version = $2", []any{identity.From(r.Context()).Organization.ID, version}
+	query, args := selectReleases(r.Context())+"and r.version = $2", []any{identity.From(r.Context()).Organization.ID, version}
 	if r.PathValue("project") != "" {
 		project, err := projects.InPath(r, s.db)
 		if err != nil {
 			return Release{}, err
 		}
-		query, args = selectReleases+"and "+inProjects+"and r.version = $3", []any{args[0], []int64{project}, version}
+		query, args = selectReleases(r.Context())+"and "+inProjects+"and r.version = $3", []any{args[0], []int64{project}, version}
 	}
 	rows, err := s.db.Query(r.Context(), query, args...)
 	if err != nil {
@@ -254,6 +263,18 @@ func ensure(ctx context.Context, tx pgx.Tx, organizationID int64, in input, proj
 	if err != nil {
 		return 0, err
 	}
+	// A caller cannot attach a visible project to a hidden release to read its files.
+	if m := identity.From(ctx); m != nil && !m.Global() {
+		var hidden bool
+		err = tx.QueryRow(ctx, `select exists(select from release_projects where release_id=$1)
+			and not exists(select from release_projects rp join `+identity.Projects(ctx)+` p on p.id=rp.project_id where release_id=$1)`, id).Scan(&hidden)
+		if err != nil {
+			return 0, err
+		}
+		if hidden {
+			return 0, httpapi.ErrNotFound
+		}
+	}
 	return id, addProjects(ctx, tx, id, projects)
 }
 
@@ -310,7 +331,7 @@ func addProjects(ctx context.Context, tx pgx.Tx, releaseID int64, ids []int64) e
 }
 
 func (s *Service) answer(w http.ResponseWriter, r *http.Request, status int, version string) error {
-	rows, err := s.db.Query(r.Context(), selectReleases+"and r.version = $2", identity.From(r.Context()).Organization.ID, version)
+	rows, err := s.db.Query(r.Context(), selectReleases(r.Context())+"and r.version = $2", identity.From(r.Context()).Organization.ID, version)
 	if err != nil {
 		return err
 	}
@@ -362,7 +383,7 @@ type page struct {
 
 // page reads the list. If the filter is nil, it contains all projects.
 func (s *Service) page(r *http.Request, filter []int64, after, before string, size int) (page, error) {
-	query, args := selectReleases, []any{identity.From(r.Context()).Organization.ID}
+	query, args := selectReleases(r.Context()), []any{identity.From(r.Context()).Organization.ID}
 	if filter != nil {
 		query, args = query+"and "+inProjects, append(args, filter)
 	}

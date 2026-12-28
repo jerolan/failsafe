@@ -44,6 +44,7 @@ func New(db *pgxpool.Pool, publicURL string, creation bool) *Service {
 
 // Member is the person who makes a request, in their organization.
 type Member struct {
+	OpenMembership bool `json:"openMembership"`
 	ID           int64        `json:"-"`
 	Scopes       []string     `json:"scopes"`
 	Assignable   []string     `json:"assignable"`
@@ -119,15 +120,15 @@ func (s *Service) member(r *http.Request) (*Member, error) {
 	}
 	var m Member
 	err = s.db.QueryRow(r.Context(), `
-		select coalesce(o.membership,0), u.id, u.email, u.name, coalesce(o.role,''), coalesce(o.id,0), coalesce(o.name,''), coalesce(o.slug,'')
+		select coalesce(o.open_membership,false), coalesce(o.membership,0), u.id, u.email, u.name, coalesce(o.role,''), coalesce(o.id,0), coalesce(o.name,''), coalesce(o.slug,'')
 		from sessions s join users u on u.id = s.user_id
 		left join lateral (
-			select o.id, o.name, o.slug, m.role, m.id as membership from members m join organizations o on o.id = m.organization_id
+			select o.id, o.name, o.slug, o.open_membership, m.role, m.id as membership from members m join organizations o on o.id = m.organization_id
 			where m.user_id = u.id and ($2 = '' or o.slug = $2 or o.id = (select organization_id from organization_aliases where slug = $2))
 			order by m.created_at, o.id limit 1
 		) o on true
 		where s.token_hash = $1 and s.expires_at > now()`, hashToken(cookie.Value), slug).
-		Scan(&m.ID, &m.UserID, &m.Email, &m.Name, &m.Role, &m.Organization.ID, &m.Organization.Name, &m.Organization.Slug)
+		Scan(&m.OpenMembership, &m.ID, &m.UserID, &m.Email, &m.Name, &m.Role, &m.Organization.ID, &m.Organization.Name, &m.Organization.Slug)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return nil, nil
 	}

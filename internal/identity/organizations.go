@@ -43,7 +43,7 @@ func (s *Service) destination(r *http.Request, user int64) (string, error) {
 	}
 	var slug string
 	err := s.db.QueryRow(r.Context(), `select o.slug from members m join organizations o on o.id = m.organization_id
-		join active_projects p on p.organization_id = o.id where m.user_id = $1 and `+predicate+` order by m.created_at, o.id limit 1`, user, value).Scan(&slug)
+		join active_projects p on p.organization_id = o.id where m.user_id = $1 and `+canSeeProject+` and `+predicate+` order by m.created_at, o.id limit 1`, user, value).Scan(&slug)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return "", nil
 	}
@@ -56,7 +56,10 @@ func (s *Service) saveOrganization(w http.ResponseWriter, r *http.Request) error
 	if create && !s.creation {
 		return httpapi.Fail(403, "Organization creation is not open")
 	}
-	var input struct{ Name, Slug *string }
+	var input struct {
+		Name, Slug *string
+		OpenMembership *bool
+	}
 	if err := httpapi.Read(w, r, &input); err != nil {
 		return err
 	}
@@ -103,7 +106,7 @@ func (s *Service) saveOrganization(w http.ResponseWriter, r *http.Request) error
 					return err
 				}
 			}
-			if _, err := tx.Exec(ctx, "update organizations set name = $1, slug = $2 where id = $3", o.Name, slug, o.ID); err != nil {
+			if _, err := tx.Exec(ctx, "update organizations set name = $1, slug = $2, open_membership=coalesce($4,open_membership) where id = $3", o.Name, slug, o.ID, input.OpenMembership); err != nil {
 				return err
 			}
 		}
@@ -174,14 +177,14 @@ func chooseOrganizationSlug(ctx context.Context, tx pgx.Tx, o Organization, requ
 func organizationDetail(ctx context.Context, db queryer, user, id int64) (map[string]any, error) {
 	var name, slug, role string
 	var created time.Time
-	var projects []map[string]any
-	err := db.QueryRow(ctx, `select o.name, o.slug, o.created_at, m.role, coalesce((
-		select jsonb_agg(jsonb_build_object('id', p.id::text, 'name', p.name, 'slug', p.slug,
-			'platform', nullif(p.platform,''), 'dateCreated', p.created_at, 'firstEvent', p.first_event_at,
-			'hasAccess', true, 'isMember', true, 'teams', '[]'::jsonb) order by p.name, p.id)
-		from active_projects p where p.organization_id = o.id), '[]'::jsonb)
+	var open bool
+	var projects, teams []map[string]any
+	err := db.QueryRow(ctx, `select o.name, o.slug, o.created_at, m.role, o.open_membership, coalesce((
+		select jsonb_agg(`+projectJSON+` order by p.name, p.id)
+		from active_projects p where p.organization_id = o.id and `+canSeeProject+`), '[]'::jsonb),
+		coalesce((select jsonb_agg(`+teamJSON+` order by t.slug) from teams t where t.organization_id=o.id),'[]')
 		from organizations o join members m on m.organization_id = o.id
-		where m.user_id = $1 and o.id = $2`, user, id).Scan(&name, &slug, &created, &role, &projects)
+		where m.user_id = $1 and o.id = $2`, user, id).Scan(&name, &slug, &created, &role, &open, &projects, &teams)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return nil, httpapi.ErrNotFound
 	}
@@ -189,7 +192,8 @@ func organizationDetail(ctx context.Context, db queryer, user, id int64) (map[st
 		return nil, err
 	}
 	result := publicOrganization(id, name, slug, created)
+	result["openMembership"] = open
 	access := roleScopes[role]
-	result["access"], result["projects"], result["teams"] = access, projects, []string{}
+	result["access"], result["projects"], result["teams"] = access, projects, teams
 	return result, nil
 }
