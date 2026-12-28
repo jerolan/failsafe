@@ -80,7 +80,7 @@ function changes() {
   }
   add("POST", "/api/0/teams/{org}/{team}/projects", "admin");
   add("DELETE", "/internal/sessions/{id}");
-  for (const path of ["/internal/reset-password", "/api/0/users/me", "/api/0/users/me/password"]) add("PUT", path);
+  for (const path of ["/internal/reset-password", "/api/0/users/{account}", "/api/0/users/me/password"]) add("PUT", path);
   for (const path of ["/internal/keys/start", "/internal/keys", "/internal/login/key", "/internal/passkey/start", "/internal/passkey"]) add("POST", path);
   add("PUT DELETE", "/internal/keys/{key}");
   add("PUT", "/internal/operator/users/{user}");

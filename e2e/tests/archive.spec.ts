@@ -94,16 +94,17 @@ test("a verified day survives crashes, retries, late delivery and removal of the
 
 // Optional real-server exercise. The bucket is private; both addressing modes
 // must authenticate. No MinIO dependency for the ordinary test suite.
-test("S3 archive signs writes, reads and deletes", async ({ database, server }) => {
+for (const target of ["project", "organization"]) test(`S3 archive signs writes, reads and deletes of the ${target}`, async ({ database, server }) => {
   test.skip(!process.env.ARCHIVE_MINIO_IMAGE, "set ARCHIVE_MINIO_IMAGE to a MinIO image");
   const run = process.env.E2E_RUN!;
-  const name = `${run}-minio`;
+  const name = `${run}-minio-${target}`;
+  const host = `${target}.objects.test`;
   const dir = await mkdtemp(`${tmpdir()}/failsafe-e2e-s3-`);
   const secret = newId();
   try {
     await mkdir(`${dir}/cold`);
     await docker("run", "-d", "--name", name, "--label", `failsafe-e2e=${run}`, "--network", run,
-      "--network-alias", "objects.test", "--network-alias", "cold.objects.test", "-e", "MINIO_DOMAIN=objects.test",
+      "--network-alias", host, "--network-alias", `cold.${host}`, "-e", `MINIO_DOMAIN=${host}`,
       "-e", "MINIO_ROOT_USER=operator", "-e", `MINIO_ROOT_PASSWORD=${secret}`, "--user", `${process.getuid!()}:${process.getgid!()}`,
       "-v", `${dir}:/data`, "--entrypoint", "minio", process.env.ARCHIVE_MINIO_IMAGE!, "server", "/data").catch(() => {
         throw new Error("Cannot start the MinIO test container");
@@ -116,7 +117,7 @@ test("S3 archive signs writes, reads and deletes", async ({ database, server }) 
     await server.kill();
     await age(database);
     const settings = {
-      ARCHIVE_DAYS: "1", ARCHIVE_S3_ENDPOINT: "http://objects.test:9000", ARCHIVE_S3_REGION: "us-east-1",
+      ARCHIVE_DAYS: "1", ARCHIVE_S3_ENDPOINT: `http://${host}:9000`, ARCHIVE_S3_REGION: "us-east-1",
       ARCHIVE_S3_BUCKET: "cold", ARCHIVE_S3_PREFIX: "tenant/events", ARCHIVE_S3_ACCESS_KEY: "operator", ARCHIVE_S3_SECRET_KEY: secret,
     };
     await until("MinIO", async () => (await docker("logs", name)).includes("API:") || (await readdir(dir)).includes(".minio.sys"));
@@ -130,9 +131,20 @@ test("S3 archive signs writes, reads and deletes", async ({ database, server }) 
     const response = await fetch(`${reader.url}/internal/issues/${issue!.id}/events/${id}`, { headers: { cookie: session.cookie } });
     expect(response.status).toBe(200);
     expect(await response.text()).toContain("Payment failed");
-    const token = await createToken(reader, session, ["project:admin"]);
-    expect((await fetch(`${reader.url}/api/0/projects/acme/shop/`, { method: "DELETE", headers: { authorization: `Bearer ${token}` } })).status).toBe(204);
-    await until("project deleted", async () => await database.sql("select count(*) from events") === "0");
+    if (target === "project") {
+      const token = await createToken(reader, session, ["project:admin"]);
+      expect((await fetch(`${reader.url}/api/0/projects/acme/shop/`, { method: "DELETE", headers: { authorization: `Bearer ${token}` } })).status).toBe(204);
+    } else {
+      const deletion = await fetch(reader.url + "/internal/organization", {
+        method: "DELETE", headers: { ...session, "X-Organization": "acme" }, body: JSON.stringify({ name: "Acme" }),
+      });
+      expect(deletion.status).toBe(204);
+      expect(await database.sql("select count(*) from archive_objects")).not.toBe("0");
+      await database.sql("update organizations set delete_after=now()-interval '1 second'");
+      await reader.kill();
+      await reader.restart();
+    }
+    await until(`${target} deleted`, async () => await database.sql("select count(*) from events") === "0");
     await reader.kill();
     await reader.restart();
     await until("S3 deletion", async () => await database.sql("select count(*) from archive_objects") === "0");

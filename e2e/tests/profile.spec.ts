@@ -158,6 +158,17 @@ test("profile API and session revocation respect account boundaries without memb
   const expected = { name: "Independent", email: owner.email, hasPasswordAuth: true, options: { preferredTheme: "system" } };
   expect(await (await fetch(server.url + me, { headers })).json()).toMatchObject(expected);
   expect(await (await fetch(server.url + "/api/0/users/", { headers })).json()).toMatchObject([expected]);
+  const [mine, theirs] = await Promise.all([cookie, second].map(async cookie =>
+    `/api/0/users/${(await (await fetch(server.url + me, { headers: { cookie } })).json()).id}/`));
+  expect(mine).not.toBe(theirs);
+  for (const credentials of [headers, { cookie }] as Record<string, string>[]) {
+    expect(await (await fetch(server.url + mine, { headers: credentials })).json()).toMatchObject(expected);
+    expect((await fetch(server.url + theirs, { headers: credentials })).status).toBe(404);
+  }
+  expect((await put(server, cookie, mine!, { name: "By ID" })).status).toBe(200);
+  expect((await put(server, cookie, theirs!, { name: "Bad" })).status).toBe(404);
+  expect((await member(server, cookie)).name).toBe("By ID");
+  expect((await member(server, second)).name).not.toBe("Bad");
   expect((await fetch(server.url + me, { headers, method: "PUT", body: JSON.stringify({ name: "Bad" }) })).status).toBe(401);
   expect((await fetch(server.url + me, { headers: { cookie, origin: "https://other.example" }, method: "PUT", body: "{}" })).status).toBe(403);
 });

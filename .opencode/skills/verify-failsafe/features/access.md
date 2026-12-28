@@ -19,6 +19,8 @@ Open the server address. A new server shows "Set up Failsafe". A configured one 
 3. Select `Log out`. The heading `Log in to Failsafe` appears.
 4. Log in with the same email and password.
 
+5. While logged in, open an address that does not exist, such as `/nothing`. The heading `Page not found` appears, with a link to the start page.
+
 For work that only needs a session, `instance.sh setup` creates `owner@example.com` with the password `correct horse`, and organization `Acme`. It does not log in a browser.
 
 Automated proof: `cd e2e && npx playwright test access`.

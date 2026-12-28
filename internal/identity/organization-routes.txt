@@ -114,8 +114,8 @@ allow GET /api/0/teams/{org}/{team}/members
 allow GET /api/0/teams/{org}/{team}/projects
 allow POST /api/0/teams/{org}/{team}/projects
 deny GET /api/0/users
-deny GET /api/0/users/me
-onboard PUT /api/0/users/me
+deny GET /api/0/users/{account}
+onboard PUT /api/0/users/{account}
 deny PUT /api/0/users/me/password
 deny DELETE /api/0/users/{account}
 deny DELETE /api/0/users/{account}/emails
