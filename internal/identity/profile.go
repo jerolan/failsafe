@@ -3,6 +3,7 @@ package identity
 import (
 	"context"
 	"net/http"
+	"strconv"
 	"strings"
 	"time"
 	_ "time/tzdata"
@@ -42,7 +43,7 @@ func (s *Service) registerProfile(mux httpapi.Registrar) {
 	mux.Handle("POST "+authenticators+"/recovery-codes", s.account(s.manageMFA))
 	mux.Handle("POST /_allauth/browser/v1/auth/2fa/authenticate", http.NewCrossOriginProtection().Handler(httpapi.Handler(s.finishLogin)))
 	mux.Handle("POST /_allauth/browser/v1/account/password/change", s.account(s.changePassword))
-	for _, path := range []string{"GET /api/0/users/", "GET /api/0/users/me/"} {
+	for _, path := range []string{"GET /api/0/users/", "GET /api/0/users/{account}/"} {
 		s.Public(mux, path, "", s.profile)
 	}
 	for _, suffix := range []string{"", "/{$}"} {
@@ -55,7 +56,7 @@ func (s *Service) registerProfile(mux httpapi.Registrar) {
 		}
 		mux.Handle("POST /api/0/users/{account}/emails/confirm"+suffix, s.account(s.addresses))
 		mux.Handle("DELETE /api/0/users/{account}"+suffix, s.account(s.closeAccount))
-		mux.Handle("PUT /api/0/users/me"+suffix, s.account(s.profile))
+		mux.Handle("PUT /api/0/users/{account}"+suffix, s.account(s.profile))
 		mux.Handle("PUT /api/0/users/me/password"+suffix, s.account(s.changePassword))
 	}
 }
@@ -79,6 +80,9 @@ func (s *Service) profile(w http.ResponseWriter, r *http.Request) error {
 	m := From(r.Context())
 	var joined time.Time
 	var p preferences
+	if key := r.PathValue("account"); key != "" && key != "me" && key != strconv.FormatInt(m.UserID, 10) {
+		return httpapi.ErrNotFound
+	}
 	if r.Method == http.MethodPut {
 		var input struct {
 			Name    *string

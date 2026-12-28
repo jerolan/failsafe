@@ -136,7 +136,7 @@ type tokenKey struct{}
 // an ID, the member is in that organization.
 func (s *Service) Public(mux httpapi.Registrar, route, scope string, next httpapi.Handler) {
 	handler := httpapi.Handler(func(w http.ResponseWriter, r *http.Request) error {
-		if (route == "GET /api/0/users/me/" || route == "GET /api/0/users/") && r.Header.Get("Authorization") == "" {
+		if (route == "GET /api/0/users/{account}/" || route == "GET /api/0/users/") && r.Header.Get("Authorization") == "" {
 			s.account(next).ServeHTTP(w, r)
 			return nil
 		}
@@ -200,7 +200,7 @@ func (s *Service) Public(mux httpapi.Registrar, route, scope string, next httpap
 		if scope != "" && !teamScope && !memberScope && !orgRead && !slices.Contains(granted, scope) && !higherProjectScope(granted, scope) && !higherEventScope(granted, scope) {
 			return httpapi.Fail(http.StatusForbidden, fmt.Sprintf("The API token does not have the scope %s", scope))
 		}
-		if id == nil && route != "GET /api/0/organizations/" && route != "POST /api/0/organizations/" && route != "GET /api/0/" && route != "GET /api/0/users/me/" && route != "GET /api/0/users/" {
+		if id == nil && route != "GET /api/0/organizations/" && route != "POST /api/0/organizations/" && route != "GET /api/0/" && route != "GET /api/0/users/{account}/" && route != "GET /api/0/users/" {
 			return httpapi.ErrNotFound
 		}
 		if id != nil {
