@@ -1,0 +1,107 @@
+import { docker, expect, owner, Server, setUp, test, until } from "../harness.ts";
+import { queuedWrites } from "../queued-writes.ts";
+import { Smtp } from "../smtp.ts";
+
+const env = { ENABLE_USER_REGISTRATION: "true" };
+const user = { email: "new@example.org", password: "a purple bicycle" };
+const post = (s: Server, path: string, body: object, cookie = "", ip = "192.0.2.1", method = "POST") =>
+  fetch(`${s.url}/internal/${path}`, { method, headers: { cookie, "X-Forwarded-For": ip }, body: JSON.stringify(body) });
+const lock = "lock table users in share mode";
+
+test("upgrade stays closed, preserves access and leaves mailbox ownership unknown", async ({ database }) => {
+  // Last published image before registration.
+  const old = await Server.start(database, { image: "ghcr.io/jerolan/failsafe:5a9200c50a29fbb67421a73ea04800023b612c31" });
+  await setUp(old);
+  const s = await Server.start(database);
+  expect((await post(s, "register", user)).status).toBe(403);
+  expect((await post(s, "login", owner)).status).toBe(204);
+  expect(await database.sql("select email_confirmed from users")).toBe("f");
+});
+
+test("registration has no grants, no SMTP dependency and one shared IP budget", async ({ database, page }) => {
+  const a = await Server.start(database, { env });
+  expect((await post(a, "register", user)).status).toBe(403);
+  await setUp(a);
+  const b = await Server.start(database, { env });
+  await page.goto(a.url);
+  await page.getByRole("link", { name: "Register" }).click();
+  await page.getByLabel("Email", { exact: true }).fill(user.email);
+  await page.getByLabel("Password", { exact: true }).fill(user.password);
+  await page.getByRole("button", { name: "Register" }).click();
+  await expect(page.getByText("No organization yet")).toBeVisible();
+  await expect(page.getByText(/Email confirmation is unavailable/)).toBeVisible();
+  expect(await database.sql("select count(*) from members")).toBe("1");
+  for (let i = 1; i <= 10; i++) expect((await post(i % 2 ? b : a, "register", user, "", `192.0.2.${i}`)).status).toBe(i === 10 ? 429 : 400);
+});
+
+test("unique address serializes signup with signup and invitation", async ({ database }) => {
+  const a = await Server.start(database, { env });
+  const { cookie } = await setUp(a);
+  const b = await Server.start(database, { env });
+  const statuses = (responses: Response[]) => responses.map(r => r.status).sort();
+  expect(statuses(await queuedWrites(database, () => post(a, "register", user), () => post(b, "register", user), lock))).toEqual([204, 400]);
+  const email = "another@example.org";
+  const invite = await (await post(a, "members", { email, orgRole: "member" }, cookie)).json();
+  const token = new URL(invite.inviteLink).hash.slice(1);
+  const result = await queuedWrites(database, () => post(a, "register", { ...user, email }), () => post(b, "invitation", { ...user, email, token, acceptInvite: true }), lock);
+  expect([[204, 409], [200, 400]]).toContainEqual(statuses(result));
+  expect(await database.sql("select count(*) from users")).toBe("3");
+});
+
+test("SMTP links distinguish a copy, rotate, and confirm once across replicas", async ({ database, page }) => {
+  const smtp = await Smtp.start();
+  try {
+    const a = await Server.start(database, smtp.options(env));
+    const { cookie } = await setUp(a);
+    const b = await Server.start(database, smtp.options(env));
+    const registered = await post(a, "register", user);
+    const session = registered.headers.get("set-cookie")!.split(";")[0]!;
+    async function link(index: number, path: string) {
+      await until("message arrives", async () => smtp.mails.length > index);
+      const url = new URL(smtp.mails[index]!.mail.text!.match(/https?:\/\/\S+/)![0]);
+      expect(url.origin + url.pathname).toBe(`http://localhost:8000/${path}`);
+      await page.goto(a.url + pathWithHash(url));
+      await expect(page.getByRole("heading", { level: 1 })).toBeVisible();
+      return url.hash.slice(1);
+    }
+    const pathWithHash = (url: URL) => url.pathname + url.hash;
+    const original = await link(0, "confirm-email");
+    const confirm = (s: Server, token: string) => post(s, "confirm-email", { token });
+    const resend = () => post(a, "resend-confirmation", {}, session);
+    const race = await queuedWrites(database, resend, () => confirm(b, original));
+    expect(race.map(r => r.status)).toEqual([204, 400]);
+    const token = await link(1, "confirm-email");
+    expect((await queuedWrites(database, () => confirm(a, token), () => confirm(b, token))).map(r => r.status).sort()).toEqual([204, 400]);
+    const email = "guest@example.com";
+    const invitation = await (await post(a, "members", { email, orgRole: "member" }, cookie)).json();
+    const mailed = await link(2, "accept");
+    expect(invitation.inviteLink).not.toContain(mailed);
+    expect((await post(b, "invitation", { ...user, email, token: mailed, acceptInvite: true })).status).toBe(200);
+    expect(await database.sql("select count(*) from users where email_confirmed")).toBe("2");
+    const other = await post(a, "register", { ...user, email: "last@example.com" });
+    expect(other.status).toBe(204);
+    const last = await link(3, "confirm-email");
+    const suspended = await queuedWrites(database, () => post(a, "operator/users/4", { action: "suspend" }, cookie, "192.0.2.1", "PUT"), () => confirm(b, last));
+    expect(suspended.map(r => r.status)).toEqual([204, 400]);
+  } finally { await smtp.stop(); }
+});
+
+test("queued confirmation survives process death and expires after 48 hours", async ({ database }) => {
+  const smtp = await Smtp.start();
+  try {
+    smtp.refuse = () => 451;
+    const a = await Server.start(database, smtp.options(env));
+    await setUp(a);
+    await post(a, "register", user);
+    await until("attempt", async () => smtp.attempts.length > 0);
+    await docker("kill", a.container);
+    smtp.refuse = () => undefined;
+    await database.sql("update identity_mail set next_attempt_at=now()");
+    const b = await Server.start(database, smtp.options(env));
+    await until("retry", async () => smtp.mails.length > 0);
+    const token = smtp.mails[0]!.mail.text!.match(/#(\w+)/)![1];
+    expect(await database.sql("select round(extract(epoch from expires_at-now())/3600) from identity_mail")).toBe("48");
+    await database.sql("update identity_mail set expires_at=now()");
+    expect((await post(b, "confirm-email", { token })).status).toBe(400);
+  } finally { await smtp.stop(); }
+});

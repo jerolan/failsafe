@@ -46,6 +46,7 @@ test("axe finds no accessibility problem on any screen", async ({ server, page, 
   for (const path of ["/issues", "/projects", "/feedback", "/alerts", "/releases", "/usage"]) await visit(path, `empty ${path}`);
   for (const path of ["/operator", "/operator/users", "/operator/organizations", "/operator/organizations/1"]) await visit(path);
   await visit("/reset-password#sample");
+  await visit("/confirm-email#sample");
   const invitation = await page.request.post(server.url + "/internal/members", { data: { email: "guest@example.com", orgRole: "member" } });
   const { hash } = new URL((await invitation.json()).inviteLink);
   await visit("/accept" + hash, "invitation for another address");
@@ -71,7 +72,7 @@ test("axe finds no accessibility problem on any screen", async ({ server, page, 
   const latest = await (await fetch(`${server.url}/internal/issues/${issue.id}/events/latest`, { headers })).json();
   const values: Record<string, string> = { issue: String(issue.id), event: latest.id, slug: "shop", team: "acme", rule: String(rule.id) };
   const source = await readFile(new URL("../../web/src/App.tsx", import.meta.url), "utf8");
-  const routes = [...new Set([...source.matchAll(/<Route path="(\/[^"]+)"/g)].map(([, path]) => path!))].filter((path) => !["/setup", "/login"].includes(path));
+  const routes = [...new Set([...source.matchAll(/<Route path="(\/[^"]+)"/g)].map(([, path]) => path!))].filter((path) => !["/setup", "/login", "/register"].includes(path));
   expect(routes.length).toBeGreaterThan(15);
   for (const route of [...routes, "/alerts/new", "/nowhere"]) {
     const path = route.replace(/:(\w+)/g, (_, name: string) => values[name] ?? `missing-${name}`);
@@ -86,6 +87,10 @@ test("axe finds no accessibility problem on any screen", async ({ server, page, 
   await page.getByLabel("Password").press("Enter");
   await expect(page.getByRole("alert")).toBeVisible();
   found.push(...await check(page, "/login"));
+  const open = await Server.start(database, { env: { ENABLE_USER_REGISTRATION: "true" } });
+  await page.goto(open.url + "/register");
+  await expect(page.getByRole("heading", { name: "Register" })).toBeVisible();
+  found.push(...await check(page, "/register"));
   expect(found).toEqual([]);
 });
 

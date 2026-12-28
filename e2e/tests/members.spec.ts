@@ -56,7 +56,7 @@ function changes() {
   add("PUT DELETE", "/internal/alert-rules/{rule}");
   add("POST", "/internal/alert-tests");
   // These account operations do not require an organization role.
-  for (const path of ["/internal/setup", "/internal/login", "/internal/logout", "/internal/organizations", "/api/0/organizations", "/internal/tokens"]) add("POST", path);
+  for (const path of ["/internal/register", "/internal/confirm-email", "/internal/resend-confirmation", "/internal/setup", "/internal/login", "/internal/logout", "/internal/organizations", "/api/0/organizations", "/internal/tokens"]) add("POST", path);
   add("DELETE", "/internal/tokens/{id}");
   for (const [teams, team, people, projects] of [
     ["/internal/teams", "/internal/teams/{team}", "/internal/members", "/internal/projects/{project}"],
