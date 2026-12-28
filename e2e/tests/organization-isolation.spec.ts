@@ -89,6 +89,7 @@ function decisions() {
 const noObject = [
   // Account and user-scoped credentials (tokens belong to a user across organizations).
   "GET /internal/session", "POST /internal/login", "POST /internal/logout", "POST /internal/setup",
+  "POST /_allauth/browser/v1/account/password/change",
   "PUT /api/0/users/me", "PUT /api/0/users/me/password", "GET /api/0/users", "PUT /internal/reset-password",
   "GET /internal/sessions", "DELETE /internal/sessions/{id}",
   "GET /internal/tokens", "POST /internal/tokens", "DELETE /internal/tokens/{id}", "GET /api/0", "GET /api/0/users/me",
