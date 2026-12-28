@@ -1,7 +1,9 @@
 import { createProject, createToken, expect, logIn, owner, Server, setUp, test } from "../harness.ts";
 import { randomBytes } from "node:crypto";
+import { queuedWrites } from "../queued-writes.ts";
 import { otp } from "../otp.ts";
 
+const lockOrganization = "select id from organizations where id=1 for update";
 const address = "new@example.com";
 const password = "a purple bicycle";
 const members = "/internal/members";
@@ -29,7 +31,7 @@ test("one invitation creates one unconfirmed account and only selected grants ac
   expect(JSON.stringify(await (await send(replica, members, cookie)).json())).not.toContain(token);
   expect((await accept(replica, token, "wrong@example.com")).status).toBe(403);
   expect((await send(server, "/internal/invitation", "", { token, acceptInvite: true, email: address, password: "short" })).status).toBe(400);
-  const results = await Promise.all([server, replica].map(s => accept(s, token)));
+  const results = await queuedWrites(database, () => accept(server, token), () => accept(replica, token), lockOrganization);
   expect(results.map(r => r.status).sort()).toEqual([200, 404]);
   expect((await accept(server, token)).status).toBe(404);
   expect(await database.sql(`select m.id,m.role,u.email_confirmed,t.slug from members m join users u on u.id=m.user_id join team_members tm on tm.member_id=m.id join teams t on t.id=tm.team_id where u.email='${address}'`)).toBe(`${id}|admin|f|mobile`);
@@ -191,10 +193,9 @@ test("two replicas serialize cancellation, replacement and changes with acceptan
     const email = `${op}@example.com`;
     const { id, token } = await invite(server, cookie, email);
     const body = op === "role" ? { orgRole: "admin" } : op === "team" ? { teams: ["acme"] } : { regenerate: true };
-    const [change, join] = await Promise.all([
-      send(server, `${members}/${id}?pending=true`, cookie, body, op === "cancel" ? "DELETE" : "PUT"),
-      accept(other, token, email),
-    ]);
+    const [change, join] = await queuedWrites(database,
+      () => send(server, `${members}/${id}?pending=true`, cookie, body, op === "cancel" ? "DELETE" : "PUT"),
+      () => accept(other, token, email), lockOrganization) as [Response, Response];
     expect([change.status, join.status]).toEqual(change.ok ? [op === "cancel" ? 204 : 200, 404] : [404, 200]);
     expect(await database.sql(`select count(*) from users where email='${email}'`)).toBe(join.ok ? "1" : "0");
     if (change.ok && op !== "cancel") {
@@ -216,14 +217,15 @@ test("a demotion committed while acceptance waits invalidates the link", async (
   const { cookie } = await setUp(server);
   const other = await Server.start(database);
   const { token } = await invite(server, cookie, address, "owner");
-  const lock = database.sql(`begin; select id from organizations where id=1 for update;
-    update members set role='manager'; select pg_sleep(2); commit`);
-  await expect.poll(() => database.sql("select count(*) from pg_stat_activity where datname=current_database() and wait_event='PgSleep'")).toBe("1");
-  const result = accept(other, token);
-  await expect.poll(() => database.sql("select count(*) from pg_stat_activity where datname=current_database() and wait_event_type='Lock'")).toBe("1");
-  await lock;
-  expect((await result).status).toBe(404);
-  expect(await database.sql("select count(*) from users")).toBe("1");
+  await database.sql(`insert into users(email,password_hash) select 'second@example.com',password_hash from users;
+    insert into members(organization_id,user_id,role) values(1,2,'owner')`);
+  const login = await send(server, "/internal/login", "", { ...owner, email: "second@example.com" });
+  const second = login.headers.get("set-cookie")!.split(";")[0]!;
+  const results = await queuedWrites(database,
+    () => send(server, members + "/1", second, { orgRole: "manager" }, "PUT"),
+    () => accept(other, token), lockOrganization);
+  expect(results.map(r => r.status)).toEqual([200, 404]);
+  expect(await database.sql("select count(*) from users")).toBe("2");
 });
 
 test("the login completes on the invitation page without trusting a redirect", async ({ server, database, page }) => {
