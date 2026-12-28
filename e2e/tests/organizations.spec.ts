@@ -71,3 +71,39 @@ test("an account without memberships can sign in", async ({ server, context, pag
   await page.getByRole("button", { name: "Log in" }).click();
   await expect(page.getByText(/Ask an organization owner/)).toBeVisible();
 });
+
+test("only the original organization can reclaim its old address", async ({ database, context }) => {
+  const server = await Server.start(database, { env: { ENABLE_ORGANIZATION_CREATION: "true" } });
+  const cookie = await logIn(server, context);
+  const token = await createToken(server, { cookie }, ["org:write"]);
+  const headers = { authorization: `Bearer ${token}` };
+  const root = server.url + "/api/0/organizations/";
+  const rename = (org: string, slug: string) => fetch(`${root}${org}/`, { method: "PUT", headers, body: JSON.stringify({ slug }) });
+  expect((await fetch(root, { method: "POST", headers, body: JSON.stringify({ name: "Beta" }) })).status).toBe(201);
+  expect((await rename("beta", "gamma")).status).toBe(200);
+  expect((await rename("acme", "beta")).status).toBe(400);
+  expect((await rename("gamma", "beta")).status).toBe(200);
+  const current = await fetch(root + "beta/", { headers, redirect: "manual" });
+  expect(current.status).toBe(200);
+  expect(await current.json()).toMatchObject({ name: "Beta", slug: "beta" });
+  const moved = await fetch(root + "gamma/?a=1", { headers, redirect: "manual" });
+  expect(moved.status).toBe(302);
+  expect(moved.headers.get("location")).toBe("/api/0/organizations/beta/?a=1");
+  expect(await database.sql("select slug from organization_aliases")).toBe("gamma");
+});
+
+test("replicas serialize conflicting creates and renames", async ({ database, context }) => {
+  const options = { env: { ENABLE_ORGANIZATION_CREATION: "true" } };
+  const one = await Server.start(database, options);
+  const two = await Server.start(database, options);
+  const cookie = await logIn(one, context);
+  const write = (server: Server, org?: string) => fetch(server.url + (org ? "/internal/organization" : "/internal/organizations"), {
+    method: org ? "PUT" : "POST", headers: { cookie, "X-Organization": org ?? "acme" },
+    body: JSON.stringify(org ? { slug: "claimed" } : { name: "Beta" }),
+  });
+  for (const create of [true, false]) {
+    const replies = await Promise.all([write(one, create ? undefined : "acme"), write(two, create ? undefined : "beta")]);
+    expect(replies.map(r => r.status).sort()).toEqual([create ? 201 : 200, 400]);
+    expect(await replies.find(r => r.status === 400)!.json()).toMatchObject({ field: "slug", detail: "This organization slug is in use" });
+  }
+});

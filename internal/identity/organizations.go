@@ -101,6 +101,11 @@ func (s *Service) saveOrganization(w http.ResponseWriter, r *http.Request) error
 			if slug == "" || slug != httpapi.Slug(slug) || strings.Trim(slug, "0123456789") == "" {
 				return httpapi.Invalid("slug", "Use lowercase letters, numbers and single hyphens, with at least one letter")
 			}
+			// A stale tab still sends the old slug. Never let it address a different
+			// organization, even when the user belongs to both.
+			if _, err := tx.Exec(ctx, "delete from organization_aliases where slug = $1 and organization_id = $2", slug, o.ID); err != nil {
+				return err
+			}
 			var taken bool
 			if err := tx.QueryRow(ctx, `select exists (select from organizations where slug = $1 union all select from organization_aliases where slug = $1)`, slug).Scan(&taken); err != nil {
 				return err
