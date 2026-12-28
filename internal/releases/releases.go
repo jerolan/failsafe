@@ -235,11 +235,18 @@ func (s *Service) create(w http.ResponseWriter, r *http.Request) error {
 		return err
 	}
 	err = pgx.BeginFunc(r.Context(), s.db, func(tx pgx.Tx) error {
-		id, err := ensure(r.Context(), tx, organizationID, in, append(ids, more...))
-		if err == nil {
-			err = in.save(r.Context(), tx, organizationID, id)
+		ctx := r.Context()
+		id, err := Ensure(ctx, tx, organizationID, in.Version, append(ids, more...))
+		if err != nil {
+			return err
 		}
-		return err
+		// Attaching another project does not authorize changing shared metadata.
+		tag, err := tx.Exec(ctx, `update releases set ref=coalesce(ref,$2), released_at=coalesce(released_at,$3),
+			status=coalesce(nullif($4,''),status) where id=$1`+allProjects(ctx), id, in.Ref, in.Released, in.Status)
+		if err != nil || tag.RowsAffected() == 0 {
+			return err
+		}
+		return in.save(ctx, tx, organizationID, id)
 	})
 	if err != nil {
 		return err
@@ -250,16 +257,11 @@ func (s *Service) create(w http.ResponseWriter, r *http.Request) error {
 // Ensure returns the ID of a release. It makes the release if it does not exist,
 // and adds the projects.
 func Ensure(ctx context.Context, tx pgx.Tx, organizationID int64, version string, projects []int64) (int64, error) {
-	return ensure(ctx, tx, organizationID, input{Version: version}, projects)
-}
-
-func ensure(ctx context.Context, tx pgx.Tx, organizationID int64, in input, projects []int64) (id int64, err error) {
-	err = tx.QueryRow(ctx, `
-		insert into releases as r (organization_id, version, ref, released_at, status) values ($1, $2, $3, $4, coalesce(nullif($5,''), 'open'))
-		on conflict (organization_id, version) do update set
-			ref = coalesce(r.ref, excluded.ref), released_at = coalesce(r.released_at, excluded.released_at),
-			status = coalesce(nullif($5, ''), r.status), used_on = excluded.used_on
-		returning id`, organizationID, in.Version, in.Ref, in.Released, in.Status).Scan(&id)
+	var id int64
+	err := tx.QueryRow(ctx, `
+		insert into releases (organization_id, version) values ($1, $2)
+		on conflict (organization_id, version) do update set used_on = excluded.used_on
+		returning id`, organizationID, version).Scan(&id)
 	if err != nil {
 		return 0, err
 	}
@@ -271,7 +273,7 @@ func allProjects(ctx context.Context) string {
 	if identity.From(ctx).Global() {
 		return ""
 	}
-	return ` and not exists (select from release_projects rp where rp.release_id=$1
+	return ` and not exists (select from release_projects rp join active_projects a on a.id=rp.project_id where rp.release_id=$1
 		and rp.project_id not in (select id from ` + identity.Projects(ctx) + ` p))`
 }
 

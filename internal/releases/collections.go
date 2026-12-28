@@ -160,7 +160,8 @@ func (s *Service) deleteFile(w http.ResponseWriter, r *http.Request) error {
 		if tag.RowsAffected() == 0 {
 			return httpapi.ErrNotFound
 		}
-		_, err = tx.Exec(ctx, `delete from source_files where id = $1 and not exists (select from project_sources where file_id = $1)`, id)
+		_, err = tx.Exec(ctx, `delete from source_files where id = $1 and not exists (select from project_sources where file_id = $1)
+			and not exists (select from source_names where file_id = $1)`, id)
 		return err
 	})
 	if err != nil {

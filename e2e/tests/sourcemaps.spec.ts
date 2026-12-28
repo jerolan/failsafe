@@ -494,16 +494,29 @@ for (const debug of [true, false]) test(`independent uploads by project: ${debug
     const result = await runCli("2", { url: server.url, token, org: "acme", project: slug }, "sourcemaps", "upload", ...debug ? [] : ["--release", "1.0.0"], folder);
     expect(result.code, result.output).toBe(0);
   };
-  await upload("shop");
+  if (debug) await upload("shop");
+  else {
+    const both = await runCli("2", { url: server.url, token, org: "acme" }, "sourcemaps", "upload", "-p", "shop", "-p", "worker", "--release", "1.0.0", folder);
+    expect(both.code, both.output).toBe(0);
+    expect((await fail(page, folder, server, session, other, { release: "1.0.0" })).frames[0]!.file).toContain("cart.ts");
+  }
   const path = "releases/1.0.0/files/";
   const files = async () => (await api(server, token, path)).json() as Promise<{ id: string }[]>;
   const original = debug ? [] : await files();
   const map = join(folder, "static/app.min.js.map");
   await writeFile(map, (await readFile(map, "utf8")).replaceAll("cart.ts", "worker.ts"));
+  await database.sql("update organizations set open_membership=false; update members set role='member'; delete from team_projects where project_id=1");
   await upload("worker");
+  await database.sql("update members set role='owner'");
   const resolve = async (p: Project) => (await fail(page, folder, server, session, p, { release: "1.0.0" })).frames[0]!.file;
   expect(await resolve(project)).toContain("cart.ts");
   expect(await resolve(other)).toContain("worker.ts");
+  if (debug) {
+    expect((await fetch(server.url + "/internal/projects/worker", { headers: session, method: "DELETE", body: JSON.stringify({ name: "Worker" }) })).status).toBe(204);
+    await until("worker is gone", async () => (await database.sql("select count(*) from projects")) === "1");
+    expect(await resolve(project)).toContain("cart.ts");
+    expect(await database.sql("select count(*) from source_files f where not exists(select from project_sources where file_id=f.id)")).toBe("0");
+  }
   if (!debug) {
     await database.sql("update organizations set open_membership=false; update members set role='member'; delete from team_projects where project_id=1");
     const mine = await files();
@@ -524,8 +537,9 @@ test("independent uploads: attach an existing private version without inheriting
   const server = await Server.start(database);
   await run("2", old, token, "sourcemaps", "upload", "--release", "common", folder);
   await database.sql("update organizations set open_membership=false; update members set role='member'; delete from team_projects where project_id=1");
-  const response = await api(server, token, "releases/", { method: "POST", body: JSON.stringify({ version: "common", projects: ["worker"] }) });
+  const response = await api(server, token, "releases/", { method: "POST", body: JSON.stringify({ version: "common", projects: ["worker"], ref: "worker-only" }) });
   expect(response.status).toBe(201);
+  expect((await response.json()).ref).not.toBe("worker-only");
   expect(await (await api(server, token, "releases/common/files/")).json()).toEqual([]);
   expect((await fail(page, folder, server, session, worker, { release: "common" })).frames[0]!.file).toContain("app.min.js");
   for (const method of ["PUT", "DELETE"]) {

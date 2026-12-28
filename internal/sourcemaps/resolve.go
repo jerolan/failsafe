@@ -38,7 +38,7 @@ type script struct {
 	mapping *sourceMap
 }
 
-// name is a row of source_names.
+// A script and its map must come from the same upload.
 type name struct {
 	bundle  int64
 	file    int64

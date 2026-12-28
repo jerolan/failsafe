@@ -198,7 +198,8 @@ func (s *Service) DeleteExpired(ctx context.Context, db schedule.DB, days int) e
 	// today can belong to an upload in progress.
 	_, err := db.Exec(ctx, `
 		delete from source_files f where used_on < current_date - 1
-		and not exists (select from source_names n where n.file_id = f.id)`)
+		and not exists (select from source_names n where n.file_id = f.id)
+		and not exists (select from project_sources n where n.file_id = f.id)`)
 	return err
 }
 
