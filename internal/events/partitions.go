@@ -2,12 +2,10 @@ package events
 
 import (
 	"context"
-	"errors"
 	"log/slog"
 	"time"
 
 	"github.com/jackc/pgx/v5"
-	"github.com/jackc/pgx/v5/pgconn"
 
 	"github.com/jerolan/failsafe/internal/schedule"
 )
@@ -134,8 +132,7 @@ func withLock(ctx context.Context, db schedule.DB, mode string, change func(pgx.
 			}
 			return change(tx)
 		})
-		var answer *pgconn.PgError
-		if !errors.As(err, &answer) || answer.Code != "55P03" || attempt == lockAttempts {
+		if !schedule.GaveWay(err) || attempt == lockAttempts {
 			return err
 		}
 		select {

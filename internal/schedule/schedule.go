@@ -3,6 +3,7 @@ package schedule
 
 import (
 	"context"
+	"errors"
 	"hash/fnv"
 	"log/slog"
 	"time"
@@ -18,6 +19,13 @@ type DB interface {
 	Begin(ctx context.Context) (pgx.Tx, error)
 	Query(ctx context.Context, sql string, arguments ...any) (pgx.Rows, error)
 	Exec(ctx context.Context, sql string, arguments ...any) (pgconn.CommandTag, error)
+}
+
+// GaveWay tells if a change stopped because it waited longer than its own
+// lock_timeout. Work that runs again soon can leave it for the next run.
+func GaveWay(err error) bool {
+	var answer *pgconn.PgError
+	return errors.As(err, &answer) && answer.Code == "55P03"
 }
 
 // Every runs work now and then after each interval, until ctx ends. A database
