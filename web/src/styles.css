@@ -420,8 +420,12 @@ form {
   grid-template-columns: minmax(0, 1fr);
   gap: 12px;
   max-width: 400px;
-  margin-bottom: 24px;
+  margin-block: 24px;
   overflow-wrap: anywhere;
+}
+
+.invite-form ~ h2 {
+  margin-bottom: 12px;
 }
 
 .invite-form fieldset {
@@ -1121,4 +1125,8 @@ small .regression {
 .operator nav, .operator dl div { display: flex; flex-wrap: wrap; gap: 1rem; padding-block: .75rem; }
 .operator [aria-current], .operator dt { font-weight: bold; }
 .operator dd { margin: 0; }
-.operator form { max-width: 32rem; }
+.operator h1 { margin-bottom: 1rem; }
+.operator form { display: flex; align-items: end; gap: .5rem; max-width: 32rem; margin-bottom: 1rem; }
+.operator form label { display: grid; flex: 1; gap: 4px; min-width: 0; font-weight: 600; }
+.operator form input { width: 100%; min-width: 0; }
+.operator p[role="status"] { margin-bottom: .75rem; color: var(--muted); }
