@@ -124,6 +124,7 @@ test("the published writer reopens and clears a release fix", async ({ database 
   const project = await createProject(old, session);
   const literal = () => event("shop@1").replace(/}\n$/, ',"fingerprint":["fixed"]}\n');
   await post(dsnFor(project, old), literal());
+  expect(await database.sql("select value from issue_tags where key='release'")).toBe("shop@1");
   const server = await Server.start(database);
   const [issue] = await listIssues(server, session);
   expect((await fetch(`${server.url}/internal/issues`, {
@@ -383,4 +384,18 @@ test("a split with incomplete tags refuses the whole next-release selection", as
     await database.sql(`select pg_terminate_backend(pid) ${holding}`);
     await lock;
   }
+});
+
+test("a truncated release tag without a project match leaves the earlier eligible anchor", async ({ server, database }) => {
+  const session = await setUp(server);
+  const dsn = dsnFor(await createProject(server, session), server);
+  await post(dsn, event("first"));
+  const [issue] = await listIssues(server, session);
+  const long = "x".repeat(201);
+  await post(dsn, event(long));
+  expect(await database.sql("select max(length(value)) from issue_tags where key='release'")).toBe("200");
+  expect((await resolveNext(server, session.cookie, [issue!.id])).status).toBe(204);
+  expect(await database.sql("select version from issue_resolutions")).toBe("first");
+  await post(dsn, event(long));
+  expect(await listIssues(server, session)).toMatchObject([{ id: issue!.id, regressed_at: expect.any(String) }]);
 });

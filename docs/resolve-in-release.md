@@ -18,7 +18,11 @@ A version such as `shop@2.4.1+10` has a package and a numeric version. The packa
 
 Both versions must qualify and the project must use semantic versions. With one or two releases, the newest must qualify. With three to nine, at least one of the newest three must qualify. With ten or more, at least three of the newest ten must also qualify. Otherwise compare creation times. This sample uses creation time even when selecting **Current release** used a finalization time.
 
-If a project switches to semantic versioning after resolution, Sentry can fall back from a stale starting version to a separately recorded fix release (`GroupResolution.has_resolution`). Failsafe keeps one boundary and uses creation times when it cannot compare both versions semantically. Date-based issue history covers retained events only.
+If a project switches to semantic versioning after resolution, Sentry can fall back from a stale starting version to a separately recorded fix release (`GroupResolution.has_resolution`). Failsafe keeps one boundary and uses creation times when it cannot compare both versions semantically.
+
+For date-ordered projects, **Next release** uses retained `release` tags that match a release in the project. On the latest UTC day with a match, a tie goes to the newest event with a matching indexed tag. If no such event has indexed tags (older writers), the most recently created release wins, then the highest release ID. During a merge or split, wait for the move to finish and retry if the API returns 409.
+
+Release versions can contain 255 characters. Search tags normalize whitespace, keep only the first 200 characters of a value and include at most 200 tags per event. A missing or shortened tag cannot identify the full version. An exact project release matching that shortened value can win instead. Otherwise the resolver uses the most recent eligible tag, or the latest project release if none match. Choose **Named release** to specify a long version exactly.
 
 ## API
 
