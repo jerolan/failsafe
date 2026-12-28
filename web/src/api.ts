@@ -185,7 +185,19 @@ export interface HttpRequest {
   data: string;
 }
 
+export interface Report {
+  id: string;
+  project: string;
+  issue: number | null;
+  title: string | null;
+  name: string;
+  email: string;
+  message: string;
+  created: string;
+}
+
 export interface Event {
+  report: Report | null;
   id: string;
   received_at: string;
   first: string;

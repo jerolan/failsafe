@@ -1,4 +1,4 @@
-import { Feedback } from "./Feedback";
+import { EventFeedback, Feedback } from "./Feedback";
 import { Comments } from "../components/Comments";
 import { Fingerprints } from "../components/IssueMoves";
 import { useQuery } from "@tanstack/react-query";
@@ -61,7 +61,7 @@ export function IssuePage() {
         <HistoryLinks path={path} />
         {issue.data.moving ? <p role="status">Moving events and tags. Refresh to see the updated history.</p> : <Fingerprints key={path} path={path} />}
       </header>
-      <Feedback issue={issue.data.id} />
+      {event.data?.report && <EventFeedback report={event.data.report} />}
       {event.data ? (
         <>
           <div className="event-bar">
@@ -85,6 +85,7 @@ export function IssuePage() {
       ) : (
         <Loading />
       )}
+      {!event.isPending && <Feedback issue={issue.data.id} current={event.data?.report?.id} />}
       <Comments key={issue.data.id} issue={issue.data.id} />
     </>
   );

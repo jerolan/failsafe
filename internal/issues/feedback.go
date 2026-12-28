@@ -1,8 +1,10 @@
 package issues
 
 import (
+	"errors"
 	"net/http"
 	"strconv"
+	"strings"
 	"time"
 
 	"github.com/jackc/pgx/v5"
@@ -12,6 +14,7 @@ import (
 )
 
 type feedback struct {
+	EventID *string   `json:"eventId"`
 	ID      int64     `json:"id,string"`
 	Project string    `json:"project"`
 	Issue   *int64    `json:"issue"`
@@ -20,6 +23,32 @@ type feedback struct {
 	Email   string    `json:"email"`
 	Message string    `json:"message"`
 	Created time.Time `json:"created"`
+}
+
+// Include sources still being merged. Keep this join out of issue lists.
+const onIssue = `f.project_id=$1 and f.event_id in (
+	select event_id from events where project_id=$1 and issue_id=any(
+		array[$2::bigint] || array(select source from issue_moves where destination=$2 and not split)))`
+
+const reportFields = `replace(f.event_id::text,'-',''),f.id,p.name,i.id,i.title,f.name,f.email,f.message,f.created_at`
+
+func (f feedback) public() map[string]any {
+	return map[string]any{"id": f.ID, "eventId": f.EventID, "event": map[string]any{"eventId": f.EventID},
+		"name": f.Name, "email": f.Email, "comments": f.Message, "dateCreated": f.Created, "user": nil}
+}
+
+func (s *Service) eventReport(r *http.Request, issue Issue, id string) (*feedback, error) {
+	rows, err := s.db.Query(r.Context(), `select `+reportFields+` from feedback f
+		join active_projects p on p.id=f.project_id join issues i on i.project_id=p.id and i.id=$2
+		where f.project_id=$1 and f.event_id=$3::uuid order by f.id desc limit 1`, issue.Project.ID, issue.ID, id)
+	if err != nil {
+		return nil, err
+	}
+	f, err := pgx.CollectOneRow(rows, pgx.RowToAddrOfStructByPos[feedback])
+	if errors.Is(err, pgx.ErrNoRows) {
+		return nil, nil
+	}
+	return f, err
 }
 
 func (s *Service) feedback(w http.ResponseWriter, r *http.Request) error {
@@ -44,15 +73,12 @@ func (s *Service) feedback(w http.ResponseWriter, r *http.Request) error {
 	var rows pgx.Rows
 	var err error
 	if issue.ID != 0 {
-		// Let PostgreSQL start from the issue index for a small issue in a
-		// project with many reports. Include sources still being merged.
-		rows, err = s.db.Query(r.Context(), `select f.id,$1::text,$2::bigint,$3::text,f.name,f.email,f.message,f.created_at
-			from feedback f where f.project_id=$4 and f.id<coalesce($5::bigint,9223372036854775807)
-			and f.event_id in (select event_id from events where project_id=$4 and issue_id=any(
-				array[$2::bigint] || array(select source from issue_moves where destination=$2 and not split)))
-			order by f.id desc limit $6`, issue.Project.Name, issue.ID, issue.Title, issue.Project.ID, before, pageSize+1)
+		rows, err = s.db.Query(r.Context(), `select `+reportFields+` from feedback f
+			join active_projects p on p.id=f.project_id join issues i on i.project_id=p.id and i.id=$2
+			where `+onIssue+` and f.id<coalesce($3::bigint,9223372036854775807)
+			order by f.id desc limit $4`, issue.Project.ID, issue.ID, before, pageSize+1)
 	} else {
-		rows, err = s.db.Query(r.Context(), `select f.id,p.name,i.id,i.title,f.name,f.email,f.message,f.created_at
+		rows, err = s.db.Query(r.Context(), `select `+reportFields+`
 			from feedback f join active_projects p on p.id=f.project_id
 			left join lateral (select issue_id from events where project_id=f.project_id and event_id=f.event_id
 				order by day desc limit 1) e on true
@@ -72,6 +98,16 @@ func (s *Service) feedback(w http.ResponseWriter, r *http.Request) error {
 	more := len(all) > pageSize
 	if more {
 		all = all[:pageSize]
+	}
+	if strings.HasPrefix(r.URL.Path, "/api/") {
+		if more {
+			w.Header().Set("Link", `<?before=`+strconv.FormatInt(all[pageSize-1].ID, 10)+`>; rel="next"`)
+		}
+		out := make([]map[string]any, len(all))
+		for n, f := range all {
+			out[n] = f.public()
+		}
+		return httpapi.Write(w, 200, out)
 	}
 	return httpapi.Write(w, 200, map[string]any{"items": all, "more": more})
 }

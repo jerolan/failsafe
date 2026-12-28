@@ -7,3 +7,5 @@
 5. Refresh **Feedback**. Check all three messages. Open **Checkout failed** and check the name, email and description under **User feedback**. Check the same steps in dark mode on a narrow screen.
 
 Automated drive: `cd e2e && npx playwright test feedback.spec.ts`.
+
+Send two events with the same fingerprint and answer both dialogs. Switch between events and check that only the current answer appears above the event. The other answer appears beside the comments. With an `event:read` token, check both reports at `/api/0/issues/{id}/user-reports/` and `userReportCount: 2` on the issue detail.

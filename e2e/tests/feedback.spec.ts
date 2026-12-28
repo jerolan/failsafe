@@ -1,5 +1,5 @@
 import { envelope, newId, post } from "../corpus.ts";
-import { createProject, createToken, dsnFor, expect, logIn, Server, setUp, test } from "../harness.ts";
+import { createProject, createToken, dsnFor, expect, listIssues, logIn, Server, setUp, test } from "../harness.ts";
 import { serveBrowserApp } from "../sdks.ts";
 
 const attack = '</script><img src=x onerror="window.ran=true">';
@@ -136,7 +136,8 @@ test("feedback follows its event through merge and unmerge", async ({ server, da
   await expect(links).toHaveCount(2);
   expect(await links.first().getAttribute("href")).toBe(await links.last().getAttribute("href"));
   await links.first().click();
-  await expect(page.getByRole("region", { name: "User feedback" }).getByRole("article")).toHaveCount(2);
+  await expect(page.getByRole("region", { name: "User feedback" }).getByRole("article")).toHaveCount(1);
+  await expect(page.getByRole("region", { name: "Other feedback" }).getByRole("article")).toHaveCount(1);
   await page.getByText("Fingerprints", { exact: true }).click();
   await page.locator("details").filter({ hasText: "Fingerprints" }).getByRole("checkbox").first().check();
   await page.getByRole("button", { name: "Unmerge" }).click();
@@ -178,4 +179,84 @@ test("feedback requires a session and never links across projects", async ({ ser
   const url = `${server.url}/internal/feedback`;
   expect((await fetch(url)).status).toBe(401);
   expect(await (await fetch(url, { headers: session })).json()).toMatchObject({ items: [{ issue: null, project: "Accounts" }] });
+});
+
+const answer = (id: string, comments: string) => `{"type":"user_report"}\n${JSON.stringify({ event_id: id, name: "Sara", email: "sara@example.com", comments })}\n`;
+
+test("a refused report cannot discard the next error", async ({ server, database }) => {
+  const session = await setUp(server);
+  const dsn = dsnFor(await createProject(server, session), server);
+  const old = newId();
+  await post(dsn, `{}\n${answer(old, "Original")}`);
+  await database.sql("update feedback set created_at=now()-interval '6 minutes'");
+  const result = await post(dsn, envelope(newId(), "Still stored").replace("\n", `\n${answer(old, "Too late")}`));
+  expect((await listIssues(server, session)).map(i => i.title)).toEqual(["Still stored"]);
+  expect(result.status).toBe(409);
+  expect(await database.sql("select message from feedback")).toBe("Original");
+});
+
+test("proxy host rewrites preserve dialog access", async ({ server }) => {
+  const dsn = new URL(dsnFor(await createProject(server, await setUp(server)), server));
+  dsn.host = "errors.example.org";
+  const url = `${server.url}/api/embed/error-page/?${new URLSearchParams({ dsn: dsn.href, eventId: newId() })}`;
+  expect((await fetch(url)).status).toBe(200);
+  const body = new URLSearchParams({ name: "Sara", email: "sara@example.com", comments: "No receipt" });
+  expect((await fetch(url, { method: "POST", body })).status).toBe(200);
+});
+
+test("public reports, event and count follow a merge with event scopes", async ({ server, database }) => {
+  const session = await setUp(server);
+  const dsn = dsnFor(await createProject(server, session), server);
+  const ids = [newId(), newId()];
+  for (const id of ids) {
+    await post(dsn, envelope(id, id).replace(/}\n$/, `,"fingerprint":["${id}"]}\n`));
+    await post(dsn, `{}\n${answer(id, `About ${id}`)}`);
+  }
+  const [child, parent] = await listIssues(server, session);
+  const read = await createToken(server, session, ["event:read"]);
+  const write = await createToken(server, session, ["event:write"]);
+  const denied = await createToken(server, session, ["project:read"]);
+  const api = (path: string, token = read, method = "GET") => fetch(`${server.url}/api/0/${path}`, {
+    method, headers: { Authorization: `Bearer ${token}` }, body: method === "PUT" ? '{"merge":true}' : undefined,
+  });
+  const base = `issues/${parent!.id}/`;
+  const org = `organizations/acme/${base}`;
+  const reports = `${base}user-reports/`;
+  expect.soft((await api(reports, denied)).status).toBe(403);
+  expect.soft((await api(`organizations/elsewhere/${reports}`)).status).toBe(404);
+  expect.soft(await (await api(base)).json()).toMatchObject({ userReportCount: 1 });
+  expect.soft(await (await api(`${org}events/latest/`)).json()).toMatchObject({ userReport: { comments: `About ${ids[0]}` } });
+  expect((await api(`organizations/acme/issues/?id=${parent!.id}&id=${child!.id}`, write, "PUT")).status).toBe(200);
+  await expect.poll(() => database.sql("select count(*) from issues")).toBe("1");
+  for (const path of [base, org]) {
+    expect.soft(await (await api(path)).json()).toMatchObject({ userReportCount: 2 });
+    const response = await api(`${path}user-reports/`);
+    expect(response.status).toBe(200);
+    expect(await response.json()).toEqual(ids.slice().reverse().map(eventId => ({
+      eventId, event: { eventId }, name: "Sara", email: "sara@example.com", comments: `About ${eventId}`,
+      id: expect.any(Number), dateCreated: expect.any(String), user: null,
+    })));
+  }
+  expect(await (await api(`${base}events/${ids[1]}/`, write)).json()).toMatchObject({ userReport: { eventId: ids[1] } });
+});
+
+test("only the open event report precedes the event", async ({ server, context, page }) => {
+  const session = { cookie: await logIn(server, context) };
+  const dsn = dsnFor(await createProject(server, session), server);
+  const ids = [newId(), newId()];
+  for (const id of ids) {
+    await post(dsn, envelope(id));
+    await post(dsn, `{}\n${answer(id, `About ${id}`)}`);
+  }
+  const issue = (await listIssues(server, session))[0]!;
+  for (const id of ids) {
+    await page.goto(`${server.url}/issues/${issue.id}/events/${id}`);
+    const above = page.getByRole("region", { name: "User feedback", exact: true });
+    await expect(above).toContainText(`About ${id}`);
+    await expect(above.getByRole("article")).toHaveCount(1);
+    const below = page.getByRole("region", { name: "Other feedback" });
+    await expect(below).toContainText(`About ${ids.find(other => other !== id)}`);
+    await expect(below.getByRole("article")).toHaveCount(1);
+    expect(await page.locator('#feedback-title,.event-bar,#other-feedback-title,#comments-title').evaluateAll(nodes => nodes.map(n => n.id))).toEqual(["feedback-title", "", "other-feedback-title", "comments-title"]);
+  }
 });
