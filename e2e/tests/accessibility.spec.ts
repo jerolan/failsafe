@@ -1,3 +1,4 @@
+import { Smtp } from "../smtp.ts";
 import { AxeBuilder } from "@axe-core/playwright";
 import { readFile } from "node:fs/promises";
 import type { Page } from "@playwright/test";
@@ -91,6 +92,13 @@ test("axe finds no accessibility problem on any screen", async ({ server, page, 
   await page.goto(open.url + "/register");
   await expect(page.getByRole("heading", { name: "Register" })).toBeVisible();
   found.push(...await check(page, "/register"));
+  const smtp = await Smtp.start();
+  try {
+    const mail = await Server.start(database, smtp.options());
+    await page.goto(mail.url + "/login");
+    await page.getByRole("button", { name: "Forgot password?" }).click();
+    found.push(...await check(page, "password recovery"));
+  } finally { await smtp.stop(); }
   expect(found).toEqual([]);
 });
 

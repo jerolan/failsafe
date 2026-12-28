@@ -12,6 +12,14 @@ As in [Django’s similarity validator](https://github.com/django/django/blob/5.
 
 The embedded list comes from [Django 5.2.9](https://github.com/django/django/blob/5.2.9/django/contrib/auth/common-passwords.txt.gz), distributed under the [BSD 3-Clause license](../internal/identity/common-passwords.LICENSE). The image includes the notice in `/licenses/common-passwords.LICENSE`. To reproduce the list, decompress the upstream file (SHA-256 `3c1baed62596de36860824eb3f436d5932d37ca8b06e59df78f5a44ec175afe4` before decompression), trim and lowercase each line, keep entries of at least eight characters, remove duplicates, and sort by Unicode code point. The resulting 8,354 entries occupy 81,867 bytes with LF line endings. Failsafe ignores case and surrounding whitespace for this lookup.
 
+## Recover by email
+
+With SMTP configured, choose **Forgot password?** on the login page. Enter your email and choose **Send reset link**. Check your inbox even if someone else already requested a link. Open the latest message and set a new password within one hour of the request. Sign in again. A successful reset ends all sessions and pending password logins. Changing the password or address, suspending the user or issuing another link invalidates the old link.
+
+A mailed reset confirms the address. Until confirmation, someone else could have registered your address and added sign-in methods. Recovery of an unconfirmed address removes all passkeys, security keys, authenticator apps, recovery codes and personal API tokens. Enroll again and replace any integrations. This also applies to setup and upgraded users whose addresses have never been confirmed. For confirmed addresses these credentials stay valid and password login still requires any enrolled second factor. Pending invitations remain separate: open the invitation to join.
+
+The response does not disclose whether an address exists. All replicas share five requests per IP per minute. Behind a proxy, configure `TRUSTED_PROXY_CIDR` for the proxy that appends the client IP to `X-Forwarded-For`; otherwise everyone behind it shares one limit. Each address gets at most one new message every ten minutes. Additional requests neither invalidate the current link nor extend the wait. This gives the recipient time to use it and bounds the wait after a lost message. Delivery runs in the background. Each retry creates a fresh secret.
+
 ## Recover an account without email
 
 Verify the account owner's identity first. From a private terminal on the Compose host, run:
@@ -28,7 +36,7 @@ docker run --rm -e DATABASE_URL -e FAILSAFE_URL "ghcr.io/jerolan/failsafe:${DEPL
 
 Set `DEPLOYED_COMMIT` to the exact image revision before running. Do not override the service start command: deployment logs would capture the link. Remove temporary database access afterward.
 
-Give the printed URL privately to the owner. It expires in one hour. A new link replaces the previous link. Opening the URL removes the fragment from the address bar. If you reload before submitting, reopen the original link. Setting a password consumes the link and ends every session. Sign in with the new password.
+An operator link does not prove mailbox ownership. It preserves confirmation status, MFA, passkeys and API tokens. Give the printed URL privately to the owner. It expires in one hour. A new link replaces the previous link. Opening the URL removes the fragment from the address bar. If you reload before submitting, reopen the original link. Setting a password consumes the link and ends every session. Sign in with the new password.
 
 ## API
 

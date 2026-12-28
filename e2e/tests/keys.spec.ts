@@ -1,3 +1,5 @@
+import { Smtp } from "../smtp.ts";
+import { until } from "../harness.ts";
 import { AxeBuilder } from "@axe-core/playwright";
 import type { CDPSession, Page } from "@playwright/test";
 import { randomBytes } from "node:crypto";
@@ -334,4 +336,30 @@ test("suspension rejects a signed passkey and invalidates pending MFA even after
   expect((await send(s, browser, "/internal/passkey", { credential })).status).toBe(400);
   expect((await send(s, admin, "/internal/operator/users/1", { action: "restore" }, "PUT")).status).toBe(204);
   expect((await send(s, pending, verify, { code: codes![0] })).status).toBe(401);
+});
+
+for (const confirmed of [true, false]) test(`email recovery and an outstanding passkey assertion, confirmed=${confirmed}`, async ({ page, database }) => {
+  const smtp = await Smtp.start();
+  try {
+    const s = await Server.start(database, smtp.options({ ...env, ENABLE_USER_REGISTRATION: "true" }));
+    await setUp(s);
+    const user = { ...owner, email: "passkey@example.com" };
+    const session = cookie(await send(s, "", "/internal/register", user));
+    await until("confirmation", async () => smtp.mails.length === 1);
+    if (confirmed) {
+      const token = smtp.mails[0]!.mail.text!.match(/#([\w-]+)/)![1];
+      expect((await send(s, "", "/internal/confirm-email", { token })).status).toBe(204);
+    }
+    await visit(page, s);
+    await device(page);
+    await register(page, s, session);
+    const { browser, options } = await begin(s);
+    const credential = await assertKey(page, options);
+    expect((await send(s, "", "/internal/recover", user)).status).toBe(204);
+    await until("recovery", async () => smtp.mails.length === 2);
+    const token = smtp.mails[1]!.mail.text!.match(/#([\w-]+)/)![1];
+    const passwordNew = "violet mountain trail";
+    expect((await send(s, "", "/internal/reset-password", { token, passwordNew, passwordVerify: passwordNew }, "PUT")).status).toBe(204);
+    expect((await send(s, browser, "/internal/passkey", { credential })).status).toBe(confirmed ? 204 : 400);
+  } finally { await smtp.stop(); }
 });

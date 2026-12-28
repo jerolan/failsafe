@@ -16,3 +16,10 @@
 3. Request a replacement link. Open the first message, press **Confirm email** and check rejection. Confirm from the second message, return to **Profile** and check **Email confirmed**. Reusing that message must fail.
 4. Invite a different address from **Members**. In a fresh browser, open the emailed invitation and join. Check confirmation in **Profile**. Repeat with a manager’s copy for another address and check it stays unconfirmed. Never publish the links in evidence.
 5. Disable SMTP and repeat signup. Check the explanation and join by copied invitation. `e2e/tests/registration.spec.ts` also covers upgrades, concurrent requests and retry after process death.
+
+## Password recovery
+
+1. With SMTP off, check that login directs you to the server operator and `password-link`.
+2. Configure the test receiver and public origin as for registration. At 360 px in dark mode, choose **Forgot password?**, enter a registered address and press **Send reset link**. Repeat for an unknown address. Expect the same response and only one email.
+3. Open the link in the message. Check **Reset password** and that the address bar no longer contains the fragment. Set a new password and sign in again. Check another browser has lost access. Never capture the link in evidence.
+4. Check a confirmed user still needs their second factor. For an unconfirmed registration, check the address is now confirmed and previous factors and personal tokens are gone. See `recovery.spec.ts` and `keys.spec.ts`.
