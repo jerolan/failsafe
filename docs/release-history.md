@@ -104,3 +104,38 @@ with 400 so the pipeline knows to send local history. It also rejects oversized 
 instead of truncating them. Repeating an ordinary create still returns 201 for existing
 clients; legacy status-only posts return 208. Pre-upgrade files have an empty SHA-1 until
 uploaded again, and their displayed upload time starts at migration.
+
+## Find the change behind an issue
+
+Open an issue and expand **First release** to see the commits uploaded for the
+version where the issue first appeared. Select an event to check its stack.
+**Suspect commits** shows up to five changes from that release and the files
+that matched. Upload local history with `--local` to include changed paths.
+A match suggests where to investigate; it does not establish the cause.
+
+Failsafe checks the 25 most recent application frames, falling back to all
+frames when none are marked in-app. For each frame the longest matching path
+suffix wins, ignoring case and slash direction. A filename alone only counts
+for a file in the repository root. Ties use release order. Failsafe limits
+candidates to the first release, while Sentry also searches earlier releases
+and ranks authors.
+
+With `event:read`, GET `/api/0/issues/{id}/commits/` or
+`/api/0/organizations/{org}/issues/{id}/commits/` returns the first release's
+history as an array of `id`, `message`, `authorName`, `authorEmail` and
+`dateCreated` records. An issue without a first release returns `[]`.
+
+## Resolve issues from Git
+
+Put `Fixes SHOP-1K` or `Closes: SHOP-1K, SHOP-2A` in the commit message.
+Use `fix`, `fixes`, `fixed`, `close`, `closes`, `closed`, `resolve`, `resolves`
+or `resolved` in any case. Use short IDs, including old project names and
+merged IDs. A bare URL does not resolve an issue.
+
+Uploading the commit to a release immediately applies the [named release
+rules](resolve-in-release.md), even before finalization. Only projects in the
+release and organization qualify. A new fixing commit updates the boundary
+of an already resolved issue. **Fixing commits** lists the latest 100 fixes,
+including previous fixes after a regression. Replaying the same repository
+revision for the same issue leaves a manual reopen or regression intact, even
+in a later release. Replacing history does not undo a fix.

@@ -151,6 +151,7 @@ func (in input) save(ctx context.Context, tx pgx.Tx, org, release int64) error {
 		seen := map[[2]string]bool{}
 		now := time.Now()
 		var batch [][]any
+		var links references
 		for _, c := range in.Commits {
 			key := [2]string{c.Repository, c.ID}
 			if seen[key] {
@@ -164,12 +165,18 @@ func (in input) save(ctx context.Context, tx pgx.Tx, org, release int64) error {
 			if c.Timestamp.IsZero() {
 				c.Timestamp = now
 			}
+			links.add(len(batch), c.Message)
 			batch = append(batch, []any{release, len(batch), repo, c.ID, c.Message, c.AuthorName, c.Email, c.Timestamp, c.Patch})
 		}
 		_, err = tx.CopyFrom(ctx, pgx.Identifier{"release_commits"},
 			[]string{"release_id", "position", "repository_id", "revision", "message", "author_name", "author_email", "committed_at", "patch_set"}, pgx.CopyFromRows(batch))
 		if err != nil {
 			return err
+		}
+		if len(links.numbers) > 0 {
+			if err := links.apply(ctx, tx, org, release); err != nil {
+				return err
+			}
 		}
 	}
 	for _, r := range in.Refs {
