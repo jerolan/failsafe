@@ -1,7 +1,7 @@
 import type { Issue } from "../api";
 
-export function Period({ value, change }: { value: string; change: (period: string) => void }) {
-  return <label>Trend period{" "}
+export function Period({ value, change, label = "Trend period" }: { label?: string; value: string; change: (period: string) => void }) {
+  return <label>{label}{" "}
     <select value={value} onChange={event => change(event.target.value)}>
       <option value="24h">24 hours</option>
       <option value="14d">14 days</option>

@@ -994,3 +994,17 @@ small .regression {
 }
 
 .comments pre { overflow: auto; }
+
+.usage-table { margin-top: 1rem; }
+.limits { margin-top: 2rem; }
+.limits form {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: end;
+  gap: 1rem;
+  margin-block: 1rem;
+}
+.limits label { display: grid; gap: 4px; width: min(100%, 14rem); }
+.limits input { width: 100%; }
+.limits h3 { margin-top: 1rem; }
+.limits strong { align-self: center; }
