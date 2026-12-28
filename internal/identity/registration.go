@@ -144,15 +144,21 @@ func (s *Service) confirmEmail(w http.ResponseWriter, r *http.Request) error {
 	err := pgx.BeginFunc(ctx, s.db, func(tx pgx.Tx) error {
 		// Lock the user first, then recheck the current proof after any resend.
 		var id int64
-		err := tx.QueryRow(ctx, `select u.id from users u join identity_mail m on m.user_id=u.id
-			where m.token_hash=$1 and m.email=u.email and not u.suspended and not u.email_confirmed for update of u`, hash).Scan(&id)
+		var primary, address string
+		err := tx.QueryRow(ctx, `select u.id,u.email from users u join identity_mail m on m.user_id=u.id
+			where m.token_hash=$1 and not u.suspended and m.previous_primary is null and m.email<>'' and
+			((m.email=u.email and not u.email_confirmed) or (m.email<>u.email and u.email_confirmed))
+			for update of u`, hash).Scan(&id, &primary)
 		if err != nil {
 			return err
 		}
 		err = tx.QueryRow(ctx, `delete from identity_mail where token_hash=$1 and user_id=$2
-			and expires_at>clock_timestamp() returning user_id`, hash, id).Scan(&id)
+			and expires_at>clock_timestamp() returning email`, hash, id).Scan(&address)
 		if err != nil {
 			return err
+		}
+		if address != primary {
+			return confirmSecondary(ctx, tx, id, address)
 		}
 		_, err = tx.Exec(ctx, `update users set email_confirmed=true where id=$1`, id)
 		return err

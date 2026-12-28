@@ -46,6 +46,10 @@ func (s *Service) registerProfile(mux httpapi.Registrar) {
 		s.Public(mux, path, "", s.profile)
 	}
 	for _, suffix := range []string{"", "/{$}"} {
+		for _, method := range []string{"GET", "POST", "PUT", "DELETE"} {
+			mux.Handle(method+" /api/0/users/{account}/emails"+suffix, s.account(s.addresses))
+		}
+		mux.Handle("POST /api/0/users/{account}/emails/confirm"+suffix, s.account(s.addresses))
 		mux.Handle("PUT /api/0/users/me"+suffix, s.account(s.profile))
 		mux.Handle("PUT /api/0/users/me/password"+suffix, s.account(s.changePassword))
 	}

@@ -75,6 +75,15 @@ const ingest: Record<string, Partial<Observation> & { why: string }> = {
 };
 
 const decisions = {
+  addresses: {
+    pending: "List pending addresses like GlitchTip, unlike Sentry signed additions. Give the same response for other accounts’ addresses to prevent enumeration. Only mailbox proof can claim a secondary.",
+    unique: "Reserve primary logins even before confirmation for upgrade compatibility. Unlike Sentry, confirmed secondaries also exclude registration and confirmation by other accounts.",
+    security: "Require a recent browser session, a confirmed primary and SMTP for additions and switches. This keeps unproven accounts out of invitations by alias and guarantees a queued notice. Use Sentry 400 for protected changes.",
+    proof: "Keep single-use 48-hour links and the existing confirmation page. Reject replay instead of Sentry’s idempotent success. Limit changes by IP and user because accounts can lack an organization.",
+    invite: "Allow the login or a confirmed secondary, even for copied invitations. Sentry permits an existing signed-in account; forwarding must not grant access here.",
+    authors: "Sentry resolves commit authors through verified mailboxes. Failsafe displays repository metadata without linking authors to accounts, so an added address cannot expose a member identity.",
+    login: "Keep login, operator lookup and recovery on the primary. A secondary never authenticates or receives a password link. Failsafe has no separate Sentry username or per-project mailbox preference.",
+  },
   // GlitchTip has no recorded invitation cases. invitations.spec.ts exercises these decisions.
   invitations: {
     existingAccount: "Require full login and the invited address: forwarding a link must not admit another account.",

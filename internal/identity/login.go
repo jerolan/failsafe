@@ -14,14 +14,14 @@ import (
 
 const challengeLifetime = 5 * time.Minute
 
-func (s *Service) beginLogin(w http.ResponseWriter, r *http.Request, id int64, hash string) error {
+func (s *Service) beginLogin(w http.ResponseWriter, r *http.Request, id int64, hash, email string) error {
 	ctx := r.Context()
 	var pending, keys bool
 	var token string
 	err := pgx.BeginFunc(ctx, s.db, func(tx pgx.Tx) error {
 		// Recheck the password after waiting, then read factors in a fresh
 		// statement so concurrent enrollment cannot be missed.
-		tag, err := tx.Exec(ctx, "select id from users where id=$1 and password_hash=$2 and not suspended for update", id, hash)
+		tag, err := tx.Exec(ctx, "select id from users where id=$1 and password_hash=$2 and lower(email)=$3 and not suspended for update", id, hash, email)
 		if err != nil {
 			return err
 		}

@@ -4,6 +4,16 @@ Open **Profile** from the sidebar or the page for accounts without an organizati
 
 **Active sessions** lists sign-in times. End a different session there, or use **Log out** in the current browser. Changing your password requires the current password and signs you out everywhere else. Failsafe allows five attempts per account in one hour. API tokens remain valid. Revoke compromised tokens separately under **API tokens**.
 
+## Email addresses
+
+In **Profile**, confirm your primary address first. Enter an **Additional email** and choose **Add address**. Open the message and choose **Confirm email** only if you requested it for your own account. Return to **Profile**. If needed, choose **Resend confirmation**. A pending address grants no access and does not reserve the mailbox. Only one account can confirm it. An existing login address stays reserved for that account.
+
+Choose **Make primary** beside a confirmed address. Use the new address for login, password recovery and operator commands. Failsafe signs out other sessions, cancels open reset links and notifies your previous address. That address stays confirmed until you choose **Remove address**. You cannot remove your primary address. Invitations also work with confirmed additional addresses.
+
+Sign in within three hours of a change. Adding and switching require SMTP. Without it you can still remove additional addresses. Finish upgrading all replicas before using these controls: older replicas lack the address routes and only recognize primary addresses for invitations.
+
+With a browser session, use `GET /api/0/users/me/emails/` to list `email`, `isPrimary` and `isVerified`. Send an `email` field in JSON to `POST` (add), `PUT` (make primary), `DELETE` (remove) or `POST /api/0/users/me/emails/confirm/` (resend). Your numeric user ID also works in place of `me`. The limit is 200 addresses and ten changes per minute per account and IP.
+
 ## Password rules
 
 Use 8 to 256 characters. Failsafe refuses passwords made entirely of numbers, common passwords, and passwords too similar to your email address or display name. These checks apply during setup, changes and recovery. You can still sign in with an existing password. Failsafe skips Sentry’s breached-password check because it would contact an outside service.

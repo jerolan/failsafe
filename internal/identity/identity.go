@@ -308,7 +308,7 @@ func (s *Service) postLogin(w http.ResponseWriter, r *http.Request) error {
 		return httpapi.Fail(http.StatusBadRequest, "The email or password is not correct")
 	}
 
-	return s.beginLogin(w, r, userID, hash)
+	return s.beginLogin(w, r, userID, hash, email)
 }
 
 func (s *Service) postLogout(w http.ResponseWriter, r *http.Request) error {
