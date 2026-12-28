@@ -149,6 +149,11 @@ func (s *Service) changeUser(w http.ResponseWriter, r *http.Request) error {
 		if input.Action == "suspend" && id == From(ctx).UserID {
 			return httpapi.Fail(400, "You cannot suspend your own account")
 		}
+		if suspended {
+			if _, err := tx.Exec(ctx, "delete from identity_mail where user_id=$1", id); err != nil {
+				return err
+			}
+		}
 		if _, err := tx.Exec(ctx, "update users set is_operator=$2,suspended=$3 where id=$1", id, operator, suspended); err != nil {
 			return err
 		}

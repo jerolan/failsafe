@@ -206,21 +206,23 @@ test("a long backup does not stop ingestion, a start, or the cleanup after it", 
   await expired(database, server, project, ["Payment failed"]);
   const tomorrow = await database.sql("select to_char((now() at time zone 'utc')::date + 7, 'YYYYMMDD')");
   await database.sql(`drop table events_${tomorrow}`);
-  // pg_dump holds this lock on all tables until it ends.
-  const backup = database.sql("begin; lock table events, issues, projects in access share mode; select pg_sleep(12); commit");
+  // pg_dump holds this lock on all tables until it ends. This one ends when the test cancels it.
+  const backup = database.sql("begin; lock table events, issues, projects in access share mode; select pg_sleep(120); commit").catch(String);
   await until("the backup holds its lock", async () => (await database.sql("select count(*) from pg_stat_activity where datname = current_database() and wait_event = 'PgSleep'")) === "1");
+  expect((await partitions(database)).length).toBe(62 + nextDays.length - 1);
   await docker("restart", server.container);
   await server.ready();
-  const until12 = Date.now() + 8000;
+  const end = Date.now() + 8000;
   let slowest = 0;
-  while (Date.now() < until12) {
+  while (Date.now() < end) {
     const start = Date.now();
     expect((await post(dsnFor(project, server), envelope("Payment failed"))).status).toBe(200);
     slowest = Math.max(slowest, Date.now() - start);
   }
   expect(slowest).toBeLessThan(2000);
   expect((await partitions(database)).length).toBe(62 + nextDays.length - 1);
-  await backup;
+  expect(await database.sql("select count(pg_cancel_backend(pid)) from pg_stat_activity where datname = current_database() and wait_event = 'PgSleep'")).toBe("1");
+  expect(await backup).toContain("canceling statement due to user request");
   await until("the cleanup ends", async () => (await partitions(database)).join() === nextDays.join());
   await docker("rm", "-f", server.container);
 });

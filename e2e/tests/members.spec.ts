@@ -57,7 +57,7 @@ function changes() {
   add("PUT DELETE", "/internal/alert-rules/{rule}");
   add("POST", "/internal/alert-tests");
   // These account operations do not require an organization role.
-  for (const path of ["/internal/setup", "/internal/login", "/internal/logout", "/internal/organizations", "/api/0/organizations", "/internal/tokens"]) add("POST", path);
+  for (const path of ["/internal/register", "/internal/confirm-email", "/internal/resend-confirmation", "/internal/setup", "/internal/login", "/internal/logout", "/internal/organizations", "/api/0/organizations", "/internal/tokens"]) add("POST", path);
   add("DELETE", "/internal/tokens/{id}");
   for (const [teams, team, people, projects] of [
     ["/internal/teams", "/internal/teams/{team}", "/internal/members", "/internal/projects/{project}"],
@@ -87,7 +87,7 @@ test("every mutation checks the current role before decoding or looking up a mis
   const registered = execFileSync("go", ["run", "./routes"], { cwd: new URL("../", import.meta.url), encoding: "utf8" });
   const routes = changes();
   expect([...routes.keys()].sort()).toEqual([...new Set(registered.trim().split(/\r?\n/).filter(r => !r.startsWith("GET ")))].sort());
-  const server = await Server.start(database, { env: { ENABLE_ORGANIZATION_CREATION: "true" } });
+  const server = await Server.start(database, { env: { ENABLE_ORGANIZATION_CREATION: "true", ENABLE_USER_REGISTRATION: "true" } });
   const session = await setUp(server);
   const token = await createToken(server, session, ["team:admin", "project:admin", "project:releases", "member:admin", "event:admin", "org:write"]);
   const roles = ["member", "admin", "manager", "owner"];

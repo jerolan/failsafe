@@ -41,6 +41,20 @@ test("a member creates two projects, moves between them, and gets their DSNs", a
   expect(await page.evaluate(() => navigator.clipboard.readText())).toBe(python);
 });
 
+test("more than 100 projects can share a name, also when created at once", async ({ server, database }) => {
+  const session = await setUp(server);
+  const slugs: string[] = [];
+  // Ten at a time compete for the same free address.
+  for (let round = 0; round < 12; round++) {
+    slugs.push(...(await Promise.all(Array.from({ length: 10 }, () => createProject(server, session)))).map(({ slug }) => slug));
+  }
+  const expected = ["shop", ...Array.from({ length: 119 }, (_, i) => `shop-${i + 2}`)];
+  expect(slugs.toSorted()).toEqual(expected.toSorted());
+  // A gap is filled first, as before.
+  await database.sql("update projects set slug = 'other' where slug = 'shop-7'");
+  expect((await createProject(server, session)).slug).toBe("shop-7");
+});
+
 test("projects with equal names get different addresses", async ({ server, page, context }) => {
   const cookie = await logIn(server, context);
   const create = (name: string, platform = "go") =>

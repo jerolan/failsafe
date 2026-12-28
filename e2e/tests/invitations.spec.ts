@@ -172,7 +172,7 @@ test("an old replica still writes projects while invitations reserve membership 
   expect(await database.sql(`select user_id from members where id=${id}`)).toBe("2");
 });
 
-test("SMTP sends the same fragment link shown to the inviter", async ({ database }) => {
+test("SMTP uses the same public origin with a distinct mailbox proof", async ({ database }) => {
   const { Smtp } = await import("../smtp.ts");
   const smtp = await Smtp.start();
   try {
@@ -180,8 +180,14 @@ test("SMTP sends the same fragment link shown to the inviter", async ({ database
     const { cookie } = await setUp(server);
     const { link } = await invite(server, cookie);
     expect(link).toMatch(/^https:\/\/errors.example.org\/accept#/);
-    expect(smtp.recipients()).toEqual([address]);
-    expect(smtp.mails[0]!.mail.text).toContain(link);
+    await expect.poll(() => smtp.recipients()).toEqual([address]);
+    const message = smtp.mails[0]!.mail;
+    expect(message.text).not.toContain(link);
+    expect(message.html).not.toContain(link);
+    const mailed = message.text!.match(/https:\/\/errors\.example\.org\/accept#[\w-]+/)![0];
+    expect(message.html).toContain(mailed);
+    expect((await accept(server, new URL(mailed).hash.slice(1))).status).toBe(200);
+    expect((await accept(server, new URL(link).hash.slice(1))).status).toBe(404);
   } finally {
     await smtp.stop();
   }

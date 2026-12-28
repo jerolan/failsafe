@@ -5,7 +5,6 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
-	"net"
 	"net/http"
 	"time"
 
@@ -27,7 +26,7 @@ func (s *Service) beginPasskey(w http.ResponseWriter, r *http.Request) error {
 	}
 	// No account is known yet. Never charge a claimed handle or trust
 	// forwarding headers for this anonymous allocation limit.
-	ip, _, _ := net.SplitHostPort(r.RemoteAddr)
+	ip := s.clientIP(r)
 	ok, err := s.allow(r.Context(), "passkey:"+ip, 60, time.Minute)
 	if err != nil {
 		return err
