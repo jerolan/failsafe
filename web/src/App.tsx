@@ -136,7 +136,7 @@ function Account() {
         <Route path="/members" element={<Members actor={member} />} />
         <Route path="/organization" element={<OrganizationSettings session={session.data} />} />
         <Route path="/profile" element={<Profile member={member} owned={session.data.owned} />} />
-        <Route path="/tokens" element={<Tokens />} />
+        <Route path="/tokens" element={<Tokens member={member} />} />
         <Route path="*" element={<NotFound />} />
       </Route>
     </Routes>

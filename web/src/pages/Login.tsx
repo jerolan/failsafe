@@ -49,7 +49,7 @@ export function Login({ keyOrigin, registration, mail, openID, invitation }: { o
       <form onSubmit={form.onSubmit}>
         {pending ? <Field label="Authenticator or recovery code" name="code" autoComplete="one-time-code" autoFocus required
           hint="Use a new code from your app or one unused recovery code." error={form.errorFor("code")} /> : <>
-        <Field label="Email" name="email" type="email" autoComplete="username" required autoFocus />
+        <Field label="Email" name="email" type="text" inputMode="email" autoComplete="username" required autoFocus />
         <Field label="Password" name="password" type="password" autoComplete="current-password" required />
         </>}
         {form.formError && <ErrorMessage error={form.formError} />}

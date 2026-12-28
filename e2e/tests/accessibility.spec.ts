@@ -1,3 +1,4 @@
+import { randomBytes } from "node:crypto";
 import { Smtp } from "../smtp.ts";
 import { AxeBuilder } from "@axe-core/playwright";
 import { readFile } from "node:fs/promises";
@@ -80,6 +81,12 @@ test("axe finds no accessibility problem on any screen", async ({ server, page, 
     expect(path).not.toContain("missing-");
     await visit(`/organizations/acme${path}`, route);
   }
+  const providers = await Server.start(database, { env: { FAILSAFE_MFA_KEY: randomBytes(32).toString("base64") } });
+  expect((await fetch(providers.url + "/internal/providers", { method: "POST", headers: session,
+    body: JSON.stringify({ name: "Company", preset: "google", clientID: "test", secret: "fixture-only" }) })).status).toBe(201);
+  await page.goto(providers.url + "/organizations/acme/organization");
+  await page.getByText("Replace secret for Company").click();
+  found.push(...await check(page, "replace provider secret"));
   await context.clearCookies();
   await visit("/accept" + hash, "invitation without session");
   await visit("/login/acme", "organization login");

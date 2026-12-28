@@ -21,9 +21,13 @@ export function Profile({ member, owned }: { member: Member; owned: Session["own
     await client.invalidateQueries({ queryKey: ["session"] });
     setSaved(true);
   });
+  if (member.scoped && !member.onboarding) return <div className="narrow profile">
+    <h1>Profile</h1>
+    <p>Signed in with {member.provider} for {member.organization.name}. Log in with your Failsafe account to change your profile or security settings.</p>
+  </div>;
   return <div className="narrow profile">
     <h1>Profile</h1>
-    <Addresses member={member} />
+    {member.scoped ? <FirstAddress member={member} /> : <Addresses member={member} />}
     <h2>Preferences</h2>
     <form onSubmit={form.onSubmit} onChange={() => setSaved(false)}>
       <Field label="Display name" name="name" defaultValue={member.name} maxLength={255} error={form.errorFor("name")} />
@@ -42,6 +46,7 @@ export function Profile({ member, owned }: { member: Member; owned: Session["own
       <button className="primary" disabled={form.busy}>Save profile</button>
       {saved && <p role="status">Profile saved</p>}
     </form>
+    {!member.scoped && <>
     <AlertEmail member={member} />
     {member.openID && <OpenID member={member} />}
     <h2>{member.passwordless ? "Set a password" : "Change password"}</h2>
@@ -50,6 +55,7 @@ export function Profile({ member, owned }: { member: Member; owned: Session["own
     <MFA email={member.email} />
     <Sessions email={member.email} />
     <CloseAccount owned={owned} email={member.email} />
+    </>}
   </div>;
 }
 
@@ -194,4 +200,22 @@ function CloseAccount({ owned, email }: { owned: Session["owned"]; email: string
     {form.formError && <ErrorMessage error={form.formError} />}
     <button className="danger" disabled={form.busy}>Close account</button>
   </form>;
+}
+
+function FirstAddress({ member }: { member: Member }) {
+  const [sent, setSent] = useState(false);
+  const form = useForm(async body => {
+    await api("/api/0/users/me/emails/", { method: "POST", body });
+    setSent(true);
+  });
+  return <section className="openid">
+    <h2>Set up a Failsafe account</h2>
+    <p>Signed in with {member.provider}. Your provider cannot confirm an email for you.</p>
+    {member.mail ? <form onSubmit={form.onSubmit}>
+      <Field label="Account email" type="email" name="email" autoComplete="email" required error={form.errorFor("email")} />
+      {form.formError && <ErrorMessage error={form.formError} />}
+      <button disabled={form.busy}>Send confirmation</button>
+      {sent && <p role="status">Confirm the latest link in your inbox. Then log out and use Forgot password? to set your password.</p>}
+    </form> : <p>Email is unavailable. Ask the operator to verify you and run <code>password-link {member.account}</code>. After setting a password, enter <strong>{member.account}</strong> in the Email field at login.</p>}
+  </section>;
 }

@@ -51,6 +51,9 @@ export interface Session {
 
 export interface Member {
   scoped?: boolean;
+  provider?: string;
+  account?: string;
+  onboarding?: boolean;
   openID?: string;
   passwordless?: boolean;
   connected?: boolean;

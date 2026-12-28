@@ -1,5 +1,5 @@
 import { useMutation, useQuery } from "@tanstack/react-query";
-import { useState } from "react";
+import { useRef, useState } from "react";
 import { useParams } from "react-router";
 import { api, type Member } from "../api";
 import { Field, useForm } from "../components/forms";
@@ -20,7 +20,7 @@ function Choices({ slug, connect = false }: { slug: string; connect?: boolean })
   if (providers.error) return <ErrorMessage error={providers.error} />;
   if (!providers.data.length) return connect ? null : <p>No login providers available.</p>;
   return <section className="openid" style={{ overflowWrap: "anywhere" }}>
-    {connect && <><h2>Connect an organization login</h2><p>Only connect a provider you trust. Its administrators can sign in as you to read this organization.</p></>}
+    {connect && <><h2>Connect an organization login</h2><p>Only connect a provider you trust. Its administrators can act as you in this organization, up to manager.</p></>}
     {providers.data.map(p => <div key={p.id}>
       <p>{p.issuer}</p>
       <button disabled={start.isPending} onClick={() => start.mutate(p.id)}>{connect ? "Connect" : "Log in with"} {p.name}</button>
@@ -35,14 +35,14 @@ export function OrganizationLogin() {
   return <main className="narrow" style={{ overflowWrap: "anywhere" }}>
     <Logo />
     <h1>Log in to {slug}</h1>
-    <p>These providers give read access to this organization only. Your first login creates a separate membership.</p>
+    <p>Your organization login works in this organization only. Your first login creates a separate membership.</p>
     <Choices slug={slug!} />
     <a href="/login">Use your Failsafe account</a>
   </main>;
 }
 
 export function OrganizationProviders({ member }: { member: Member }) {
-  if (member.scoped) return <p>Log in with your Failsafe account to manage settings.</p>;
+  if (member.scoped) return <p>You are using {member.provider}. Sign in with your Failsafe account to manage login providers.</p>;
   const slug = member.organization.slug;
   const result = new URLSearchParams(location.search).get("oidc");
   return <>
@@ -74,6 +74,7 @@ function Manage({ slug }: { slug: string }) {
       <h3>{p.name}</h3>
       <p>{p.issuer} · {p.clientID}</p>
       <p>Register this callback: <code>{location.origin}/internal/oidc/callback/{p.id}</code></p>
+      <RotateSecret provider={p} />
       <button className="danger" disabled={remove.isPending} onClick={() => {
         if (confirm(`Remove ${p.name}? This ends its sessions and removes connections. Members may need operator recovery.`)) remove.mutate(p.id);
       }}>Remove {p.name}</button>
@@ -90,4 +91,24 @@ function Manage({ slug }: { slug: string }) {
       <button disabled={form.busy} className="primary">Add provider</button>
     </form>)}
   </section>;
+}
+
+function RotateSecret({ provider }: { provider: Provider }) {
+  const ref = useRef<HTMLFormElement>(null);
+  const [saved, setSaved] = useState(false);
+  const form = useForm(async body => {
+    await api(`/providers/${provider.id}`, { method: "PUT", body });
+    ref.current?.reset();
+    setSaved(true);
+  });
+  return <details>
+    <summary>Replace secret for {provider.name}</summary>
+    <p>Existing connections, sessions and the callback stay the same.</p>
+    <form ref={ref} onChange={() => setSaved(false)} onSubmit={form.onSubmit}>
+      <Field label={`New secret for ${provider.name}`} type="password" autoComplete="new-password" name="secret" required error={form.errorFor("secret")} />
+      {form.formError && <ErrorMessage error={form.formError} />}
+      <button disabled={form.busy}>Replace secret</button>
+      {saved && <p role="status">Secret replaced.</p>}
+    </form>
+  </details>;
 }
