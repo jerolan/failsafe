@@ -34,3 +34,7 @@
 ## Team alert email
 
 In Profile, clear **Email me by default** and set one project to **On**. Reload and check both settings. In Alerts, create a rule with **Add team members** and remove the fixed address. Send a new error. Check that each subscribed team member receives a separate message with a Profile link. Add the same address as a fixed recipient and send another new error. Expect one message. Without SMTP, Profile still saves both settings and explains why no email leaves.
+
+## OpenID Connect
+
+Use the Dex fixture in `e2e/tests/oidc.spec.ts` with the real image. Sign in through Dex twice and check the same profile opens. Try disconnecting before and after setting a password. Connect again from Profile. Check the login and profile at 360 px in dark mode and on a light desktop. For an existing local account, confirm the primary address first. Check that matching email alone leaves the browser signed out. Keep codes, cookies and credentials out of evidence.

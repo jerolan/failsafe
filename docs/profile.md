@@ -122,3 +122,11 @@ A fixed address always gets its own message, even if its owner turns off team al
 Recent alerts shows each team delivery by member number. Retries check membership, team access, suspension and preferences again. An ineligible delivery leaves the queue. If the server stops after SMTP accepts a message but before Failsafe saves the result, the retry may repeat the message with the same Message-ID.
 
 With a browser session, GET or PUT `/api/0/users/me/notifications/` with `{"subscribeByDefault":true}`. GET `/api/0/users/me/notifications/alerts/` lists overrides by project ID. PUT one entry such as `{"42":0}` (1 on, 0 off, -1 remove). Success returns 204.
+
+## OpenID Connect
+
+Choose **Log in with OpenID Connect** and sign in at your provider. If you use a second factor in Failsafe, complete it next. A new account needs a verified email from the provider and open social registration. It starts without an organization or a password. An invitation still needs your approval. If social registration is closed, register with a password from the invitation first.
+
+Already registered? Log in another way, confirm your primary email and choose **Profile → Connect OpenID Connect**. Check which account you select at the provider. Matching email addresses never link accounts. Failsafe remembers the provider and its stable account identifier even if your email changes. Use **Forgot password?** if someone registered your address first.
+
+To disconnect, keep a password or a passkey. You can set your first password in **Profile** without entering a current password. Sign in within three hours before connecting, disconnecting or setting that password. These changes end other sessions. Logging out of Failsafe leaves the provider session open. Sign out there too on a shared device.

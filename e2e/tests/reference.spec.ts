@@ -78,6 +78,15 @@ const ingest: Record<string, Partial<Observation> & { why: string }> = {
 };
 
 const decisions = {
+  openID: {
+    configuration: "Use operator secrets in the environment instead of GlitchTip SocialApp administration. Keep credentials out of the database and the operator API.",
+    signup: "Inherit ENABLE_USER_REGISTRATION like GlitchTip settings and users/utils.py. Keep setup code mandatory even for the first user so a provider cannot appoint the operator.",
+    ownership: "Require verified email for creation and confirmed local ownership before linking. Never merge by address, even for a trusted issuer: the original registrant might control the password. Use a common failure message to avoid disclosing accounts.",
+    factors: "Follow Sentry auth/helper.py through local second factor verification. Count only discoverable passkeys, a password or a configured identity for removal, since a second factor cannot start a login.",
+    recovery: "Use the existing three-hour session rule for a first password and connections. Keep verified mailbox recovery available to users who lose provider access.",
+    invitations: "Instance login grants no role. Return to explicit invitation acceptance after authentication; closed social signup still requires invitation registration by password, since GlitchTip exempts only organization providers.",
+    protocol: "Use the OIDC library, S256 and a browser-bound single-use database flow. Allow trusted private issuers for operator configuration. Restrict redirects to fixed local destinations to avoid open redirects.",
+  },
   notifications: {
     audience: "Keep GlitchTip team membership and default-on project overrides. Recheck access, suspension and preferences before every attempt so departed members cannot receive pending alerts.",
     mailbox: "Use the login address like GlitchTip, including unconfirmed upgraded accounts. Sentry falls back to the primary address and requires verification for custom notification addresses. We offer no alternate destination.",

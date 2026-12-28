@@ -30,3 +30,11 @@ PostgreSQL records successful changes in `operator_audit` in the same transactio
 select occurred_at, actor_id, action, target_id, organization_id
 from operator_audit order by id desc limit 50;
 ```
+
+## OpenID Connect
+
+Complete setup and upgrade every replica first. Older replicas can keep serving password logins during migration but cannot handle callbacks or protect the last passkey. Register a confidential web client with the exact redirect URL `https://errors.example.org/internal/oidc/callback`, replacing the origin with `FAILSAFE_URL`. Enable the authorization code flow, S256 PKCE and the `openid` and `email` scopes. Include `email` and `email_verified: true` in ID tokens for new users. Use RS256, ES256 or PS256.
+
+Set `OIDC_ISSUER` to the exact issuer URL, including any path. Set `OIDC_CLIENT_ID` and supply `OIDC_CLIENT_SECRET` from your secret manager. Set the same values on every replica and restart. Use HTTPS and a trusted issuer. HTTP exposes credentials and is only for isolated test networks. Check **Operator → System** for the two OpenID settings. Private addresses are allowed. Keep callback query strings out of proxy logs. The provider must answer discovery, token and signing key requests within five seconds each and one MiB per response. Start again if the login takes over five minutes.
+
+`ENABLE_SOCIAL_APPS_USER_REGISTRATION` defaults to `ENABLE_USER_REGISTRATION`. Set it to `false` to allow only connected accounts and new connections from Profile. Claims grant no roles or operator access. Suspension blocks login and leaves connections in place. Verify the owner before issuing a `password-link` to recover access. Before disabling or changing the issuer, have users disconnect after adding another login method. A replacement issuer cannot use the existing connections.
