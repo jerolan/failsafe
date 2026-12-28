@@ -141,7 +141,7 @@ func serve() error {
 		Addr: fmt.Sprintf(":%d", cfg.Port),
 		Handler: server.New(server.Options{
 			DB: pool, Version: version, Identity: identities, Projects: projects.New(pool, cfg.URL),
-			Issues: issues.New(pool, cfg.URL), Releases: versions,
+			Issues: issues.New(pool, cfg.URL, cfg.Email != nil), Releases: versions,
 			Ingest: receiver, SourceMaps: maps, Alerts: alerting,
 		}),
 		ReadHeaderTimeout: 10 * time.Second,

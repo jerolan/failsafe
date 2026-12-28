@@ -26,11 +26,12 @@ import (
 type Service struct {
 	db        *pgxpool.Pool
 	publicURL string
+	smtp      bool
 }
 
 // New returns the issue service.
-func New(db *pgxpool.Pool, publicURL string) *Service {
-	return &Service{db: db, publicURL: publicURL}
+func New(db *pgxpool.Pool, publicURL string, smtp bool) *Service {
+	return &Service{db: db, publicURL: publicURL, smtp: smtp}
 }
 
 // Issue is a set of events linked by one or more fingerprints.
@@ -329,12 +330,17 @@ func (s *Service) event(w http.ResponseWriter, r *http.Request) error {
 	if err != nil {
 		return err
 	}
+	suggestions, err := s.suspectAuthors(r.Context(), issue.ID, changes)
+	if err != nil {
+		return err
+	}
 	return httpapi.Write(w, http.StatusOK, struct {
 		events.Position
 		events.Detail
-		Report  *feedback `json:"report"`
-		Commits []change  `json:"commits,omitempty"`
-	}{position, detail, report, changes})
+		Report      *feedback `json:"report"`
+		Commits     []change  `json:"commits,omitempty"`
+		Suggestions []string  `json:"suggestedUsers,omitempty"`
+	}{position, detail, report, changes, suggestions})
 }
 
 // Page is one part of the list. The cursors are empty at its ends.

@@ -19,7 +19,7 @@ The service reads tags from compressed payloads written before the upgrade. Thes
 
 ## Assign an issue
 
-Choose **Assign to** on an issue, or select several rows in **Issues** and choose once. Select **Unassign** to clear the assignment. The issue shows the last 20 assignment changes. Authors of suspect commits appear first when their email matches an eligible member.
+Choose **Assign to** on an issue, or select several rows in **Issues** and choose once. Select **Unassign** to clear the assignment. The issue shows the last 20 assignment changes. Authors of suspect commits appear first when their email matches a confirmed primary or additional address of an eligible member. Without SMTP, members cannot confirm their primary address, so it also counts for suggestions. Pending additional addresses never count.
 
 In an open organization, you can choose any active member or team. With open membership off, a team needs a grant on every selected project. A member needs a team with access to each project, even if their role lets them see all projects. Suspending a user or revoking a grant keeps existing assignments. Removing the member or deleting the team clears them.
 

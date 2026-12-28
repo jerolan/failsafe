@@ -57,6 +57,6 @@ Automated proof: `e2e/tests/comments.spec.ts` and the author check in `e2e/tests
 1. Open an SDK error. In **Assign to**, select your email. Check the current assignee and expand **Assignment history**.
 2. At 360 px, open **Issues** and filter **Assignee** to **Me**. Check the email in the row. Select all and assign to your team. The list empties.
 3. Choose **My teams**. Check the team name. Select the issues and choose **Unassign**. Search `is:unassigned` with **Assignee** set to **Anyone**.
-4. Close membership and revoke another team's grant. Check that the team disappears from the choices. A suspect commit suggests its author only when the email matches an eligible member.
+4. Close membership and revoke another team's grant. Check that the team disappears from the choices. With SMTP, upload a suspect commit using a pending additional address. Confirm the address and reload: only now should the member appear as suggested. Without SMTP a primary address still works.
 
 Automated proof: `e2e/tests/assignment.spec.ts`, `commits.spec.ts` and `moves.spec.ts`.

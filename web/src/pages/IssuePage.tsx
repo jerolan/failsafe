@@ -66,7 +66,7 @@ export function IssuePage() {
         </p>
         <div className="actions">
           <StatusButtons ids={[issue.data.id]} current={status} />
-          <Assignment key={issue.data.id} ids={[issue.data.id]} commits={event.data?.commits} />
+          <Assignment key={issue.data.id} ids={[issue.data.id]} suggestedUsers={event.data?.suggestedUsers} />
           <span role="status">{assignment(issue.data.assignedTo)}</span>
         </div>
         {!!issue.data.assignments?.length && (

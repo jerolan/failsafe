@@ -83,7 +83,6 @@ export const projectsQuery = queryOptions({ queryKey: ["projects"], queryFn: ({ 
 export type Status = "unresolved" | "resolved" | "ignored";
 
 export interface IssueCommit {
-  authorEmail?: string;
   id: string;
   message: string;
   authorName: string;
@@ -242,6 +241,7 @@ export interface Report {
 
 export interface Event {
   commits?: IssueCommit[];
+  suggestedUsers?: string[];
   report: Report | null;
   id: string;
   received_at: string;

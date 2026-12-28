@@ -84,7 +84,7 @@ const decisions = {
     security: "Require a recent browser session, a confirmed primary and SMTP for additions and switches. This keeps unproven accounts out of invitations by alias and guarantees a queued notice. Use Sentry 400 for protected changes.",
     proof: "Keep single-use 48-hour links and the existing confirmation page. Reject replay instead of Sentry’s idempotent success. Limit changes by IP and user because accounts can lack an organization.",
     invite: "Allow the login or a confirmed secondary, even for copied invitations. Sentry permits an existing signed-in account; forwarding must not grant access here.",
-    authors: "Sentry resolves commit authors through verified mailboxes. Failsafe displays repository metadata without linking authors to accounts, so an added address cannot expose a member identity.",
+    authors: "Like Sentry, suggest eligible members by confirmed primary or secondary email. Without SMTP there is no confirmation path, so also accept the primary for suggestions only. Return user IDs to the picker, never account address lists (commits.spec.ts).",
     login: "Keep login, operator lookup and recovery on the primary. A secondary never authenticates or receives a password link. Failsafe has no separate Sentry username or per-project mailbox preference.",
   },
   // GlitchTip has no recorded invitation cases. invitations.spec.ts exercises these decisions.

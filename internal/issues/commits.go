@@ -11,13 +11,13 @@ import (
 
 	"github.com/jerolan/failsafe/internal/events"
 	"github.com/jerolan/failsafe/internal/httpapi"
+	"github.com/jerolan/failsafe/internal/identity"
 )
 
 type commit struct {
 	ID      string    `json:"id"`
 	Message string    `json:"message"`
 	Author  string    `json:"authorName"`
-	Email   string    `json:"authorEmail"`
 	Date    time.Time `json:"dateCreated"`
 }
 
@@ -30,11 +30,16 @@ func (s *Service) commits(w http.ResponseWriter, r *http.Request) error {
 	if err != nil {
 		return err
 	}
-	rows, err := s.db.Query(r.Context(), `select c.revision,c.message,c.author_name,c.author_email,c.committed_at`+firstCommits, issue.ID)
+	rows, err := s.db.Query(r.Context(), `select c.revision,c.message,c.author_name,c.committed_at,c.author_email`+firstCommits, issue.ID)
 	if err != nil {
 		return err
 	}
-	items, err := pgx.CollectRows(rows, pgx.RowToStructByPos[commit])
+	// Preserve the repository metadata supplied by the release uploader.
+	type publicCommit struct {
+		commit
+		Email string `json:"authorEmail"`
+	}
+	items, err := pgx.CollectRows(rows, pgx.RowToStructByPos[publicCommit])
 	if err != nil {
 		return err
 	}
@@ -63,6 +68,7 @@ func (s *Service) fixingCommits(ctx context.Context, id int64) ([]fix, error) {
 type change struct {
 	commit
 	Match string `json:"match,omitempty"`
+	email string
 }
 
 func components(path string) []string {
@@ -123,7 +129,7 @@ func (s *Service) changes(ctx context.Context, id int64, detail events.Detail) (
 	var result []change
 	var item change
 	var files []struct{ Path string }
-	_, err = pgx.ForEachRow(rows, []any{&item.ID, &item.Message, &item.Author, &item.Email, &item.Date, &files}, func() error {
+	_, err = pgx.ForEachRow(rows, []any{&item.ID, &item.Message, &item.Author, &item.email, &item.Date, &files}, func() error {
 		for _, file := range files {
 			parts := components(file.Path)
 			for i, frame := range frames {
@@ -155,4 +161,28 @@ func (s *Service) changes(ctx context.Context, id int64, detail events.Detail) (
 		}
 	}
 	return result, nil
+}
+
+// Only the IDs of eligible members reach the picker. Without SMTP a member
+// cannot confirm a primary address, so accept that address on those servers.
+func (s *Service) suspectAuthors(ctx context.Context, issue int64, changes []change) ([]string, error) {
+	var emails []string
+	for _, c := range changes {
+		if c.Match != "" && c.email != "" {
+			emails = append(emails, strings.ToLower(c.email))
+		}
+	}
+	if len(emails) == 0 {
+		return nil, nil
+	}
+	actor := identity.From(ctx)
+	rows, err := s.db.Query(ctx, `select u.id::text from (`+eligible+`) choices
+		join members m on m.id=choices.member_id join users u on u.id=m.user_id
+		where ((u.email_confirmed or not $4) and lower(u.email)=any($5))
+		or exists(select from secondary_emails a where a.user_id=u.id and a.confirmed and lower(a.email)=any($5))`,
+		[]int64{issue}, actor.Organization.ID, actor.OpenMembership, s.smtp, emails)
+	if err != nil {
+		return nil, err
+	}
+	return pgx.CollectRows(rows, pgx.RowTo[string])
 }

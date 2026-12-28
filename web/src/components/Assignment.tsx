@@ -1,5 +1,5 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { api, type Assignee, type IssueCommit } from "../api";
+import { api, type Assignee } from "../api";
 import { ErrorMessage } from "./feedback";
 
 function label(actor: Assignee) {
@@ -10,7 +10,7 @@ export function assignment(actor: Assignee | null) {
   return actor ? `Assigned to ${label(actor)}` : "Unassigned";
 }
 
-export function Assignment({ ids, commits, done }: { ids: number[]; commits?: IssueCommit[]; done?: () => void }) {
+export function Assignment({ ids, suggestedUsers, done }: { ids: number[]; suggestedUsers?: string[]; done?: () => void }) {
   const queries = useQueryClient();
   const choices = useQuery({
     queryKey: ["assignees", ids],
@@ -24,8 +24,7 @@ export function Assignment({ ids, commits, done }: { ids: number[]; commits?: Is
     },
     onError: () => choices.refetch(),
   });
-  const authors = new Set(commits?.filter(c => c.match && c.authorEmail).map(c => c.authorEmail!.toLowerCase()));
-  const suggested = (actor: Assignee) => actor.type === "user" && authors.has(actor.email.toLowerCase());
+  const suggested = (actor: Assignee) => actor.type === "user" && !!suggestedUsers?.includes(actor.id);
   if (choices.error) return <ErrorMessage error={choices.error} onRetry={() => choices.refetch()} />;
   return (
     <>

@@ -177,13 +177,14 @@ test("only verified addresses suggest a suspect author with SMTP, without return
     await check(false);
     await confirm(1);
     await check(true);
+    await upload("owner@example.com");
     expect((await call("/api/0/users/me/emails/", { email: "private@example.com" })).status).toBe(201);
     for (const path of [`/internal/assignees?id=${issue!.id}`, `/internal/issues/${issue!.id}/events/latest`, `/api/0/issues/${issue!.id}/`, `/api/0/issues/${issue!.id}/commits/`]) {
       const response = await fetch(server.url + path, { headers: path.startsWith("/internal") ? { cookie } : headers });
       expect(response.status).toBe(200);
       const text = (await response.text()).toLowerCase();
       expect(text).not.toContain("private@example.com");
-      if (path.startsWith("/internal")) expect(text).not.toContain(email);
+      expect(text).not.toContain(email);
     }
   } finally { await smtp.stop(); }
 });
