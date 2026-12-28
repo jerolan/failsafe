@@ -103,3 +103,25 @@ test("scoped tokens use both Sentry routes; retiring the project hides and remov
   expect((await call(path)).status).toBe(404);
   await expect.poll(() => database.sql("select count(*) from issue_comments")).toBe("0");
 });
+
+test("only the author changes a comment", async ({ server, database, context, page }) => {
+  const cookie = await logIn(server, context);
+  await post(dsnFor(await createProject(server, { cookie }), server), envelope(newId()));
+  const issue = (await listIssues(server, { cookie }))[0]!;
+  const token = await createToken(server, { cookie }, ["event:write"]);
+  const call = (path = "", method = "GET", text?: string) => fetch(`${server.url}/api/0/issues/${issue.id}/comments/${path}`, {
+    method, headers: { authorization: `Bearer ${token}`, "content-type": "application/json" }, body: text && JSON.stringify({ text }),
+  });
+  const note = await (await call("", "POST", "From a colleague")).json();
+  await call("", "POST", "From me");
+  // No page can invite a second member yet.
+  await database.sql(`with colleague as (insert into users(email,password_hash) values ('colleague@example.com','-') returning id)
+    update issue_comments set user_id=(select id from colleague) where id=${note.id}`);
+  expect((await call(`${note.id}/`, "PUT", "changed")).status).toBe(404);
+  expect((await call(`${note.id}/`, "DELETE")).status).toBe(404);
+  await page.goto(`${server.url}/issues/${issue.id}`);
+  const theirs = page.getByRole("article").filter({ hasText: "colleague@example.com" });
+  await expect(theirs).toContainText("From a colleague");
+  await expect(theirs.getByRole("button")).toHaveCount(0);
+  await expect(page.getByRole("article").filter({ hasText: "From me" }).getByRole("button")).toHaveText(["Edit", "Delete"]);
+});

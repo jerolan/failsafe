@@ -52,9 +52,9 @@ The current behavior of Sentry decides how each feature behaves. Where it differ
 | Merge, unmerge, and delete issues | published | [moves](../e2e/tests/moves.spec.ts) |
 | Issue details: all tags, all events, event JSON, raw stack trace, and short ID | published | [details](../e2e/tests/details.spec.ts) |
 | Event trend in the issue list | pending | |
-| Resolve an issue in a release | verified | [resolution](../e2e/tests/resolution.spec.ts) |
+| Resolve an issue in a release | published | [resolution](../e2e/tests/resolution.spec.ts) |
 | Rename and delete projects, and manage several DSNs | published | [projects](../e2e/tests/projects.spec.ts), [reference](../e2e/tests/reference.spec.ts) |
-| Issue comments | verified | [comments](../e2e/tests/comments.spec.ts) |
+| Issue comments | published | [comments](../e2e/tests/comments.spec.ts) |
 | User feedback and the crash-report dialog | pending | |
 | Content Security Policy reports | pending | |
 | Scrub personal data and hide IP addresses | pending | |
