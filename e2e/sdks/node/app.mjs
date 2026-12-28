@@ -9,6 +9,13 @@ function loadOrder(id) {
 }
 
 const cases = {
+  async limits() {
+    for (const message of ["First failure", "Second failure"]) {
+      Sentry.captureMessage(message);
+      await Sentry.flush(10000);
+    }
+    if (typeof document !== "undefined") document.body.textContent = "Finished";
+  },
   crash() {
     throw new TypeError("Cannot read the cart");
   },
@@ -51,7 +58,7 @@ const cases = {
   },
 };
 
-cases[process.env.CASE ?? "crash"]();
+await cases[process.env.CASE ?? "crash"]();
 if (!(await Sentry.flush(10_000))) {
   console.error("The SDK could not send its data");
   process.exitCode = 3;

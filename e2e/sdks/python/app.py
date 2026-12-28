@@ -42,6 +42,12 @@ def message():
     sentry_sdk.capture_message(os.environ.get("TEXT", "Stock is low"), level="warning")
 
 
+def limits():
+    for message in ["First failure", "Second failure"]:
+        sentry_sdk.capture_message(message)
+        sentry_sdk.flush(10)
+
+
 def telemetry():
     if sentry_sdk.VERSION.startswith("1."):
         # Version 1 has no logs and has other names for these functions.

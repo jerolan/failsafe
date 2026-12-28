@@ -21,6 +21,13 @@ function readCart(cart) {
 }
 
 const cases = {
+  async limits() {
+    for (const message of ["First failure", "Second failure"]) {
+      Sentry.captureMessage(message);
+      await Sentry.flush(10000);
+    }
+    if (typeof document !== "undefined") document.body.textContent = "Finished";
+  },
   feedback() {
     const eventId = Sentry.captureException(new Error("Payment confirmation failed"));
     document.querySelector("button").onclick = () => Sentry.showReportDialog({
