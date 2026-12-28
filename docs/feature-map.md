@@ -73,7 +73,7 @@ The current behavior of Sentry decides how each feature behaves. Where it differ
 | --- | --- | --- |
 | Registration and email confirmation | published | [registration](../e2e/tests/registration.spec.ts) |
 | Password reset | published | [recovery](../e2e/tests/recovery.spec.ts) |
-| Profile, several email addresses, and preferences | in progress | [profile](../e2e/tests/profile.spec.ts), [addresses](../e2e/tests/addresses.spec.ts) |
+| Profile, several email addresses, and preferences | published | [profile](../e2e/tests/profile.spec.ts), [addresses](../e2e/tests/addresses.spec.ts), [notification-access](../e2e/tests/notification-access.spec.ts) |
 | Create, edit, and delete several organizations | in progress | [organizations](../e2e/tests/organizations.spec.ts), [organization-isolation](../e2e/tests/organization-isolation.spec.ts) |
 | Invite members and assign roles | published | [members](../e2e/tests/members.spec.ts), [invitations](../e2e/tests/invitations.spec.ts) |
 | Teams and project access | published | [teams](../e2e/tests/teams.spec.ts), [organization-isolation](../e2e/tests/organization-isolation.spec.ts) |
