@@ -15,11 +15,13 @@ func (s *Service) limits(w http.ResponseWriter, r *http.Request) error {
 	err := s.db.QueryRow(r.Context(), `with month as (
 		select date_trunc('month',now(),'UTC') as start
 	), totals as (
-		select p.*,coalesce(u.used,0) as used,coalesce(u.refused,0) as refused,coalesce(u.org_refused,0) as org_refused
+		select p.*,coalesce(u.used,0) as used,coalesce(u.refused,0) as refused
 		from active_projects p cross join month left join quota_usage u on u.project_id=p.id and u.period=month.start
 		where p.organization_id=$1
 	)
-	select jsonb_build_object('monthly',o.monthly_events,'used',coalesce(sum(t.used),0),'refused',coalesce(sum(t.org_refused),0),
+	select jsonb_build_object('monthly',o.monthly_events,'used',coalesce((
+		select sum(used) from quota_usage where organization_id=$1 and period=month.start),0),
+		'refused',coalesce((select sum(org_refused) from quota_usage where organization_id=$1 and period=month.start),0),
 		'resets',((month.start at time zone 'UTC') + interval '1 month') at time zone 'UTC',
 		'projects',coalesce(jsonb_agg(jsonb_build_object('slug',t.slug,'name',t.name,'share',t.quota_share,
 		'used',t.used,'refused',t.refused,'keys',coalesce((
@@ -82,11 +84,11 @@ func (s *Service) setLimits(w http.ResponseWriter, r *http.Request) error {
 			return httpapi.Invalid("shares", "Project shares cannot add up to more than 100 percent")
 		}
 		if in.Monthly == nil {
-			_, err := tx.Exec(ctx, `delete from quota_usage where project_id in (select id from projects where organization_id=$1)`, org)
+			_, err := tx.Exec(ctx, `delete from quota_usage where organization_id=$1 and project_id in (select id from active_projects where organization_id=$1)`, org)
 			return err
 		}
-		_, err := tx.Exec(ctx, `insert into quota_usage(project_id,period,used)
-			select p.id,date_trunc('month',now(),'UTC'),(select count(*) from events where project_id=p.id and day >= date_trunc('month',now() at time zone 'UTC')::date)
+		_, err := tx.Exec(ctx, `insert into quota_usage(organization_id,project_id,period,used)
+			select p.organization_id,p.id,date_trunc('month',now(),'UTC'),(select count(*) from events where project_id=p.id and day >= date_trunc('month',now() at time zone 'UTC')::date)
 			from active_projects p where p.organization_id=$1 and not exists (select from quota_usage where project_id=p.id)`, org)
 		return err
 	})

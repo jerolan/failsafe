@@ -9,12 +9,15 @@ alter table project_keys add column rate_limit jsonb,
 -- One bounded row per project. Seed from Usage when the organization
 -- first switches on quotas; later expiry must not restore capacity.
 create table quota_usage (
-    project_id bigint primary key references projects on delete cascade,
+    organization_id bigint not null references organizations on delete cascade,
+    project_id bigint unique references projects on delete set null,
     period timestamptz not null,
     used bigint not null,
     refused bigint not null default 0,
     org_refused bigint not null default 0
 );
+
+create index quota_usage_org on quota_usage (organization_id,period);
 
 create function dsn_start(org bigint, seconds integer) returns timestamptz
 language sql stable as $$
@@ -55,15 +58,17 @@ begin
         if exists (select from quota_usage where project_id=pid and period>m) then
             raise serialization_failure using message='Month changed while waiting';
         end if;
-        insert into quota_usage(project_id,period,used)
-        select p.id,m,0
+        -- A deleted project's spending belongs to the organization until rollover.
+        delete from quota_usage where organization_id=org and project_id is null and period<m;
+        insert into quota_usage(organization_id,project_id,period,used)
+        select org,p.id,m,0
         from active_projects p where p.organization_id=org and not exists
             (select from quota_usage u where u.project_id=p.id and u.period=m)
         order by p.id on conflict(project_id) do update set period=m,used=excluded.used,refused=0,org_refused=0;
         -- A project may exhaust the shared pool, never another project's reservation.
         select sum(u.used), sum(case when p.id=pid then 0 else greatest(0,quota*p.quota_share/100-u.used) end)
-            into total,protected from quota_usage u join active_projects p on p.id=u.project_id
-            where p.organization_id=org and u.period=m;
+            into total,protected from quota_usage u left join active_projects p on p.id=u.project_id
+            where u.organization_id=org and u.period=m;
         admitted := least(wanted,greatest(0,quota-total-protected));
         if admitted < wanted then
             scope := case when protected > 0 then 'project' else 'organization' end;
