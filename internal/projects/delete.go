@@ -21,7 +21,7 @@ func DeletePending(ctx context.Context, db schedule.DB) error {
 			}
 			return deleteBatch(ctx, tx)
 		})
-		if errors.Is(err, pgx.ErrNoRows) {
+		if errors.Is(err, pgx.ErrNoRows) || schedule.GaveWay(err) {
 			return nil
 		}
 		if err != nil {

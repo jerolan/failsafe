@@ -37,7 +37,7 @@ func MovePending(ctx context.Context, db schedule.DB) error {
 			}
 			return retireBatch(ctx, tx, source, dest)
 		})
-		if errors.Is(err, pgx.ErrNoRows) {
+		if errors.Is(err, pgx.ErrNoRows) || schedule.GaveWay(err) {
 			return nil
 		}
 		if err != nil {

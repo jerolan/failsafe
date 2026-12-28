@@ -265,6 +265,28 @@ test("a short writer delays a merge, a long one returns a conflict and permits s
   });
 });
 
+test("moves and project deletion give way to a long lock, report no error, and then finish", async ({ server, database }) => {
+  const session = await setUp(server);
+  const project = await createProject(server, session);
+  const other = await createProject(server, session, "", "Old shop");
+  for (const name of ["Coffee", "Tea"]) await post(dsnFor(project, server), sample(name));
+  await post(dsnFor(other, server), sample("Milk"));
+  // The cleanup of expired events takes this lock.
+  const lock = database.sql("begin; lock table issues, events in access exclusive mode; select pg_sleep(4); commit");
+  await expect.poll(() => database.sql("select count(*) from pg_locks where relation = 'events'::regclass and mode = 'AccessExclusiveLock' and granted")).toBe("1");
+  await database.sql(`update projects set deleting_at = now() where slug = '${other.slug}'`);
+  await lock;
+  await expect.poll(() => database.sql("select count(*) from projects")).toBe("1");
+  const token = await createToken(server, session, ["event:write"]);
+  const ids = (await listIssues(server, session)).map(({ id }) => `id=${id}`).join("&");
+  const merged = await fetch(`${server.url}/api/0/organizations/acme/issues/?${ids}`, {
+    method: "PUT", headers: { authorization: `Bearer ${token}`, "content-type": "application/json" }, body: '{"merge":1}',
+  });
+  expect(merged.status, await merged.text()).toBe(200);
+  await expect.poll(() => database.sql("select count(*) from issues")).toBe("1");
+  expect(await server.logs()).not.toContain("ERROR");
+});
+
 test("page through 2,000 fingerprints and split a selection across pages", async ({ server, database, context, page }) => {
   test.setTimeout(120_000);
   const session = { cookie: await logIn(server, context) };
