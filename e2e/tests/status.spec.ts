@@ -39,6 +39,7 @@ test("a developer resolves, ignores, and reopens an issue, and sees a regression
   await expect(page.getByRole("table").getByRole("cell").nth(2)).toHaveText("3");
   await page.getByRole("link", { name: "Payment failed" }).click();
   await page.getByRole("button", { name: "Reopen" }).click();
+  await expect(page.getByRole("button", { name: "Reopen" })).toHaveCount(0);
   await expect(page.getByRole("button", { name: "Resolve" })).toBeVisible();
   await page.goto(`${server.url}/issues`);
   await expect(titles(page)).toHaveText(["Payment failed"]);
