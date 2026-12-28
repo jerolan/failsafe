@@ -15,10 +15,13 @@ import (
 
 var invalidInvitation = httpapi.Fail(404, "This invitation is no longer valid. Ask a manager for a new link.")
 
-// A copied link proves possession, not ownership of a mailbox. Only the login
-// address is available today. Additional addresses must be confirmed first.
-func matchesInvitation(address, invited string) bool {
-	return strings.EqualFold(address, invited)
+// Keep copied invitations usable without SMTP for the login address.
+// An additional address needs independent mailbox proof first.
+func matchesInvitation(ctx context.Context, db queryer, id int64, invited string) (bool, error) {
+	var matches bool
+	err := db.QueryRow(ctx, `select exists(select from users where id=$1 and lower(email)=lower($2)
+		union all select from secondary_emails where user_id=$1 and confirmed and lower(email)=lower($2))`, id, invited).Scan(&matches)
+	return matches, err
 }
 
 type invitationRequest struct {
@@ -73,9 +76,16 @@ func (s *Service) acceptInvitation(w http.ResponseWriter, r *http.Request) error
 	if err != nil {
 		return err
 	}
-	mismatch := actor != nil && !matchesInvitation(actor.Email, o.address)
+	mismatch := false
+	if actor != nil {
+		matches, err := matchesInvitation(ctx, s.db, actor.UserID, o.address)
+		if err != nil {
+			return err
+		}
+		mismatch = !matches
+	}
 	if in.AcceptInvite {
-		if mismatch || (actor == nil && !matchesInvitation(strings.TrimSpace(in.Email), o.address)) {
+		if mismatch || (actor == nil && !strings.EqualFold(strings.TrimSpace(in.Email), o.address)) {
 			return httpapi.Fail(403, "Log in with the invited address or ask for a new invitation to this address.")
 		}
 		var password, session string
@@ -119,19 +129,25 @@ func (s *Service) acceptInvitation(w http.ResponseWriter, r *http.Request) error
 				if err != nil {
 					return httpapi.Fail(401, "Log in to continue.")
 				}
-				var address string
-				err = tx.QueryRow(ctx, `select u.id, u.email from users u join sessions s on s.user_id=u.id
+				err = tx.QueryRow(ctx, `select u.id from users u join sessions s on s.user_id=u.id
 					where u.id=$1 and not u.suspended and s.token_hash=$2 and s.expires_at>clock_timestamp() for update of u,s`,
-					actor.UserID, hashToken(cookie.Value)).Scan(&user, &address)
-				if errors.Is(err, pgx.ErrNoRows) || (err == nil && !matchesInvitation(address, o.address)) {
+					actor.UserID, hashToken(cookie.Value)).Scan(&user)
+				if errors.Is(err, pgx.ErrNoRows) {
 					return httpapi.Fail(401, "Log in with the invited address to continue.")
 				}
 				if err != nil {
 					return err
 				}
+				matches, err := matchesInvitation(ctx, tx, user, o.address)
+				if err != nil {
+					return err
+				}
+				if !matches {
+					return httpapi.Fail(403, "Log in with the invited address to continue.")
+				}
 			}
 			if o.mailed {
-				if _, err := tx.Exec(ctx, `update users set email_confirmed=true where id=$1`, user); err != nil {
+				if _, err := tx.Exec(ctx, `update users set email_confirmed=true where id=$1 and lower(email)=lower($2)`, user, o.address); err != nil {
 					return err
 				}
 				if _, err := tx.Exec(ctx, `delete from identity_mail where user_id=$1 and email=$2`, user, o.address); err != nil {
