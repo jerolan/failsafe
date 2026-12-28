@@ -33,7 +33,7 @@ test("release choices work on a phone, by keyboard and in bulk", async ({ server
   await expect(page.getByText(/^Regression/)).toBeVisible();
 });
 
-test("a pending fix binds once across replicas and survives restart", async ({ server, database }) => {
+test("the next release regresses across replicas after restart", async ({ server, database }) => {
   const session = await setUp(server);
   const project = await createProject(server, session);
   const dsn = dsnFor(project, server);
@@ -47,21 +47,22 @@ test("a pending fix binds once across replicas and survives restart", async ({ s
   for (const details of [{ inRelease: "latest" }, { inNextRelease: true }, { inRelease: "unknown" }]) {
     expect((await resolve(details)).status).toBe(400);
   }
-  await post(dsn, event("shop@2.0+9"));
+  await post(dsn, event("shop@2.0+9", "Another issue"));
+  await post(dsn, event("shop@1.0"));
   expect((await resolve({ inNextRelease: true })).status).toBe(200);
-  expect(await read()).toMatchObject({ statusDetails: { inNextRelease: true } });
+  expect(await read()).toMatchObject({ statusDetails: { inRelease: "shop@2.0+9" } });
   await post(dsn, event("shop@1.0"));
   await post(dsn, event());
-  expect(await read()).toMatchObject({ statusDetails: { inNextRelease: true } });
+  expect(await read()).toMatchObject({ statusDetails: { inRelease: "shop@2.0+9" } });
   await post(dsn, event("shop@2.0+10", "Another issue"));
   await server.kill();
   await server.restart();
-  expect(await read()).toMatchObject({ statusDetails: { inRelease: "shop@2.0+10" } });
+  expect(await read()).toMatchObject({ statusDetails: { inRelease: "shop@2.0+9" } });
   const peer = await Server.start(database);
   try {
-    await Promise.all([post(dsnFor(project, server), event("shop@2.0+10")), post(dsnFor(project, peer), event("shop@2.0+9"))]);
+    await Promise.all([post(dsnFor(project, server), event("shop@1.0")), post(dsnFor(project, peer), event("shop@2.0+9"))]);
     expect(await read()).toMatchObject({ status: "resolved" });
-    await Promise.all([post(dsnFor(project, peer), event("shop@2.0+11")), post(dsnFor(project, server), event("shop@1.0"))]);
+    await Promise.all([post(dsnFor(project, peer), event("shop@2.0+10")), post(dsnFor(project, server), event("shop@1.0"))]);
     expect(await read()).toMatchObject({ status: "unresolved", statusDetails: {} });
   } finally {
     await peer.kill();
@@ -126,14 +127,14 @@ test("the published writer reopens and clears a release fix", async ({ database 
   const server = await Server.start(database);
   const [issue] = await listIssues(server, session);
   expect((await fetch(`${server.url}/internal/issues`, {
-    method: "PATCH", headers: session, body: JSON.stringify({ ids: [issue!.id], status: "resolved", statusDetails: { inRelease: "latest" } }),
+    method: "PATCH", headers: session, body: JSON.stringify({ ids: [issue!.id], status: "resolved", statusDetails: { inNextRelease: true } }),
   })).status).toBe(204);
   await post(dsnFor(project, old), literal());
   expect(await listIssues(server, session)).toMatchObject([{ id: issue!.id, status: "unresolved", event_count: 2 }]);
   expect(await database.sql("select count(*) from issue_resolutions")).toBe("0");
 });
 
-test("an SDK event on the current release stays resolved in the browser", async ({ server, context, page }) => {
+test("the SDK release stays resolved for Next but regresses for Current", async ({ server, context, page }) => {
   const cookie = await logIn(server, context);
   const dsn = dsnFor(await createProject(server, { cookie }), server);
   await runSdk("python", "crash", dsn);
@@ -143,14 +144,18 @@ test("an SDK event on the current release stays resolved in the browser", async 
   await choice.selectOption({ label: "Next release" });
   await page.getByRole("button", { name: "Apply" }).click();
   await expect(page.getByText("Resolved in the next release")).toBeVisible();
+  await runSdk("python", "crash", dsn);
+  await page.reload();
+  await expect(page.getByText("2 events", { exact: true })).toBeVisible();
+  await expect(page.getByText("Resolved in the next release")).toBeVisible();
   await page.getByRole("button", { name: "Reopen" }).click();
   await choice.selectOption({ label: "Current release" });
   await page.getByRole("button", { name: "Apply" }).click();
   await expect(page.getByText("Resolved in billing@2.0.1")).toBeVisible();
   await runSdk("python", "crash", dsn);
   await page.reload();
-  await expect(page.getByText("2 events", { exact: true })).toBeVisible();
-  await expect(page.getByText("Resolved in billing@2.0.1")).toBeVisible();
+  await expect(page.getByText("3 events", { exact: true })).toBeVisible();
+  await expect(page.getByText(/^Regression/)).toBeVisible();
 });
 
 test("mixed projects sample the last three and ten releases before comparing versions", async ({ server }) => {
@@ -202,7 +207,7 @@ test("merge keeps the survivor's fix and split preserves it on both issues", asy
   expect((await put(`?id=${child!.id}&id=${parent!.id}`, { merge: true })).status).toBe(200);
   const idle = () => expect.poll(() => database.sql("select count(*) from issue_moves")).toBe("0");
   await idle();
-  await post(dsn, event("app@2", "Second"));
+  await post(dsn, event("app@1", "Second"));
   const resolved = () => listIssues(server, session, "status=resolved");
   expect(await resolved()).toMatchObject([{ id: parent!.id, ...fixed("app@2") }]);
   const path = `${parent!.id}/hashes/`;
@@ -237,4 +242,49 @@ test("release resolution skips missing, duplicate and out-of-scope IDs", async (
   expect((await put([outside, id, 999999, id])).status).toBe(200);
   expect(await listIssues(server, session, "status=resolved")).toMatchObject([{ id, statusDetails: { inNextRelease: true } }]);
   expect(await listIssues(server, session)).toMatchObject([{ id: outside, status: "unresolved" }]);
+});
+
+for (const [older, fixed] of [["shop@1", "shop@2"], ["build-a", "build-b"]] as const) {
+  test(`current and named fixes reopen on ${fixed} itself`, async ({ server }) => {
+    const session = await setUp(server);
+    const dsn = dsnFor(await createProject(server, session), server);
+    await post(dsn, event(older));
+    await post(dsn, event(fixed));
+    const [issue] = await listIssues(server, session);
+    for (const inRelease of ["latest", fixed]) {
+      expect((await fetch(`${server.url}/internal/issues`, {
+        method: "PATCH", headers: session, body: JSON.stringify({ ids: [issue!.id], status: "resolved", statusDetails: { inRelease } }),
+      })).status).toBe(204);
+      await post(dsn, event());
+      await post(dsn, event(older));
+      expect(await listIssues(server, session, "status=resolved")).toMatchObject([{ id: issue!.id }]);
+      await post(dsn, event(fixed));
+      expect(await listIssues(server, session)).toMatchObject([{ id: issue!.id, regressed_at: expect.any(String) }]);
+    }
+  });
+}
+
+test("date-based next release uses each issue's last observation, then the project fallback", async ({ server }) => {
+  const session = await setUp(server);
+  const dsn = dsnFor(await createProject(server, session), server);
+  await post(dsn, event("a", "First"));
+  await post(dsn, event("b", "Second"));
+  await post(dsn, event("b", "First"));
+  await post(dsn, event("a", "First"));
+  await post(dsn, event(undefined, "First"));
+  await post(dsn, event(undefined, "Third"));
+  const ids = (await listIssues(server, session)).map(i => i.id);
+  const token = await createToken(server, session, ["event:write"]);
+  const headers = { authorization: `Bearer ${token}` };
+  const url = `${server.url}/api/0/organizations/acme/issues/`;
+  expect((await fetch(`${url}?id=${ids.join("&id=")}`, {
+    method: "PUT", headers, body: JSON.stringify({ status: "resolved", statusDetails: { inNextRelease: true } }),
+  })).status).toBe(200);
+  const details = async (id: number) => (await (await fetch(`${url}${id}/`, { headers })).json()).statusDetails;
+  expect(await details(ids[1]!)).toMatchObject({ inRelease: "b" });
+  expect(await details(ids[0]!)).toMatchObject({ inNextRelease: true });
+  for (const title of ["First", "Second", "Third"]) await post(dsn, event("b", title));
+  expect(await listIssues(server, session)).toMatchObject([{ title: "First" }]);
+  for (const title of ["Second", "Third"]) await post(dsn, event("c", title));
+  expect(await listIssues(server, session)).toHaveLength(3);
 });

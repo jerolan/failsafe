@@ -245,7 +245,7 @@ test("client key updates persist the label and active state", async ({ server })
 });
 
 test("unlike GlitchTip 7, an earlier release keeps the fix", async ({ server }) => {
-  // GlitchTip's process_event reopens on any different release ID.
+  // GlitchTip reopens on any different release ID. Sentry expects older clients to lack the fix.
   const session = await setUp(server);
   const dsn = dsnFor(await createProject(server, session), server);
   const send = (release: string) => post(dsn, envelope(newId(), "Receipt missing").replace(/}\n$/, `,"release":"${release}"}\n`));
@@ -257,4 +257,18 @@ test("unlike GlitchTip 7, an earlier release keeps the fix", async ({ server }) 
   expect(response.status).toBe(204);
   await send("app@2");
   expect(await listIssues(server, session, "status=resolved")).toMatchObject([{ id: issue!.id, event_count: 2 }]);
+});
+
+test("unlike GlitchTip 7, the fixed release itself regresses", async ({ server }) => {
+  // Sentry expects the fix to work in this release. GlitchTip protects an equal release ID.
+  const session = await setUp(server);
+  const dsn = dsnFor(await createProject(server, session), server);
+  const send = () => post(dsn, envelope(newId(), "Receipt missing").replace(/}\n$/, ',"release":"app@3"}\n'));
+  await send();
+  const [issue] = await listIssues(server, session);
+  expect((await fetch(`${server.url}/internal/issues`, {
+    method: "PATCH", headers: session, body: JSON.stringify({ ids: [issue!.id], status: "resolved", statusDetails: { inRelease: "app@3" } }),
+  })).status).toBe(204);
+  await send();
+  expect(await listIssues(server, session)).toMatchObject([{ id: issue!.id, regressed_at: expect.any(String) }]);
 });
