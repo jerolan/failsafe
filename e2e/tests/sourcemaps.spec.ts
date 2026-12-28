@@ -347,6 +347,10 @@ test("deleting a project removes private releases and maps but keeps shared rele
   await run("2", server, token, "sourcemaps", "upload", "--release", "private", folder);
   expect(Number(await database.sql("select count(*) from source_names where release_id is not null"))).toBeGreaterThan(0);
   expect((await api(server, token, "releases/", { method: "POST", body: JSON.stringify({ version: "shared", projects: ["shop", other.slug] }) })).status).toBe(201);
+  for (const version of ["private", "shared"]) {
+    expect((await api(server, token, `releases/${version}/`, { method: "PUT", body: JSON.stringify({ commits: [{ id: "abc" }] }) })).status).toBe(200);
+    expect((await api(server, token, `releases/${version}/deploys/`, { method: "POST", body: JSON.stringify({ environment: "production" }) })).status).toBe(201);
+  }
   const rule = { project: "shop", name: "Errors", quantity: 1, minutes: 1, recipients: [{ kind: "webhook", address: "https://example.com/hook" }] };
   const rules = `${server.url}/internal/alert-rules`;
   expect((await fetch(rules, { headers, method: "POST", body: JSON.stringify(rule) })).status).toBe(201);
@@ -361,4 +365,7 @@ test("deleting a project removes private releases and maps but keeps shared rele
     expect(await database.sql(`select count(*) from ${table}`), table).toBe("0");
   }
   expect(await database.sql("select version from releases")).toBe("shared");
+  for (const table of ["deploys", "release_commits", "release_heads"]) {
+    expect(await database.sql(`select version from ${table} join releases on release_id = releases.id`)).toBe("shared");
+  }
 });

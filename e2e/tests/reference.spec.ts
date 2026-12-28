@@ -335,3 +335,44 @@ test("only the author can change a comment, even when the reader owns the organi
     await writer.close();
   }
 });
+
+test("unlike GlitchTip 7, release updates replace ordered history and keep deploy names and archive status", async ({ server, database }) => {
+  const session = await setUp(server);
+  await createProject(server, session);
+  const token = await createToken(server, session, ["org:read", "org:write", "project:releases"]);
+  const call = (path: string, method = "GET", body?: unknown) => fetch(`${server.url}/api/0/organizations/acme/${path}`, {
+    method, headers: { Authorization: `Bearer ${token}` }, body: JSON.stringify(body),
+  });
+  const repo = { name: "example/shop", url: "javascript:alert(1)", provider: { id: "git", name: "Git" }, externalSlug: "shop" };
+  expect((await call("repos/", "POST", repo)).status).toBe(201);
+  expect((await call("repos/", "POST", repo)).status).toBe(409);
+  expect(await (await call("repos/")).json()).toMatchObject([repo]);
+  const release = "releases/v1/";
+  const older = { id: "aaa", repository: repo.name, timestamp: "2025-02-01T00:00:00Z" };
+  const newer = { ...older, id: "bbb", timestamp: "2025-03-01T00:00:00Z", message: "Checkout", author_name: "Sam", author_email: "sam@example.org", patch_set: [{ type: "M", path: "cart.js" }] };
+  const create = await call("releases/", "POST", { version: "v1", projects: ["shop"], commits: [older, newer] });
+  expect(await create.json()).toMatchObject({ commitCount: 2, lastCommit: { id: "bbb", author: { name: "Sam" } } });
+  expect(await database.sql("select patch_set->0->>'path' from release_commits where position=0")).toBe("cart.js");
+  const first = await call(`${release}commits/?per_page=1`);
+  expect(await first.json()).toMatchObject([{ id: "bbb" }]);
+  expect(first.headers.get("link")).toContain('rel="next"; results="true"; cursor="1"');
+  expect(await (await call(`${release}commits/?per_page=1&cursor=1`)).json()).toMatchObject([{ id: "aaa" }]);
+  for (const invalid of [
+    { refs: [{ repository: repo.name, previousCommit: "aaa", commit: "bbb" }] },
+    { refs: [{ repository: "missing", commit: "aaa" }] },
+    { commits: Array(1001).fill(older) },
+    { commits: [{ ...older, message: "x".repeat(16385) }] },
+    { commits: [{ ...newer, patch_set: Array(1001).fill(newer.patch_set[0]) }] },
+  ]) expect((await call(release, "PUT", invalid)).status).toBe(400);
+  expect(await (await call(release)).json()).toMatchObject({ commitCount: 2 });
+  expect(await (await call(release, "PUT", { commits: [older], status: "archived" })).json()).toMatchObject({ commitCount: 1, lastCommit: { id: "aaa" } });
+  expect(await (await call("releases/")).json()).toEqual([]);
+  expect(await (await call("releases/?status=archived")).json()).toMatchObject([{ version: "v1" }]);
+  expect((await call("releases/?status=other")).status).toBe(400);
+  for (const dateFinished of [newer.timestamp, older.timestamp]) {
+    const result = await call(`${release}deploys/`, "POST", { name: "Store", environment: "production", dateFinished });
+    expect(result.status).toBe(201);
+  }
+  expect(await (await call(release)).json()).toMatchObject({ deployCount: 2, lastDeploy: { name: "Store", dateFinished: expect.stringContaining("2025-03-01") } });
+  expect(await (await call(release, "PUT", { refs: [] })).json()).toMatchObject({ commitCount: 0, lastCommit: null });
+});
