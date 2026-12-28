@@ -77,7 +77,7 @@ const decisions = {
   // GlitchTip has no recorded invitation cases. invitations.spec.ts exercises these decisions.
   invitations: {
     existingAccount: "Require full login and the invited address: forwarding a link must not admit another account.",
-    newAccount: "Bind registration to the invited address but leave it unconfirmed: the manager can copy the link without sending email.",
+    newAccount: "Bind registration to the invited address. Only the distinct emailed link confirms it; the manager can share the copy without mailbox access.",
     inviter: "Recheck current authority at acceptance: a departed or demoted manager must not retain a way to grant access.",
   },
   ingest,

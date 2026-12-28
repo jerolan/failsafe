@@ -60,11 +60,11 @@ test("SMTP links distinguish a copy, rotate, and confirm once across replicas", 
       await until("message arrives", async () => smtp.mails.length > index);
       const url = new URL(smtp.mails[index]!.mail.text!.match(/https?:\/\/\S+/)![0]);
       expect(url.origin + url.pathname).toBe(`http://localhost:8000/${path}`);
-      await page.goto(a.url + pathWithHash(url));
+      await page.goto(a.url + url.pathname + url.hash);
       await expect(page.getByRole("heading", { level: 1 })).toBeVisible();
       return url.hash.slice(1);
     }
-    const pathWithHash = (url: URL) => url.pathname + url.hash;
+
     const original = await link(0, "confirm-email");
     const confirm = (s: Server, token: string) => post(s, "confirm-email", { token });
     const resend = () => post(a, "resend-confirmation", {}, session);
@@ -99,9 +99,39 @@ test("queued confirmation survives process death and expires after 48 hours", as
     await database.sql("update identity_mail set next_attempt_at=now()");
     const b = await Server.start(database, smtp.options(env));
     await until("retry", async () => smtp.mails.length > 0);
-    const token = smtp.mails[0]!.mail.text!.match(/#(\w+)/)![1];
+    const token = smtp.mails[0]!.mail.text!.match(/#([\w-]+)/)![1];
     expect(await database.sql("select round(extract(epoch from expires_at-now())/3600) from identity_mail")).toBe("48");
     await database.sql("update identity_mail set expires_at=now()");
     expect((await post(b, "confirm-email", { token })).status).toBe(400);
   } finally { await smtp.stop(); }
+});
+
+test("resend and login budgets follow the account across replicas despite forwarded addresses", async ({ database }) => {
+  const smtp = await Smtp.start();
+  try {
+    const a = await Server.start(database, smtp.options(env));
+    await setUp(a);
+    const b = await Server.start(database, smtp.options(env));
+    const response = await post(a, "register", user);
+    const cookie = response.headers.get("set-cookie")!.split(";")[0]!;
+    expect((await post(b, "resend-confirmation", {})).status).toBe(401);
+    for (let i = 0; i <= 10; i++) {
+      const server = i % 2 ? a : b;
+      const ip = `192.0.2.${i + 1}`;
+      expect((await post(server, "resend-confirmation", {}, cookie, ip)).status).toBe(i === 10 ? 429 : 204);
+      expect((await post(server, "login", { ...user, password: "wrong" }, "", ip)).status).toBe(i === 10 ? 429 : 400);
+    }
+  } finally { await smtp.stop(); }
+});
+
+test("only the final address supplied by a configured proxy gets its own registration budget", async ({ database }) => {
+  const a = await Server.start(database, { env });
+  await setUp(a);
+  await post(a, "register", user);
+  const peer = await database.sql("select split_part(key,':',2) from rate_limits where key like 'registration:%'");
+  const proxy = await Server.start(database, { env: { ...env, TRUSTED_PROXY_CIDR: `${peer}/32` } });
+  for (let i = 0; i <= 10; i++) {
+    expect((await post(proxy, "register", { email: "invalid" }, "", `192.0.2.${i}, 203.0.113.1`)).status).toBe(i === 10 ? 429 : 400);
+  }
+  expect((await post(proxy, "register", { email: "invalid" }, "", "203.0.113.2")).status).toBe(400);
 });
