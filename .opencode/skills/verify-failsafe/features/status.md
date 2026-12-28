@@ -33,9 +33,10 @@ Automated proof: `cd e2e && npx playwright test status`.
 
 ## Resolve in a release
 
-1. Send `python crash` and open the invoice issue. Choose **Resolve in…**, **Current release**, **Apply**. Check for **Resolved in billing@2.0.1**.
+1. Send `python crash` and open the invoice issue. Choose **Resolve in…**, **Next release**, **Apply**. Check for **Resolved in the next release**.
 2. Send the same crash again. Reload and check that the count increased and the issue stayed resolved.
-3. Reopen it. Choose **Next release**, then **Apply**. Check the pending message. Publish `billing@2.0.2` to this project and reload. The page now names that version.
+3. Reopen it. Choose **Current release**, then **Apply**. Check for **Resolved in billing@2.0.1**. Send the crash again and reload. Check for **Regression**.
 4. Select several issues from one project. Choose **Named release**, enter `billing@2.0.1`, then press Enter. Selecting issues from different projects should explain why this choice is unavailable.
+5. Resolve the invoice issue in **Next release** again. Send the same error from `billing@2.0.2`. The first event on that release is a regression.
 
-Automated proof: `cd e2e && npx playwright test resolution.spec.ts`.
+Automated proof: `cd e2e && npx playwright test --no-deps resolution.spec.ts`.
