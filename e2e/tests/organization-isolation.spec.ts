@@ -198,7 +198,11 @@ for (const closed of [false, true]) test(closed ? "each route isolates closed pr
     expect((await destination.json()).destination).toBe("");
     for (const route of noObject.filter(route => route.startsWith("GET "))) {
       const path = route.slice(4).replace("{org}", active);
-      const response = await request(active, path);
+      let response = await request(active, path);
+      if (path === "/_allauth/browser/v1/account/authenticators") {
+        expect(response.status, path).toBe(401);
+        response = await fetch(server.url + path, { headers: { cookie: session.cookie, "X-Organization": active } });
+      }
       expect(response.status, path).toBe(200);
       expect(await response.text(), path).not.toMatch(forbidden);
     }
