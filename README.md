@@ -125,7 +125,7 @@ The tool versions are in `mise.toml`. The tests start the real image with a real
 (cd web && npm ci && npm run build)
 go test ./...
 scripts/build.sh
-cd e2e && npm ci && npx playwright install chromium --only-shell && npm test
+cd e2e && npm ci && npx playwright install chromium && npm test
 ```
 
 ## License

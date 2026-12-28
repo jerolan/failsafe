@@ -37,3 +37,10 @@ Automated proof: `cd e2e && npx playwright test projects`.
 3. Return to **General**. Type the project name to enable **Delete project**. After deletion, verify the project is absent and its DSNs return 403.
 4. After a rename, open the old setup and settings URLs. Both switch to the current slug. Use the old slug in `SENTRY_PROJECT` to upload a source map. Reusing the slug transfers the address to the new project.
 5. At 360 px in dark mode, tab from **General** to **Client Keys (DSN)** and press Enter. A member without edit permission can copy a DSN and sees the reason settings are read-only.
+
+## Browser security reports
+
+1. Copy **CSP report address**. Redact the key everywhere in screenshots, including DSN and policy text.
+2. On an HTTPS site, set `Content-Security-Policy: img-src 'none'; report-uri ADDRESS` and load an external image. Repeat with `report-to errors` instead of `report-uri ADDRESS` and `Reporting-Endpoints: errors="ADDRESS"`. Keep Chromium open for delivery. The TLS fixture in `e2e/tests/csp.spec.ts` exercises both paths.
+3. Open Issues. Select the blocked image and check the directive, document and blocked URI under Content Security Policy. Change the image path and check the same issue grows.
+4. Send a report with a `moz-extension://` source. After the next flush, check Filtered in Usage grows and Accepted stays unchanged.

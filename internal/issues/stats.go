@@ -74,6 +74,7 @@ type usage struct {
 	Accepted  int64  `json:"accepted"`
 	Discarded int64  `json:"discarded"`
 	Refused   int64  `json:"refused"`
+	Filtered  int64  `json:"filtered"`
 }
 
 func (s *Service) usage(w http.ResponseWriter, r *http.Request) error {
@@ -91,9 +92,9 @@ func (s *Service) usage(w http.ResponseWriter, r *http.Request) error {
 	rows, err := s.db.Query(r.Context(), `select p.name, p.slug,
 		(select count(*) from events where project_id=p.id and day >= $2::date + $4::integer) +
 		(select count(*) from events where $4=1 and project_id=p.id and day=$2 and received_at >= $3),
-		coalesce(o.discarded,0)::bigint, coalesce(o.refused,0)::bigint
+		coalesce(o.discarded,0)::bigint, coalesce(o.refused,0)::bigint, coalesce(o.filtered,0)::bigint
 	from active_projects p cross join lateral (
-		select sum(discarded) as discarded, sum(refused) as refused
+		select sum(discarded) as discarded, sum(refused) as refused, sum(filtered) as filtered
 		from ingestion_outcomes where project_id=p.id and bucket >= $3
 	) o where p.organization_id=$1 order by 3 desc,p.slug`, identity.From(r.Context()).Organization.ID, start, start, partial)
 	if err != nil {

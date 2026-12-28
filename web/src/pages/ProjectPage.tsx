@@ -63,6 +63,8 @@ function FirstEvent({ at }: { at: string | null }) {
 
 function Instructions({ project }: { project: Project }) {
   const [platform, setPlatform] = useState(project.platform);
+  const dsn = new URL(project.dsn);
+  const reports = `${dsn.origin}/api${dsn.pathname}/security/?sentry_key=${dsn.username}`;
   const selected = platforms.find(({ id }) => id === platform)!;
   return (
     <div className="sections">
@@ -70,6 +72,11 @@ function Instructions({ project }: { project: Project }) {
         <h2 id="dsn">DSN</h2>
         <p>The DSN tells a Sentry SDK where to send events. If your application already uses a Sentry SDK, change only its DSN.</p>
         <Copy label="DSN" text={project.dsn} />
+      </section>
+      <section>
+        <h2>Content Security Policy</h2>
+        <p>Use this address with report-uri or as a Reporting-Endpoints destination for report-to. Browsers can report blocked resources without an SDK.</p>
+        <Copy label="CSP report address" text={reports} />
       </section>
       <section>
         <div className="section-header">

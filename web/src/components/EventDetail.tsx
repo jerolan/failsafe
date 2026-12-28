@@ -26,6 +26,9 @@ export function EventDetail({ event }: { event: Event }) {
             ))}
           </Section>
         )}
+        <FieldSection title="Content Security Policy" fields={event.csp?.map(({ key, value }) => ({
+          key: key.replaceAll("_", " ").replace(/^./, c => c.toUpperCase()).replace(/uri$/, "URI"), value,
+        })) ?? null} />
         {event.request && <RequestDetail request={event.request} />}
         {event.breadcrumbs && (
           <Section title="Breadcrumbs">
