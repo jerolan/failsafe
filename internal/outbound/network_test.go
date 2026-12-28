@@ -1,4 +1,4 @@
-package alerts
+package outbound
 
 import (
 	"net/netip"
@@ -18,8 +18,8 @@ func TestOnlyInternetAddressesArePublic(t *testing.T) {
 		"64:ff9b::a9fe:a9fe": false, "64:ff9b::7f00:1": false, "64:ff9b:1::808:808": false,
 		"2001::1": false, "2001:db8::1": false, "2002:7f00:1::": false,
 	} {
-		if got := isPublic(netip.MustParseAddr(address)); got != want {
-			t.Errorf("isPublic(%s) = %t, want %t", address, got, want)
+		if got := IsPublic(netip.MustParseAddr(address)); got != want {
+			t.Errorf("IsPublic(%s) = %t, want %t", address, got, want)
 		}
 	}
 }

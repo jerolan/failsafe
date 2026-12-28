@@ -2,6 +2,7 @@
 package alerts
 
 import (
+	"github.com/jerolan/failsafe/internal/outbound"
 	"context"
 	"errors"
 	"net/http"
@@ -40,7 +41,7 @@ type Service struct {
 // New returns the alert service. Alerts contain links to the public URL. The
 // email server is nil if the operator did not configure one.
 func New(db *pgxpool.Pool, publicURL string, allowPrivate bool, server *email.Server) *Service {
-	return &Service{db: db, publicURL: publicURL, allowPrivate: allowPrivate, client: newClient(allowPrivate), email: server}
+	return &Service{db: db, publicURL: publicURL, allowPrivate: allowPrivate, client: outbound.Client(allowPrivate), email: server}
 }
 
 // Rule tells when an issue creates an alert, and who receives it.
