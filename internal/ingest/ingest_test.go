@@ -41,7 +41,11 @@ func TestParseEnvelope(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			if fmt.Sprintf("%q", got) != fmt.Sprintf("%q", test.events) {
+			var data [][]byte
+			for _, event := range got {
+				data = append(data, event.data)
+			}
+			if fmt.Sprintf("%q", data) != fmt.Sprintf("%q", test.events) {
 				t.Errorf("events = %q, want %q", got, test.events)
 			}
 			if _, err := b.Peek(1); err != io.EOF {
@@ -94,7 +98,7 @@ func FuzzParseEnvelope(f *testing.F) {
 		}
 		total := 0
 		for _, event := range got {
-			total += len(event)
+			total += len(event.data)
 		}
 		if total > len(body) {
 			t.Fatalf("events have %d bytes, but the body has %d", total, len(body))
@@ -102,6 +106,19 @@ func FuzzParseEnvelope(f *testing.F) {
 		// Only the read buffer and the events use memory.
 		if used := b.claim.size - firstRead; used < int64(total) || used > int64(4*total) {
 			t.Fatalf("%d bytes are claimed for %d", used, total)
+		}
+	})
+}
+
+func FuzzReport(f *testing.F) {
+	f.Add(`{"event_id":"0123456789abcdef0123456789abcdef","comments":"Help"}`)
+	f.Add(`{"contexts":{"feedback":{"message":"Help"}}}`)
+	f.Fuzz(func(t *testing.T, data string) {
+		for _, kind := range []string{"user_report", "feedback"} {
+			r, err := parseReport(item{kind, []byte(data)}, "0123456789abcdef0123456789abcdef")
+			if err == nil && (r.Text == "" || len([]rune(r.Text)) > 4096 || r.legacy && r.event == nil) {
+				t.Fatalf("invalid %s accepted", kind)
+			}
 		}
 	})
 }

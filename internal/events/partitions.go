@@ -89,6 +89,16 @@ func (s *Store) DeleteExpired(ctx context.Context, db schedule.DB, days int) err
 			break
 		}
 	}
+	for {
+		tag, err := db.Exec(ctx, `delete from feedback where id in (select id from feedback
+			where created_at < ((now() at time zone 'utc')::date - $1::int) at time zone 'utc' limit 10000)`, days)
+		if err != nil {
+			return err
+		}
+		if tag.RowsAffected() == 0 {
+			break
+		}
+	}
 	return s.deleteIssues(ctx, db, days)
 }
 

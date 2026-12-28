@@ -56,7 +56,8 @@ func retireBatch(ctx context.Context, tx pgx.Tx, source int64, dest *int64) erro
 		const match = ` where day=$2 and ctid=any(array(select ctid from events
 			where issue_id=$1 and day=$2 order by received_at,event_id limit 1024))`
 		if dest == nil {
-			_, err = tx.Exec(ctx, `delete from events`+match, source, day)
+			_, err = tx.Exec(ctx, `with removed as (delete from events`+match+` returning project_id,event_id)
+				delete from feedback f using removed r where f.project_id=r.project_id and f.event_id=r.event_id`, source, day)
 		} else {
 			_, err = tx.Exec(ctx, `update events set issue_id=$3,
 				grouping_hash=coalesce(grouping_hash,(select legacy_hash from issue_moves where source=$1))`+match, source, day, *dest)
