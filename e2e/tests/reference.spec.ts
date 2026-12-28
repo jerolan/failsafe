@@ -244,6 +244,26 @@ test("client key updates persist the label and active state", async ({ server })
   expect(await (await fetch(`${server.url}/internal/projects/shop`, { headers: { cookie: session.cookie } })).json()).toMatchObject({ dsn: "" });
 });
 
+// GlitchTip returns sparse issue aggregates on a separate endpoint. Like
+// Sentry, include empty UTC buckets in the group list. Unlike GlitchTip's
+// subscription totals, Usage counts only retained errors and local outcomes.
+test("issue statistics include empty UTC hours and days", async ({ server }) => {
+  const session = await setUp(server);
+  const project = await createProject(server, session);
+  await post(dsnFor(project, server), envelope(newId(), "Missing order"));
+  const token = await createToken(server, session, ["event:read"]);
+  const headers = { authorization: `Bearer ${token}` };
+  for (const [period, size, step] of [["24h", 24, 3600], ["14d", 14, 86400]] as const) {
+    const response = await fetch(`${server.url}/api/0/organizations/acme/issues/?statsPeriod=${period}`, { headers });
+    expect(response.status).toBe(200);
+    const points = (await response.json())[0].stats[period] as [number, number][];
+    expect(points).toHaveLength(size);
+    expect(points[0]![0] % step).toBe(0);
+    expect(points.map(([time]) => time)).toEqual(Array.from({ length: size }, (_, i) => points[0]![0] + i * step));
+    expect(points.reduce((total, [, count]) => total + count, 0)).toBe(1);
+  }
+});
+
 test("unlike GlitchTip 7, an earlier release keeps the fix", async ({ server }) => {
   // GlitchTip reopens on any different release ID. Sentry expects older clients to lack the fix.
   const session = await setUp(server);

@@ -47,6 +47,7 @@ func readHeader(b *body) (header, error) {
 func readEvents(b *body) ([][]byte, error) {
 	var events [][]byte
 	left := maxEvent
+	reportBytes := firstRead
 	for {
 		if _, err := b.Peek(1); err == io.EOF {
 			return events, nil
@@ -75,9 +76,22 @@ func readEvents(b *body) ([][]byte, error) {
 		complete := fields.Length == nil || length >= 0
 		var event []byte
 		if complete {
-			if fields.Type == "event" {
+			switch {
+			case fields.Type == "event":
 				event, err = b.take(length, left)
-			} else {
+			case fields.Type == "client_report" && reportBytes > 0 && length <= reportBytes:
+				// A report must fit in the existing read buffer. Drain an
+				// oversized line without losing the event that follows it.
+				var data []byte
+				var done bool
+				data, done, err = b.piece(length, length)
+				if err == nil && !done {
+					err = b.skip(line)
+				} else if err == nil && len(data) <= reportBytes {
+					b.discarded += discardedErrors(data, maxDiscarded-b.discarded)
+				}
+				reportBytes -= len(data)
+			default:
 				err = b.skip(length)
 			}
 			if err != nil && err != io.EOF {
@@ -102,4 +116,32 @@ func readEvents(b *body) ([][]byte, error) {
 
 func object(text []byte) bool {
 	return bytes.HasPrefix(bytes.TrimLeft(text, " \t\r\n"), []byte("{"))
+}
+
+// A client can report any quantity. Bound its effect on the project total
+// per envelope, and never store a client-supplied reason or timestamp.
+const maxDiscarded = 10000
+
+func discardedErrors(data []byte, remaining int64) int64 {
+	var report struct {
+		Discarded []struct {
+			Category string `json:"category"`
+			Reason   string `json:"reason"`
+			Quantity int64  `json:"quantity"`
+		} `json:"discarded_events"`
+	}
+	if !object(data) || json.Unmarshal(data, &report) != nil {
+		return 0
+	}
+	var total int64
+	for _, item := range report.Discarded {
+		if item.Quantity <= 0 || item.Quantity > remaining-total || len(item.Reason) > 200 {
+			continue
+		}
+		switch item.Category {
+		case "error", "default", "security":
+			total += item.Quantity
+		}
+	}
+	return total
 }

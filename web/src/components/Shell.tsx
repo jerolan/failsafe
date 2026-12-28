@@ -27,6 +27,7 @@ export function Shell({ member }: { member: Member }) {
           <NavLink to="/projects">Projects</NavLink>
           <NavLink to="/alerts">Alerts</NavLink>
           <NavLink to="/releases">Releases</NavLink>
+          <NavLink to="/usage">Usage</NavLink>
           <NavLink to="/tokens">API tokens</NavLink>
         </nav>
         <div className="account">

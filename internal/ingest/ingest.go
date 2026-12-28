@@ -23,15 +23,21 @@ import (
 
 // Service receives events.
 type Service struct {
-	db     *pgxpool.Pool
-	store  *events.Store
-	maps   *sourcemaps.Service
-	memory memory
+	db       *pgxpool.Pool
+	store    *events.Store
+	maps     *sourcemaps.Service
+	memory   memory
+	outcomes outcomes
 }
 
 // New returns the ingestion service.
 func New(db *pgxpool.Pool, store *events.Store, maps *sourcemaps.Service) *Service {
-	return &Service{db: db, store: store, maps: maps}
+	s := &Service{db: db, store: store, maps: maps}
+	s.outcomes.pending = make(map[bucket]counts)
+	s.outcomes.stop = make(chan struct{})
+	s.outcomes.done = make(chan struct{})
+	go s.run()
+	return s
 }
 
 // Register adds the public routes.
@@ -93,11 +99,14 @@ func (s *Service) handle(receive receiver) http.Handler {
 		defer claimed.release()
 		body, err := openBody(r, claimed)
 		if err != nil {
+			s.outcomes.record(project, 0, 1)
 			return explain(w, err)
 		}
 		defer body.close()
 		sent, err := receive(r, body, project)
+		project = max(project, sent.project)
 		if err != nil {
+			s.outcomes.record(project, body.discarded, 1)
 			return explain(w, err)
 		}
 		// The events are complete. A browser often closes its page now, and they
@@ -106,8 +115,10 @@ func (s *Service) handle(receive receiver) http.Handler {
 		defer cancel()
 		id, err := s.save(ctx, sent)
 		if err != nil {
+			s.outcomes.record(project, body.discarded, 1)
 			return explain(w, err)
 		}
+		s.outcomes.record(project, body.discarded, 0)
 		if id == "" {
 			return httpapi.Write(w, http.StatusOK, struct{}{})
 		}

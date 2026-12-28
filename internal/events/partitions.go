@@ -89,6 +89,9 @@ func (s *Store) DeleteExpired(ctx context.Context, db schedule.DB, days int) err
 			break
 		}
 	}
+	if _, err := db.Exec(ctx, `delete from ingestion_outcomes where bucket < ((now() at time zone 'utc')::date - $1::int) at time zone 'utc'`, days); err != nil {
+		return err
+	}
 	return s.deleteIssues(ctx, db, days)
 }
 

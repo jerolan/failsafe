@@ -86,12 +86,15 @@ func serve() error {
 	versions := releases.New(pool, cfg.URL)
 	alerting := alerts.New(pool, cfg.URL, cfg.AllowPrivateWebhooks, cfg.Email)
 
+	receiver := ingest.New(pool, store, maps)
+	defer receiver.Close()
+
 	httpServer := &http.Server{
 		Addr: fmt.Sprintf(":%d", cfg.Port),
 		Handler: server.New(server.Options{
 			DB: pool, Version: version, Identity: identities, Projects: projects.New(pool, cfg.URL),
 			Issues: issues.New(pool), Releases: versions,
-			Ingest: ingest.New(pool, store, maps), SourceMaps: maps, Alerts: alerting,
+			Ingest: receiver, SourceMaps: maps, Alerts: alerting,
 		}),
 		ReadHeaderTimeout: 10 * time.Second,
 		ReadTimeout:       60 * time.Second,
