@@ -49,7 +49,7 @@ export function Login({ keyOrigin, registration, mail, openID, invitation }: { o
       <form onSubmit={form.onSubmit}>
         {pending ? <Field label="Authenticator or recovery code" name="code" autoComplete="one-time-code" autoFocus required
           hint="Use a new code from your app or one unused recovery code." error={form.errorFor("code")} /> : <>
-        <Field label="Email" name="email" type="email" autoComplete="username" required autoFocus />
+        <Field label="Email" name="email" type="text" inputMode="email" autoComplete="username" required autoFocus />
         <Field label="Password" name="password" type="password" autoComplete="current-password" required />
         </>}
         {form.formError && <ErrorMessage error={form.formError} />}
@@ -63,6 +63,7 @@ export function Login({ keyOrigin, registration, mail, openID, invitation }: { o
         {device.active && <button type="button" onClick={device.cancel}>Cancel</button>}
         {keyLogin.formError && <ErrorMessage error={keyLogin.formError} />}
       </form>)}
+      {!openID && params.get("oidc") === "failed" && <p role="alert">Organization login failed. Try your usual login or contact your manager.</p>}
       {openID && !pending && <OpenID invitation={invitation} />}
       {!pending && (mail ? <button onClick={() => setRecover(true)}>Forgot password?</button> :
         <p>Forgot your password? Ask the server operator to verify your identity and run the <code>password-link</code> command in the Failsafe container.</p>)}

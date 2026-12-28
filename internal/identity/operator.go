@@ -53,7 +53,9 @@ func (s *Service) directory(w http.ResponseWriter, r *http.Request) error {
 	if (params.Get("after") != "" && err != nil) || after < 0 || len(q) > 512 || !httpapi.IsText(q) {
 		return httpapi.Fail(400, "Check the search or page address")
 	}
-	query := `select id::text, name, email, is_operator as operator, suspended from users
+	query := `select id::text, coalesce((select provider_label(i.organization_id,u.id) from organization_identities i
+		where i.user_id=u.id order by i.last_login desc,i.id desc limit 1),u.name) as name,
+		email, is_operator as operator, suspended from users u
 		where id>$1 and ($2='' or strpos(lower(email),lower($2))>0 or strpos(lower(name),lower($2))>0)`
 	if r.URL.Path == "/internal/operator/organizations" {
 		query = `select id::text, name, slug from organizations

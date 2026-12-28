@@ -15,6 +15,7 @@ import { Alerts } from "./pages/Alerts";
 import { IssuePage } from "./pages/IssuePage";
 import { History } from "./pages/History";
 import { Issues } from "./pages/Issues";
+import { OrganizationLogin } from "./pages/OrganizationLogin";
 import { Login } from "./pages/Login";
 import { Teams } from "./pages/Teams";
 import { Accept } from "./pages/Invitations";
@@ -84,6 +85,7 @@ function Account() {
     const from = path;
     return (
       <Routes>
+        <Route path="/login/:slug" element={<OrganizationLogin />} />
         <Route path="/login" element={<Login openID={session.data.openID} mail={session.data.mail} keyOrigin={session.data.keyOrigin} registration={session.data.registration} />} />
         {session.data.registration && <Route path="/register" element={<Register mail={session.data.mail} />} />}
         <Route path="*" element={<Navigate to="/login" replace state={{ from }} />} />
@@ -134,7 +136,7 @@ function Account() {
         <Route path="/members" element={<Members actor={member} />} />
         <Route path="/organization" element={<OrganizationSettings session={session.data} />} />
         <Route path="/profile" element={<Profile member={member} owned={session.data.owned} />} />
-        <Route path="/tokens" element={<Tokens />} />
+        <Route path="/tokens" element={<Tokens member={member} />} />
         <Route path="*" element={<NotFound />} />
       </Route>
     </Routes>

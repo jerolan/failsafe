@@ -32,7 +32,7 @@ const instance = `alert_progress api_tokens authenticators environment_backfill 
   operator_audit passkey_logins password_links pending_logins rate_limits recovery_codes secondary_emails sessions setup users`;
 const organization = `alert_deliveries alert_issues alert_recipients alert_rules alerts archive_copy archive_objects assignment_activity
   deploy_projects deploys events feedback fixing_commits ingestion_outcomes invitation_teams invitations issue_assignments issue_comments
-  issue_commits issue_counters issue_hashes issue_moves issue_numbers issue_resolutions issue_tags issues member_alert_queue members organization_aliases
+  issue_commits issue_counters issue_hashes issue_moves issue_numbers issue_resolutions issue_tags issues member_alert_queue members organization_identities organization_providers organization_aliases
   organizations project_aliases project_environments project_keys project_sources project_subscriptions projects quota_usage release_commits release_heads
   release_projects releases repositories source_files source_links source_names team_members team_projects teams upload_chunks`;
 

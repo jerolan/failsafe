@@ -7,6 +7,7 @@ import (
 	"io"
 	"net/http"
 	"net/url"
+	"strconv"
 	"strings"
 	"time"
 
@@ -14,21 +15,24 @@ import (
 	"golang.org/x/oauth2"
 
 	"github.com/jerolan/failsafe/internal/httpapi"
+	"github.com/jerolan/failsafe/internal/outbound"
 )
 
 type OpenID struct {
 	Issuer, ClientID, Secret string
 	Signup bool
+	id, org int64
+	slug string
 }
 
 const flowCookie = "failsafe_oidc"
 
 // Bound discovery, token and JWKS bodies after decompression. Do not follow
 // redirects with client credentials or include upstream errors in logs.
-type providerTransport struct{}
+type providerTransport struct{ base http.RoundTripper }
 
-func (providerTransport) RoundTrip(req *http.Request) (*http.Response, error) {
-	res, err := http.DefaultTransport.RoundTrip(req)
+func (t providerTransport) RoundTrip(req *http.Request) (*http.Response, error) {
+	res, err := t.base.RoundTrip(req)
 	if err != nil {
 		return nil, err
 	}
@@ -42,8 +46,37 @@ func (providerTransport) RoundTrip(req *http.Request) (*http.Response, error) {
 	return res, nil
 }
 
-var providerClient = &http.Client{Transport: providerTransport{}, Timeout: 5 * time.Second,
+var providerClient = &http.Client{Transport: providerTransport{http.DefaultTransport}, Timeout: 5 * time.Second,
 	CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}
+
+func organizationClient(allowPrivate bool) *http.Client {
+	client := outbound.Client(allowPrivate)
+	client.Timeout = 5 * time.Second
+	client.Transport = providerTransport{client.Transport}
+	return client
+}
+
+var publicProvider = organizationClient(false)
+var privateProvider = organizationClient(true)
+
+func (s *Service) providerContext(ctx context.Context) context.Context {
+	client := providerClient
+	if s.OpenID.id != 0 {
+		client = publicProvider
+		if s.AllowPrivateProviders {
+			client = privateProvider
+		}
+	}
+	return oidc.ClientContext(ctx, client)
+}
+
+func (s *Service) callback() string {
+	path := s.publicURL + "/internal/oidc/callback"
+	if s.OpenID.id != 0 {
+		path += "/" + strconv.FormatInt(s.OpenID.id, 10)
+	}
+	return path
+}
 
 func (s *Service) discover(ctx context.Context) (*oidc.Provider, oauth2.Config, error) {
 	p, err := oidc.NewProvider(ctx, s.OpenID.Issuer)
@@ -51,28 +84,46 @@ func (s *Service) discover(ctx context.Context) (*oidc.Provider, oauth2.Config, 
 		return nil, oauth2.Config{}, err
 	}
 	endpoint := p.Endpoint()
-	for _, address := range []string{endpoint.AuthURL, endpoint.TokenURL} {
+	var metadata struct { Keys string `json:"jwks_uri"` }
+	if err := p.Claims(&metadata); err != nil {
+		return nil, oauth2.Config{}, err
+	}
+	for _, address := range []string{endpoint.AuthURL, endpoint.TokenURL, metadata.Keys} {
 		u, err := url.Parse(address)
 		if err != nil || u.Hostname() == "" || u.User != nil || u.Fragment != "" ||
 			(u.Scheme != "https" && !(u.Scheme == "http" && strings.HasPrefix(s.OpenID.Issuer, "http://"))) {
 			return nil, oauth2.Config{}, errors.New("invalid provider endpoint")
 		}
 	}
+	scopes := []string{oidc.ScopeOpenID, "email"}
+	if s.OpenID.id != 0 {
+		scopes = append(scopes, "profile")
+	}
 	return p, oauth2.Config{ClientID: s.OpenID.ClientID, ClientSecret: s.OpenID.Secret,
-		Endpoint: endpoint, RedirectURL: s.publicURL + "/internal/oidc/callback",
-		Scopes: []string{oidc.ScopeOpenID, "email"}}, nil
+		Endpoint: endpoint, RedirectURL: s.callback(),
+		Scopes: scopes}, nil
 }
 
 func (s *Service) providerHash() []byte {
+	if s.OpenID.id != 0 {
+		return hashToken("organization\x00" + s.callback() + "\x00" + s.OpenID.Issuer + "\x00" + s.OpenID.ClientID)
+	}
 	return hashToken(s.OpenID.Issuer + "\x00" + s.OpenID.ClientID + "\x00" + s.publicURL)
 }
 
 func (s *Service) startOIDC(w http.ResponseWriter, r *http.Request) error {
-	var input struct{ Connect bool }
+	var input struct{ Connect bool; Provider int64 }
 	if err := httpapi.Read(w, r, &input); err != nil {
 		return err
 	}
-	ctx := oidc.ClientContext(r.Context(), providerClient)
+	if input.Provider != 0 {
+		var err error
+		s, err = s.organizationProvider(r.Context(), input.Provider)
+		if err != nil {
+			return err
+		}
+	}
+	ctx := s.providerContext(r.Context())
 	if code, err := s.SetupCode(ctx); err != nil || code != "" || s.OpenID.Issuer == "" {
 		return httpapi.ErrNotFound
 	}
@@ -88,6 +139,9 @@ func (s *Service) startOIDC(w http.ResponseWriter, r *http.Request) error {
 		return httpapi.Fail(403, "Refresh the page and try again.")
 	}
 	if input.Connect {
+		if s.OpenID.id != 0 && member.Organization.ID != s.OpenID.org {
+			return httpapi.ErrNotFound
+		}
 		if !member.Confirmed {
 			return httpapi.Fail(403, "Confirm your email before connecting a provider.")
 		}
@@ -113,6 +167,8 @@ func (s *Service) startOIDC(w http.ResponseWriter, r *http.Request) error {
 }
 
 type identityProof struct {
+	identity int64
+	Name string `json:"name"`
 	Email string `json:"email"`
 	Verified bool `json:"email_verified"`
 	Party string `json:"azp"`
@@ -138,6 +194,9 @@ func (s *Service) verifyCode(ctx context.Context, code, verifier, nonce string) 
 	if err := id.Claims(&proof); err != nil || (proof.Party != "" || len(id.Audience) > 1) && proof.Party != client.ClientID {
 		return nil, errors.New("invalid claims")
 	}
+	if s.OpenID.id != 0 {
+		proof.Name, proof.Email = displayClaims(proof.Name, proof.Email)
+	}
 	return &proof, nil
 }
 
@@ -147,12 +206,22 @@ func (s *Service) finishOIDC(w http.ResponseWriter, r *http.Request) error {
 		http.Redirect(w, r, "/login?oidc=failed", http.StatusSeeOther)
 		return nil
 	}
+	if raw := r.PathValue("provider"); raw != "" {
+		id, err := strconv.ParseInt(raw, 10, 64)
+		if err != nil {
+			return failed()
+		}
+		s, err = s.organizationProvider(r.Context(), id)
+		if err != nil {
+			return failed()
+		}
+	}
 	q := r.URL.Query()
 	cookie, err := r.Cookie(flowCookie)
 	if err != nil || s.OpenID.Issuer == "" || len(q["state"]) != 1 {
 		return failed()
 	}
-	ctx, cancel := context.WithTimeout(oidc.ClientContext(r.Context(), providerClient), 12*time.Second)
+	ctx, cancel := context.WithTimeout(s.providerContext(r.Context()), 12*time.Second)
 	defer cancel()
 	var session []byte
 	var nonce, verifier string
@@ -166,9 +235,13 @@ func (s *Service) finishOIDC(w http.ResponseWriter, r *http.Request) error {
 		return failed()
 	}
 	if session != nil {
-		path := "/profile?oidc=failed"
-		if current, err := r.Cookie(sessionCookie); err == nil && bytes.Equal(session, hashToken(current.Value)) && s.connectOIDC(ctx, session, proof.Subject) == nil {
-			path = "/profile?oidc=connected"
+		destination := "/profile"
+		if s.OpenID.id != 0 {
+			destination = "/organizations/" + url.PathEscape(s.OpenID.slug) + "/organization"
+		}
+		path := destination + "?oidc=failed"
+		if current, err := r.Cookie(sessionCookie); err == nil && bytes.Equal(session, hashToken(current.Value)) && s.connectOIDC(ctx, session, proof) == nil {
+			path = destination + "?oidc=connected"
 		}
 		http.Redirect(w, r, path, http.StatusSeeOther)
 		return nil

@@ -1,4 +1,4 @@
-package alerts
+package outbound
 
 import (
 	"net/netip"
@@ -18,8 +18,21 @@ func TestOnlyInternetAddressesArePublic(t *testing.T) {
 		"64:ff9b::a9fe:a9fe": false, "64:ff9b::7f00:1": false, "64:ff9b:1::808:808": false,
 		"2001::1": false, "2001:db8::1": false, "2002:7f00:1::": false,
 	} {
-		if got := isPublic(netip.MustParseAddr(address)); got != want {
-			t.Errorf("isPublic(%s) = %t, want %t", address, got, want)
+		if got := IsPublic(netip.MustParseAddr(address)); got != want {
+			t.Errorf("IsPublic(%s) = %t, want %t", address, got, want)
 		}
+	}
+}
+
+func TestReboundDestination(t *testing.T) {
+	// Two successive DNS answers for the same name, then an IPv6 fallback.
+	if err := checkDestination("tcp4", "8.8.8.8:443", nil); err != nil {
+		t.Fatal(err)
+	}
+	if err := checkDestination("tcp4", "127.0.0.1:443", nil); err != ErrInternal {
+		t.Fatalf("private second answer: %v", err)
+	}
+	if err := checkDestination("tcp6", "[fd12::1234]:443", nil); err != ErrInternal {
+		t.Fatalf("private fallback: %v", err)
 	}
 }

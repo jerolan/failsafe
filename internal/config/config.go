@@ -25,6 +25,7 @@ type Config struct {
 	RetentionDays int
 	// AllowPrivateWebhooks lets members send alerts to the network of the server.
 	AllowPrivateWebhooks       bool
+	AllowPrivateProviders bool
 	EnableOrganizationCreation bool
 	EnableRegistration bool
 	Issuer, ClientID, ClientSecret string
@@ -75,6 +76,14 @@ func Load(getenv func(string) string) (Config, error) {
 		cfg.URLIsDefault = true
 	} else if u, err := url.Parse(cfg.URL); err != nil || (u.Scheme != "http" && u.Scheme != "https") || u.Host == "" || u.Path != "" || u.RawQuery != "" || u.Fragment != "" || u.User != nil {
 		invalid("FAILSAFE_URL", fmt.Sprintf("is %q. Use only a scheme and a host, for example https://errors.example.com", cfg.URL))
+	}
+
+	if value := getenv("SOCIAL_AUTH_BLOCK_PRIVATE_IPS"); value != "" {
+		block, err := strconv.ParseBool(value)
+		if err != nil {
+			invalid("SOCIAL_AUTH_BLOCK_PRIVATE_IPS", "Use true or false")
+		}
+		cfg.AllowPrivateProviders = !block
 	}
 
 	if value := getenv("ALLOW_PRIVATE_WEBHOOKS"); value != "" {

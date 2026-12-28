@@ -170,7 +170,7 @@ func DeleteOrganizations(ctx context.Context, db schedule.DB) error {
 		if err != nil || tag.RowsAffected() != 0 {
 			return err
 		}
-		for _, table := range []string{"upload_chunks", "source_files"} {
+		for _, table := range []string{"organization_identities", "upload_chunks", "source_files"} {
 			tag, err := tx.Exec(ctx, `delete from `+table+` where ctid in (select ctid from `+table+` where organization_id=$1 limit 128)`, id)
 			if err != nil || tag.RowsAffected() != 0 {
 				return err

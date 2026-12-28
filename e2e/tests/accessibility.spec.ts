@@ -1,3 +1,4 @@
+import { randomBytes } from "node:crypto";
 import { Smtp } from "../smtp.ts";
 import { AxeBuilder } from "@axe-core/playwright";
 import { readFile } from "node:fs/promises";
@@ -73,15 +74,22 @@ test("axe finds no accessibility problem on any screen", async ({ server, page, 
   const latest = await (await fetch(`${server.url}/internal/issues/${issue.id}/events/latest`, { headers })).json();
   const values: Record<string, string> = { issue: String(issue.id), event: latest.id, slug: "shop", team: "acme", rule: String(rule.id) };
   const source = await readFile(new URL("../../web/src/App.tsx", import.meta.url), "utf8");
-  const routes = [...new Set([...source.matchAll(/<Route path="(\/[^"]+)"/g)].map(([, path]) => path!))].filter((path) => !["/setup", "/login", "/register"].includes(path));
+  const routes = [...new Set([...source.matchAll(/<Route path="(\/[^"]+)"/g)].map(([, path]) => path!))].filter((path) => !["/setup", "/login", "/login/:slug", "/register"].includes(path));
   expect(routes.length).toBeGreaterThan(15);
   for (const route of [...routes, "/alerts/new", "/nowhere"]) {
     const path = route.replace(/:(\w+)/g, (_, name: string) => values[name] ?? `missing-${name}`);
     expect(path).not.toContain("missing-");
     await visit(`/organizations/acme${path}`, route);
   }
+  const providers = await Server.start(database, { env: { FAILSAFE_MFA_KEY: randomBytes(32).toString("base64") } });
+  expect((await fetch(providers.url + "/internal/providers", { method: "POST", headers: session,
+    body: JSON.stringify({ name: "Company", preset: "google", clientID: "test", secret: "fixture-only" }) })).status).toBe(201);
+  await page.goto(providers.url + "/organizations/acme/organization");
+  await page.getByText("Replace secret for Company").click();
+  found.push(...await check(page, "replace provider secret"));
   await context.clearCookies();
   await visit("/accept" + hash, "invitation without session");
+  await visit("/login/acme", "organization login");
   await page.goto(`${server.url}/login`);
   await page.getByLabel("Email").fill(owner.email);
   await page.getByLabel("Password").fill("wrong password");

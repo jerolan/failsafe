@@ -34,7 +34,7 @@ export function Members({ actor }: { actor: Member }) {
 }
 
 export function MemberCard({ person, actor, path = "/members" }: {
-  person: Membership; actor: Pick<Member, "assignable" | "scopes"> & { organization: { name: string } }; path?: string;
+  person: Membership; actor: Pick<Member, "assignable" | "scopes" | "scoped"> & { organization: { name: string } }; path?: string;
 }) {
   const client = useQueryClient();
   const [draft, setDraft] = useState<string>();
@@ -75,7 +75,7 @@ export function MemberCard({ person, actor, path = "/members" }: {
           <button disabled={role === person.role || change.isPending} onClick={() => change.mutate("PUT")}>Save role</button>
         </>
       )}
-      {(person.isMe || (editable && actor.scopes.includes("member:admin"))) && (
+      {!actor.scoped && (person.isMe || (editable && actor.scopes.includes("member:admin"))) && (
         <button disabled={change.isPending} onClick={remove}>{person.isMe ? "Leave organization" : "Remove member"}</button>
       )}
       {change.isError && <ErrorMessage error={change.error} />}

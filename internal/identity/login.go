@@ -1,9 +1,11 @@
 package identity
 
 import (
+	"context"
 	"errors"
 	"net/http"
 	"strconv"
+	"strings"
 	"time"
 
 	"github.com/go-webauthn/webauthn/protocol"
@@ -17,11 +19,13 @@ const challengeLifetime = 5 * time.Minute
 func (s *Service) beginLogin(w http.ResponseWriter, r *http.Request, id int64, hash, email string, proof *identityProof) error {
 	ctx := r.Context()
 	var pending, keys bool
+	var identity int64
 	var token string
 	err := pgx.BeginFunc(ctx, s.db, func(tx pgx.Tx) error {
 		var err error
 		if proof != nil {
 			id, hash, err = s.identityUser(ctx, tx, proof)
+			identity = proof.identity
 			if err != nil {
 				return err
 			}
@@ -40,17 +44,17 @@ func (s *Service) beginLogin(w http.ResponseWriter, r *http.Request, id int64, h
 			return err
 		}
 		if !pending {
-			token, err = createSession(ctx, tx, id)
+			token, err = loginSession(ctx, tx, id, identity)
 			return err
 		}
 		if cookie, err := r.Cookie(sessionCookie); err == nil {
-			if _, err := tx.Exec(ctx, "delete from sessions where token_hash=$1", hashToken(cookie.Value)); err != nil {
+			if _, err := tx.Exec(ctx, "delete from sessions where token_hash=$1", loginDigest(cookie.Value)); err != nil {
 				return err
 			}
 		}
-		token = NewToken()
-		_, err = tx.Exec(ctx, `insert into pending_logins(token_hash,user_id,password_digest,expires_at)
-			values ($1,$2,$3,clock_timestamp()+$4::interval)`, hashToken(token), id, hashToken(hash), challengeLifetime)
+		token = loginToken(identity)
+		_, err = tx.Exec(ctx, `insert into pending_logins(token_hash,user_id,password_digest,expires_at,identity_id)
+			values ($1,$2,$3,clock_timestamp()+$4::interval,nullif($5::bigint,0))`, loginDigest(token), id, hashToken(hash), challengeLifetime, identity)
 		return err
 	})
 	if err != nil {
@@ -89,14 +93,14 @@ func (s *Service) finishLogin(w http.ResponseWriter, r *http.Request) error {
 		return expired
 	}
 	ctx := r.Context()
-	challenge := hashToken(cookie.Value)
+	challenge := loginDigest(cookie.Value)
 	var token string
 	var rejected error
 	err = pgx.BeginFunc(ctx, s.db, func(tx pgx.Tx) error {
-		var id int64
+		var id, identity int64
 		var hash string
-		err := tx.QueryRow(ctx, `select u.id,u.password_hash from users u join pending_logins p on p.user_id=u.id
-			where p.token_hash=$1 and not u.suspended for update of u`, challenge).Scan(&id, &hash)
+		err := tx.QueryRow(ctx, `select u.id,u.password_hash,coalesce(p.identity_id,0) from users u join pending_logins p on p.user_id=u.id
+			where p.token_hash=$1 and not u.suspended for update of u`, challenge).Scan(&id, &hash, &identity)
 		if errors.Is(err, pgx.ErrNoRows) {
 			return expired
 		}
@@ -166,7 +170,7 @@ func (s *Service) finishLogin(w http.ResponseWriter, r *http.Request) error {
 		_, err = tx.Exec(ctx, `with spent as (delete from pending_logins where token_hash=$1)
 			delete from rate_limits where key in ($2,$3)`, challenge, short, long)
 		if err == nil {
-			token, err = createSession(ctx, tx, id)
+			token, err = loginSession(ctx, tx, id, identity)
 		}
 		return err
 	})
@@ -183,4 +187,34 @@ func (s *Service) finishLogin(w http.ResponseWriter, r *http.Request) error {
 	s.setCookie(w, token, int(sessionLifetime.Seconds()))
 	w.WriteHeader(204)
 	return nil
+}
+
+// Old replicas only accept 32-byte hashes. A scoped MFA challenge or session
+// must never be accepted as an unrestricted credential during a rolling upgrade.
+func loginDigest(token string) []byte {
+	digest := hashToken(token)
+	if strings.HasPrefix(token, "org.") {
+		return append(digest, 1)
+	}
+	return digest
+}
+
+func loginToken(identity int64) string {
+	if identity != 0 {
+		return "org." + NewToken()
+	}
+	return NewToken()
+}
+
+func loginSession(ctx context.Context, tx pgx.Tx, id, identity int64) (string, error) {
+	if identity == 0 {
+		return createSession(ctx, tx, id)
+	}
+	token := loginToken(identity)
+	var ok bool
+	err := tx.QueryRow(ctx, `insert into sessions(token_hash,user_id,expires_at,identity_id)
+		select $1,$2,now()+$3::interval,i.id from organization_identities i join members m on m.id=i.member_id
+		join organizations o on o.id=m.organization_id where i.id=$4 and i.user_id=$2 and m.user_id=$2
+		and o.id=i.organization_id and o.delete_after is null returning true`, loginDigest(token), id, sessionLifetime, identity).Scan(&ok)
+	return token, err
 }

@@ -108,8 +108,9 @@ func (s *Service) profile(w http.ResponseWriter, r *http.Request) error {
 			return httpapi.Invalid("stacktraceOrder", "Choose a stack trace order")
 		}
 		tag, err := s.db.Exec(r.Context(), `update users set name=coalesce($2,name),timezone=coalesce($3,timezone),
-			theme=coalesce($4,theme),clock_24=coalesce($5,clock_24),stack_order=coalesce($6,stack_order) where id=$1 and not suspended`,
-			m.UserID, input.Name, o.Timezone, o.PreferredTheme, o.Clock24Hours, o.StacktraceOrder)
+			theme=coalesce($4,theme),clock_24=coalesce($5,clock_24),stack_order=coalesce($6,stack_order) where id=$1 and not suspended
+			and ($7::bigint=0 or (email='member:'||id and password_hash='' and not email_confirmed and can_onboard(id,$7)))`,
+			m.UserID, input.Name, o.Timezone, o.PreferredTheme, o.Clock24Hours, o.StacktraceOrder, m.identity)
 		if err != nil {
 			return err
 		}

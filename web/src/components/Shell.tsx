@@ -42,7 +42,8 @@ export function Shell({ member, organizations }: { member: Member; organizations
           <NavLink to="/tokens">API tokens</NavLink>
         </nav>
         <div className="account">
-          <span title={member.email}>{member.name || member.email}</span>
+          {member.scoped && <small>Organization login · {member.provider}</small>}
+          <span title={member.email}>{member.account ? member.email : member.name || member.email}</span>
           <button className="link" onClick={() => logout.mutate()} disabled={logout.isPending}>
             Log out
           </button>

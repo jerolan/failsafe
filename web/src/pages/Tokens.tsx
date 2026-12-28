@@ -1,6 +1,6 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useState } from "react";
-import { api, type NewToken, type Token } from "../api";
+import { api, type Member, type NewToken, type Token } from "../api";
 import { Copy } from "../components/Copy";
 import { ErrorMessage, Loading } from "../components/feedback";
 import { Field, useForm } from "../components/forms";
@@ -26,7 +26,7 @@ const scopes = {
   "project:releases": "Read, create, and delete releases",
 };
 
-export function Tokens() {
+export function Tokens({ member }: { member: Member }) {
   useTitle("API tokens");
   const client = useQueryClient();
   const tokens = useQuery({ queryKey: ["tokens"], queryFn: ({ signal }) => api<Token[]>("/tokens", { signal }) });
@@ -47,6 +47,7 @@ export function Tokens() {
       <div className="page-header">
         <h1>API tokens</h1>
       </div>
+      {member.scoped && <p>Tokens from {member.provider} work only in {member.organization.name}. Removing the provider or membership revokes them.</p>}
       <div className="sections">
         {created && (
           <section>
@@ -68,7 +69,7 @@ export function Tokens() {
             <Field label="Name" name="name" error={form.errorFor("name")} maxLength={100} required placeholder="Release build" autoComplete="off" />
             <fieldset className="choices">
               <legend>Scopes</legend>
-              {Object.entries(scopes).map(([scope, text]) => (
+              {Object.entries(scopes).filter(([scope]) => !member.scoped || member.scopes.includes(scope)).map(([scope, text]) => (
                 <label key={scope}>
                   <input
                     type="checkbox"
