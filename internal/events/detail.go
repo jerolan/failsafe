@@ -84,6 +84,9 @@ type Raised struct {
 
 // Call is one frame of a stack trace.
 type Call struct {
+	SourceURL string `json:"source_url,omitempty"`
+	Package   string `json:"-"`
+
 	File     string   `json:"file"`
 	Path     string   `json:"path"`
 	Module   string   `json:"module"`
@@ -188,6 +191,7 @@ type stack struct {
 	Frames []struct {
 		Filename text       `json:"filename"`
 		AbsPath  text       `json:"abs_path"`
+		Package  text       `json:"package"`
 		Module   text       `json:"module"`
 		Function text       `json:"function"`
 		Line     number     `json:"lineno"`
@@ -294,7 +298,7 @@ func (s stack) calls(originals map[int]Original) []Call {
 	var calls []Call
 	for i, f := range slices.Backward(s.Frames) {
 		call := Call{
-			File: string(f.Filename), Path: string(f.AbsPath), Module: string(f.Module), Function: string(f.Function),
+			Package: string(f.Package), File: string(f.Filename), Path: string(f.AbsPath), Module: string(f.Module), Function: string(f.Function),
 			Line: int64(f.Line), Column: int64(f.Column), InApp: f.InApp,
 			Before: plain(f.Before), Code: string(f.Code), After: plain(f.After), Vars: f.Vars,
 		}

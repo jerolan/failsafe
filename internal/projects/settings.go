@@ -46,6 +46,9 @@ func (s *Service) settings(mux *http.ServeMux, auth *identity.Service) {
 			auth.Public(mux, method+" /api/0/projects/{org}/{project}"+suffix+"/", scope, h)
 		}
 	}
+	register("GET", "/source-links", identity.ReadProjects, s.sourceLinks)
+	register("POST", "/source-links", identity.WriteProjects, s.sourceLinks)
+	register("DELETE", "/source-links/{mapping}", identity.WriteProjects, s.sourceLinks)
 	register("PUT", "", identity.WriteProjects, s.update)
 	register("DELETE", "", identity.AdminProjects, s.remove)
 	register("GET", "/keys", identity.ReadProjects, s.keys)

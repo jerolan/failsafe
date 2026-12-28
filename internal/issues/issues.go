@@ -17,6 +17,7 @@ import (
 	"github.com/jerolan/failsafe/internal/events"
 	"github.com/jerolan/failsafe/internal/httpapi"
 	"github.com/jerolan/failsafe/internal/identity"
+	"github.com/jerolan/failsafe/internal/sourcelinks"
 )
 
 // Service reads issues and changes their status. The package events creates them.
@@ -263,6 +264,20 @@ func (s *Service) event(w http.ResponseWriter, r *http.Request) error {
 		}
 		return httpapi.Write(w, 200, result)
 	}
+	if len(detail.Exceptions) > 0 {
+		rules, err := sourcelinks.Load(r.Context(), s.db, issue.Project.ID, detail.Release)
+		if err != nil {
+			return err
+		}
+		if len(rules) > 0 {
+			for _, exception := range detail.Exceptions {
+				for i := range exception.Frames {
+					frame := &exception.Frames[i]
+					frame.SourceURL = sourceLink(rules, detail.Platform, detail.SDK, frame)
+				}
+			}
+		}
+	}
 	changes, err := s.changes(r.Context(), issue.ID, detail)
 	if err != nil {
 		return err
@@ -368,4 +383,20 @@ func (s *Service) environments(w http.ResponseWriter, r *http.Request) error {
 		return err
 	}
 	return httpapi.Write(w, http.StatusOK, append([]string{}, all...))
+}
+
+func sourceLink(rules []sourcelinks.Rule, platform, sdk string, frame *events.Call) string {
+	if !frame.InApp || frame.Line <= 0 {
+		return ""
+	}
+	file := sourcelinks.FramePath(platform, sdk, frame.Module, frame.Package, frame.Path, frame.File)
+	for _, rule := range rules {
+		if link := rule.Link(file, frame.Line); link != "" {
+			return link
+		}
+		if link := rule.Link(frame.Path, frame.Line); link != "" {
+			return link
+		}
+	}
+	return ""
 }
