@@ -63,7 +63,7 @@ The current behavior of Sentry decides how each feature behaves. Where it differ
 | Usage statistics | published | [usage](../e2e/tests/trends.spec.ts) |
 | Chat webhook formats for alerts | published | [chat](../e2e/tests/chat.spec.ts), [formats](../internal/alerts/chat_test.go) |
 | Link stack frames to source code | published | [test](../e2e/tests/source-links.spec.ts) |
-| Archive old events to external storage | verified | [test](../e2e/tests/archive.spec.ts) |
+| Archive old events to external storage | published | [test](../e2e/tests/archive.spec.ts) |
 | Deploys, commits, repositories, release files, and archived releases | published | [deploys](../e2e/tests/deploys.spec.ts), [files](../e2e/tests/sourcemaps.spec.ts) |
 | Commits that belong to an issue | published | [commits](../e2e/tests/commits.spec.ts), [CLI](../e2e/tests/deploys.spec.ts) |
 
