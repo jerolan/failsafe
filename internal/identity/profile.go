@@ -46,6 +46,21 @@ func (s *Service) registerProfile(mux httpapi.Registrar) {
 	}
 }
 
+func validTimezone(zone string) bool {
+	// Go also accepts local machine settings and alternate zoneinfo trees.
+	switch zone {
+	case "":
+		return true
+	case "Local", "localtime", "posixrules", "Factory":
+		return false
+	}
+	if len(zone) > 255 || strings.HasPrefix(zone, "right/") || strings.HasPrefix(zone, "posix/") || strings.Contains(zone, "//") || strings.Contains(zone, "./") {
+		return false
+	}
+	_, err := time.LoadLocation(zone)
+	return err == nil
+}
+
 func (s *Service) profile(w http.ResponseWriter, r *http.Request) error {
 	m := From(r.Context())
 	var joined time.Time
@@ -69,10 +84,8 @@ func (s *Service) profile(w http.ResponseWriter, r *http.Request) error {
 			}
 		}
 		o := input.Options
-		if z := o.Timezone; z != nil && *z != "" {
-			if _, err := time.LoadLocation(*z); err != nil || *z == "Local" || strings.HasPrefix(*z, "right/") || strings.HasPrefix(*z, "posix/") || *z == "localtime" {
-				return httpapi.Invalid("timezone", "Enter a time zone such as Asia/Kathmandu")
-			}
+		if z := o.Timezone; z != nil && !validTimezone(*z) {
+			return httpapi.Invalid("timezone", "Enter a time zone such as Asia/Kathmandu")
 		}
 		if t := o.PreferredTheme; t != nil && *t != "light" && *t != "dark" && *t != "system" {
 			return httpapi.Invalid("preferredTheme", "Choose light, dark or system")

@@ -41,7 +41,7 @@ export function Profile({ member }: { member: Member }) {
     <h2>Change password</h2>
     <p>Changing your password signs out all other sessions. API tokens keep working.</p>
     <PasswordForm />
-    <Sessions />
+    <Sessions email={member.email} />
   </div>;
 }
 
@@ -76,8 +76,8 @@ function PasswordForm({ token }: { token?: string }) {
   </form>;
 }
 
-function Sessions() {
-  const list = useQuery({ queryKey: ["sessions"], queryFn: () => api<{ id: string; started: string; current: boolean }[]>("/sessions") });
+function Sessions({ email }: { email: string }) {
+  const list = useQuery({ queryKey: ["sessions", email], queryFn: () => api<{ id: string; started: string; current: boolean }[]>("/sessions") });
   const end = useMutation({ mutationFn: (id: string) => api(`/sessions/${id}`, { method: "DELETE" }), onSuccess: () => list.refetch() });
   return <section><h2>Active sessions</h2>
     {list.error && <ErrorMessage error={list.error} />}

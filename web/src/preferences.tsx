@@ -14,6 +14,14 @@ export function PreferencesProvider({ value = defaults, children }: { value?: Pr
   useLayoutEffect(() => {
     document.documentElement.dataset.theme = value.preferredTheme;
   }, [value]);
+  // A browser may ship an older IANA database than the server.
+  if (value.timezone) {
+    try {
+      new Intl.DateTimeFormat(undefined, { timeZone: value.timezone });
+    } catch {
+      value = { ...value, timezone: "UTC" };
+    }
+  }
   return <Settings.Provider value={value}>{children}</Settings.Provider>;
 }
 

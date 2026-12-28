@@ -61,7 +61,9 @@ test("one redemption wins on two replicas and signs everyone out", async ({ serv
 
 test("preferences follow the account to another browser", async ({ server, context, page, browser }) => {
   const cookie = await logIn(server, context);
-  expect((await put(server, cookie, me, { options: { timezone: "Mars/Sun" } })).status).toBe(400);
+  for (const timezone of ["Mars/Sun", "Local", "posixrules", "Asia//Kathmandu"]) {
+    expect((await put(server, cookie, me, { options: { timezone } })).status).toBe(400);
+  }
   await page.setViewportSize({ width: 360, height: 780 });
   await page.goto(server.url);
   await page.getByRole("link", { name: "Profile" }).click();
