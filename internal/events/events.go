@@ -196,7 +196,7 @@ func (s *Store) insert(batch []pending) error {
 			both.Queue(useReleases, projects, versions)
 		}
 		both.Queue(insertIssues, projects, ids, fingerprints, titles, culprits, levels, search, versions, systems, custom)
-		both.Queue(insertEvents, projects, ids, fingerprints, data, tagProjects, tagEvents, keys, values, originals, environments, titles, culprits, levels, search, since, tags)
+		both.Queue(insertEvents, projects, ids, fingerprints, data, tagProjects, tagEvents, keys, values, originals, environments, titles, culprits, levels, search, since, tags, versions)
 		err = s.db.SendBatch(ctx, &both).Close()
 		cancel()
 		if err == nil || !temporary(err) {
@@ -284,8 +284,8 @@ const insertIssues = `
 const insertEvents = `
 	with sent as (
 		select distinct on (project_id, event_id) *
-		from unnest($1::bigint[], $2::uuid[], $3::uuid[], $4::bytea[], $9::bytea[], $10::text[], $11::text[], $12::text[], $13::text[], $14::text[], $15::date[], $16::jsonb[])
-			with ordinality as n(project_id, event_id, fingerprint, data, originals, environment, title, culprit, level, search, since, search_tags, pos)
+		from unnest($1::bigint[], $2::uuid[], $3::uuid[], $4::bytea[], $9::bytea[], $10::text[], $11::text[], $12::text[], $13::text[], $14::text[], $15::date[], $16::jsonb[], $17::text[])
+			with ordinality as n(project_id, event_id, fingerprint, data, originals, environment, title, culprit, level, search, since, search_tags, version, pos)
 		order by project_id, event_id, pos
 	), fresh as (
 		insert into events (day, project_id, event_id, issue_id, received_at, data, originals, environment, grouping_hash, search_tags)
@@ -316,7 +316,11 @@ const insertEvents = `
 		from fresh join sent using (project_id, event_id)
 		order by issue_id, event_id desc
 	), locked as (
-		select i.id, added.* from issues i join added on added.issue_id = i.id order by i.id for no key update of i
+		select i.id, added.*, i.status from issues i join added on added.issue_id = i.id order by i.id for no key update of i
+	), decided as materialized (
+		select locked.*, case when locked.status='resolved' then issue_regresses(locked.id, array(
+			select version from fresh join sent using (project_id,event_id) where fresh.issue_id=locked.id
+		)) else false end as regression from locked
 	)
 	update issues i set event_count = i.event_count + locked.events,
 		title = case when now() >= i.last_seen then locked.title else i.title end,
@@ -324,9 +328,9 @@ const insertEvents = `
 		level = case when now() >= i.last_seen then locked.level else i.level end,
 		search = case when now() >= i.last_seen then locked.search else i.search end,
 		first_seen = least(i.first_seen, now()), last_seen = greatest(i.last_seen, now()),
-		regressed_at = case i.status when 'resolved' then now() else i.regressed_at end,
-		status = case i.status when 'resolved' then 'unresolved' else i.status end
-	from locked where i.id = locked.id`
+		regressed_at = case when locked.regression then now() else i.regressed_at end,
+		status = case when locked.regression then 'unresolved' else i.status end
+	from decided locked where i.id = locked.id`
 
 // temporary tells whether the same write can succeed later. An answer from
 // PostgreSQL about the data itself is final.

@@ -42,3 +42,12 @@ Automated proof: `go test ./internal/events` for the rules, and `cd e2e && npx p
 Automated proof: `e2e/tests/moves.spec.ts` includes a restart during a large merge and two writers.
 
 For more than 50 fingerprints, select one, choose Next, select another, then choose Previous. Check that the first choice remains selected and that Unmerge moves both choices together. For a busy server, verify that a 409 asks you to try again and leaves the selection intact.
+
+## Comments
+
+1. Open an issue on a phone-sized screen. Add `Check **checkout** and [logs](https://example.org/)`. Verify bold text, the link, your name or email, and the time. Refresh and check the list shows one comment.
+2. Edit it. Verify the original time stays. Sign in as a different member and check there are no Edit or Delete buttons on that comment.
+3. Add `![pixel](https://leak.invalid/pixel) [bad](javascript:alert(1))` and verify the browser makes no image request and creates no link.
+4. Merge with another issue. Check the old address shows both discussions, newest first. As the author, delete a comment and verify the count after a refresh.
+
+Automated proof: `e2e/tests/comments.spec.ts` and the author check in `e2e/tests/reference.spec.ts`.

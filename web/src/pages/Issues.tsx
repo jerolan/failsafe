@@ -176,6 +176,7 @@ function Table({ page, params, onChanged, notify }: { notify: (message: string) 
   const [checked, setChecked] = useState<ReadonlySet<number>>(new Set());
   // New data can remove a selected issue from the page.
   const selected = page.issues.map(({ id }) => id).filter((id) => checked.has(id));
+  const sameProject = new Set(page.issues.filter((i) => checked.has(i.id)).map((i) => i.project.slug)).size === 1;
   const all = selected.length === page.issues.length;
   const move = (name: "after" | "before", cursor: string) => {
     const next = new URLSearchParams(params);
@@ -200,12 +201,13 @@ function Table({ page, params, onChanged, notify }: { notify: (message: string) 
         </label>
         <StatusButtons
           ids={selected}
+          sameProject={sameProject}
           onChanged={(status, count) => {
             setChecked(new Set());
             onChanged(status, count);
           }}
         />
-        <IssueMoves ids={selected} sameProject={new Set(page.issues.filter((i) => checked.has(i.id)).map((i) => i.project.slug)).size === 1} done={(message) => { setChecked(new Set()); notify(message); }} />
+        <IssueMoves ids={selected} sameProject={sameProject} done={(message) => { setChecked(new Set()); notify(message); }} />
         {selected.length > 0 && <span>{selected.length} selected</span>}
       </div>
       <table className="list issues">
@@ -241,7 +243,7 @@ function Table({ page, params, onChanged, notify }: { notify: (message: string) 
                     </Link>
                     <small>
                       {issue.regressed_at && <span className="regression">Regression</span>}{" "}
-                      {[issue.shortId, issue.moving && "Moving events", issue.level, issue.status !== "unresolved" && issue.status, issue.culprit].filter(Boolean).join(" · ")}
+                      {[issue.shortId, issue.numComments > 0 && (issue.numComments === 1 ? "1 comment" : `${issue.numComments} comments`), issue.moving && "Moving events", issue.level, issue.status !== "unresolved" && issue.status, issue.culprit].filter(Boolean).join(" · ")}
                     </small>
                     <Trend stats={issue.stats} />
                   </div>
