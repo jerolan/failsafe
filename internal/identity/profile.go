@@ -36,6 +36,11 @@ func (s *Service) account(next httpapi.Handler) http.Handler {
 }
 
 func (s *Service) registerProfile(mux httpapi.Registrar) {
+	mux.Handle("GET "+authenticators, s.account(s.mfaStatus))
+	mux.Handle("POST "+authenticators+"/totp", s.account(s.manageMFA))
+	mux.Handle("DELETE "+authenticators+"/totp", s.account(s.manageMFA))
+	mux.Handle("POST "+authenticators+"/recovery-codes", s.account(s.manageMFA))
+	mux.Handle("POST /_allauth/browser/v1/auth/2fa/authenticate", http.NewCrossOriginProtection().Handler(httpapi.Handler(s.finishLogin)))
 	mux.Handle("POST /_allauth/browser/v1/account/password/change", s.account(s.changePassword))
 	for _, path := range []string{"GET /api/0/users/", "GET /api/0/users/me/"} {
 		s.Public(mux, path, "", s.profile)

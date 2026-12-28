@@ -1,3 +1,4 @@
+import { MFA } from "./MFA";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useRef, useState } from "react";
 import { api, type Member } from "../api";
@@ -41,6 +42,7 @@ export function Profile({ member }: { member: Member }) {
     <h2>Change password</h2>
     <p>Changing your password signs out all other sessions. API tokens keep working.</p>
     <PasswordForm />
+    <MFA email={member.email} />
     <Sessions email={member.email} />
   </div>;
 }
