@@ -53,3 +53,10 @@ Automated proof: `cd e2e && npx playwright test projects`.
 4. Disable the settings and send another event. Verify the first event stays filtered.
 
 Automated proof: `cd e2e && npx playwright test projects.spec.ts alerts.spec.ts -g 'privacy|scrub'`.
+
+## Source links
+
+1. Send the Python `rich` case. Open **Project settings → Source links** and enter `acme/shop`, `https://git.example.com/acme/shop`, Gitea and `stable/2`. Use the absolute directory of `e2e/sdks/python` as stack root and `billing` as source root. Choose **Add mapping**.
+2. Open the issue. Inspect the `app.py:22` link without visiting the external site. Expect `/src/branch/stable%2F2/billing/app.py#L22`.
+3. Report a commit for `acme/shop` in `billing@2.0.1` and reload. Check `/src/commit/<revision>/billing/app.py#L22`. Remove the mapping and reload the event. The line remains as text.
+4. Run `cd e2e && npx playwright test source-links.spec.ts sourcemaps.spec.ts -g 'source links|application lines'` to check the SDK, source maps, permissions and unsafe input.

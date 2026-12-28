@@ -1063,3 +1063,12 @@ small .regression {
 .issue-commits summary {
   cursor: pointer;
 }
+
+.source-links { overflow-wrap: anywhere; }
+.source-links form {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 320px), 1fr));
+  max-width: 800px;
+  align-items: start;
+}
+.source-links select { display: block; width: 100%; }

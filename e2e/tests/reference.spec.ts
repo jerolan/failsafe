@@ -4,6 +4,7 @@ import { createProject, createToken, dsnFor, expect, listIssues, logIn, owner, s
 import { cases, type Observation, observe, releases, type Resolved, searches, sourceMaps } from "../reference/cases.ts";
 
 /** Failsafe differs from GlitchTip here on purpose. */
+// GlitchTip links raw web paths. Project mappings target repository lines instead (source-links.spec.ts).
 // GlitchTip returns first-release commits. We also rank suspects and apply fix messages (commits.spec.ts).
 // Failsafe enables secret filtering for new projects, matches sensitive names by
 // substring and preserves text around matches. GlitchTip uses the installation default,

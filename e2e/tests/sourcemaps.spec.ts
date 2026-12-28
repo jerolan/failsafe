@@ -84,6 +84,25 @@ const assemble = async (server: Server, token: string, body: Record<string, unkn
   return { status: response.status, ...((await response.json()) as { state?: string; missingChunks?: string[]; detail?: string }) };
 };
 
+test("source links use the original file and line after mapping", async ({ server, context, page }) => {
+  const cookie = await logIn(server, context);
+  const project = await createProject(server, { cookie });
+  const token = await createToken(server, { cookie }, scope);
+  const folder = await buildMinifiedApp();
+  await run("4", server, token, "sourcemaps", "upload", folder);
+  const { issue, frames } = await fail(page, folder, server, { cookie }, project);
+  const original = frames[0]!;
+  expect(original.file).toMatch(/minified\/cart\.ts$/);
+  const response = await fetch(`${server.url}/internal/projects/shop/source-links`, {
+    method: "POST", headers: { cookie }, body: JSON.stringify({ repository: "shop", url: "https://github.com/acme/shop",
+      provider: "GitHub", branch: "main", stack: original.file.slice(0, -7), source: "src" }),
+  });
+  expect(response.status).toBe(201);
+  await page.goto(`${server.url}/issues/${issue.id}`);
+  await expect(page.getByRole("link", { name: /cart\.ts:/ }).first()).toHaveAttribute("href", `https://github.com/acme/shop/blob/main/src/cart.ts#L${original.line}`);
+  await expect(page.getByRole("link", { name: /app\.min\.js/ })).toHaveCount(0);
+});
+
 for (const version of cliVersions) {
   test(`a minified error shows its source code after an upload with sentry-cli ${version}`, { tag: "@check-4" }, async ({ server, page, context }) => {
     const cookie = await logIn(server, context);
