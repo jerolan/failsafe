@@ -87,7 +87,9 @@ const decisions = {
 test("Failsafe answers, stores, and groups like GlitchTip", async ({ server, database }) => {
   const session = await setUp(server);
   const projects = [];
-  for (let i = 0; i <= (await cases()).length; i++) projects.push(await createProject(server, session));
+  // One project for each case, and one more. The cases take time to build.
+  const { length } = await cases();
+  for (let i = 0; i <= length; i++) projects.push(await createProject(server, session));
   const observed = await observe(
     projects.map((project) => dsnFor(project, server)),
     async () => {
