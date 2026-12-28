@@ -169,12 +169,17 @@ func (s *Service) keys(w http.ResponseWriter, r *http.Request, project int64) er
 		if len(in.RateLimit) > 0 && string(in.RateLimit) != "null" {
 			var limit struct {
 				Count  *int64 `json:"count"`
-				Window int    `json:"window"`
+				Window *int   `json:"window"`
 			}
-			if json.Unmarshal(in.RateLimit, &limit) != nil || limit.Count == nil || *limit.Count < 0 || limit.Window < 1 || limit.Window > 86400 {
-				return httpapi.Invalid("rateLimit", "Enter a nonnegative count and a window of 1 to 86400 seconds")
+			if json.Unmarshal(in.RateLimit, &limit) != nil || (limit.Count != nil && *limit.Count < 0) || (limit.Window != nil && (*limit.Window < 0 || *limit.Window > 86400)) {
+				return httpapi.Invalid("rateLimit", "Enter a nonnegative count and a window of 0 to 86400 seconds")
 			}
-			in.RateLimit, _ = json.Marshal(limit)
+			// Sentry treats either zero on a project key as unlimited.
+			if limit.Count == nil || *limit.Count == 0 || limit.Window == nil || *limit.Window == 0 {
+				in.RateLimit = json.RawMessage("null")
+			} else {
+				in.RateLimit, _ = json.Marshal(limit)
+			}
 		}
 		if in.Name != nil && !validName(*in.Name) {
 			return httpapi.Invalid("name", "Enter a name of up to 100 characters")

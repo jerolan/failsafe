@@ -9,7 +9,8 @@ test("DSN windows and monthly shares survive concurrent delivery and process dea
   let dsn = dsnFor(project, server);
   const key = () => `${server.url}/internal/projects/${project.slug}/keys/${new URL(dsn).username}`;
   const set = (count: number | null, window = 86400) => page.request.put(key(), { data: { rateLimit: count === null ? null : { count, window } } });
-  expect((await set(3, 0)).status()).toBe(400);
+  expect((await set(3, -1)).status()).toBe(400);
+  expect(await (await set(3, 0)).json()).toMatchObject({ rateLimit: null });
   expect(await (await set(5)).json()).toMatchObject({ rateLimit: { count: 5, window: 86400 } });
   const first = envelope(newId());
   const send = () => post(dsn, envelope(newId()));
@@ -32,6 +33,8 @@ test("DSN windows and monthly shares survive concurrent delivery and process dea
   expect((await send()).status).toBe(200);
   await expect.poll(async () => (await send()).status).toBe(429);
   await expect.poll(async () => (await send()).status).toBe(200);
+  await set(0);
+  expect((await send()).status).toBe(200);
   await set(null);
   expect((await send()).status).toBe(200);
   const reserved = await createProject(server, { cookie }, "", "Warehouse");
@@ -57,10 +60,11 @@ test("SDKs stop sending errors after a 429", async ({ server, context, page }) =
   const project = await createProject(server, { cookie });
   const dsn = dsnFor(project, server);
   await page.goto(`${server.url}/usage`);
-  await page.getByLabel("Event count").fill("0");
+  await page.getByLabel("Event count").fill("1");
   await page.getByLabel("Window in seconds").fill("86400");
   await page.getByRole("button", { name: "Save DSN limit" }).click();
   await expect(page.getByText("DSN limit saved")).toBeVisible();
+  expect((await post(dsn, envelope(newId()))).status).toBe(200);
   const refused = async () => (await (await page.request.get(`${server.url}/internal/limits`)).json()).projects[0].keys[0].refused;
   for (const sdk of ["node", "python"] as const) {
     expect((await runSdk(sdk, "limits", dsn)).code).toBe(0);
@@ -104,7 +108,7 @@ test("a key limits errors independently and leaves other envelope categories alo
   const cookie = await logIn(server, context);
   const project = await createProject(server, { cookie });
   const url = `${server.url}/internal/projects/${project.slug}/keys`;
-  const rateLimit = { count: 0, window: 300 };
+  const rateLimit = { count: 1, window: 300 };
   const key = await (await page.request.post(url, { data: { name: "Mobile", rateLimit } })).json();
   expect(key.rateLimit).toEqual(rateLimit);
   const dsn = dsnFor({ ...project, dsn: key.dsn.public }, server);
@@ -112,6 +116,7 @@ test("a key limits errors independently and leaves other envelope categories alo
   const items = '{"type":"session"}\n{}\n{"type":"attachment"}\nabc\n{"type":"client_report"}\n{}\n';
   expect((await post(dsn, `{}\n${items}`)).status).toBe(200);
   const feedback = `{"type":"feedback"}\n{"event_id":"${newId()}","contexts":{"feedback":{"message":"The checkout froze"}}}\n`;
+  expect((await post(dsn, envelope(newId()))).status).toBe(200);
   const result = await post(dsn, envelope(newId()) + items + feedback);
   expect(result.status).toBe(429);
   expect(result.headers.get("access-control-expose-headers")).toMatch(/Retry-After.*X-Sentry-Rate-Limits/i);

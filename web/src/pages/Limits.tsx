@@ -31,7 +31,7 @@ export function Limits({ canEdit }: { canEdit: boolean }) {
   const pool = (data.monthly ?? 0) - data.projects.reduce((sum, p) => sum + reserved(p), 0);
   return <section className="limits">
     <h2>Event limits</h2>
-    <p>Blank means unlimited. Zero stops errors. Only owners and admins can change limits.</p>
+    <p>Blank means unlimited. A monthly quota of zero stops errors. Only owners and admins can change limits.</p>
     {status("Organization", data.monthly, data)}
     {data.projects.map(p => <div key={p.slug} className="wrap">
       {status(p.name, data.monthly === null ? null : p.used + Math.max(0, pool + reserved(p) - data.used), { ...p, resets: data.resets })}
@@ -52,6 +52,7 @@ export function Limits({ canEdit }: { canEdit: boolean }) {
       {canEdit && <button className="primary" disabled={save.isPending}>Save quotas</button>}
     </form>
     <h3>DSN limits</h3>
+    <p>Set a count per fixed window. Zero or blank in either field removes the DSN limit.</p>
     {data.projects.map(p => p.keys.map(k => <form key={k.id} onChange={() => save.reset()} onSubmit={event => {
       event.preventDefault();
       const form = new FormData(event.currentTarget);
@@ -61,7 +62,7 @@ export function Limits({ canEdit }: { canEdit: boolean }) {
     }}>
       <strong className="wrap">{p.name} / {k.name} · {k.id.slice(0, 8)}</strong>
       <label>Event count<input name="count" type="number" min="0" defaultValue={k.rateLimit?.count ?? ""} disabled={!canEdit} /></label>
-      <label>Window in seconds<input name="window" type="number" min="1" max="86400" defaultValue={k.rateLimit?.window ?? 60} disabled={!canEdit} /></label>
+      <label>Window in seconds<input name="window" type="number" min="0" max="86400" defaultValue={k.rateLimit?.window ?? 60} disabled={!canEdit} /></label>
       {canEdit && <button className="primary" disabled={save.isPending}>Save DSN limit</button>}
     </form>))}
   </section>;

@@ -18,7 +18,7 @@ The last three columns count attempts, including repeated attempts. They start w
 
 On **Usage**, owners and admins can set a monthly organization quota and reserve a percentage for each project. For example, with 100 events and 30% reserved for Shop, other projects can use at most 70. Shop can use its 30 and compete for the remaining 70. Fractions round down. Shares must total at most 100%. Changing a share does not reclaim events already accepted. The month starts at midnight UTC on the first. Enabling a quota includes retained events received this month. Deleting a project removes its usage and reservation.
 
-Each active DSN can also have its own count per fixed window of 1 to 86,400 seconds. Boundaries are offset from the Unix epoch by the organization ID modulo the window length. Changing the count keeps the current usage. Changing the window starts a new count. Clear the count to remove a limit. Zero blocks errors; a zero share just reserves nothing.
+Each active DSN can also have its own count per fixed window of 1 to 86,400 seconds. Boundaries are offset from the Unix epoch by the organization ID modulo the window length. Changing the count keeps the current usage. Changing the window starts a new count. Clear the count or enter zero in either DSN field to remove that limit. A monthly quota of zero blocks errors; a zero share reserves nothing.
 
 Refresh **Usage** to see active limits, reset times and the events each limit refused this period. These counts commit in PostgreSQL with the event batch. The table above counts failed requests separately. A recognized retry uses no extra capacity. Requests authorized before a limit was enabled can finish under the previous policy. Finish upgrading all replicas before enabling quotas.
 
