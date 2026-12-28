@@ -176,25 +176,35 @@ func (s *Service) setStatus(r *http.Request, ids []int64, status string, details
 	}
 	// Skip missing and out-of-scope issues. Lock the rest in the same
 	// order as ingestion, even if the client sent the IDs in reverse.
-	tag, err := s.db.Exec(r.Context(), `
-		with selected as materialized (
-			select i.id, i.status from issues i join active_projects p on p.id = i.project_id
+	ctx := r.Context()
+	return pgx.BeginFunc(ctx, s.db, func(tx pgx.Tx) error {
+		if _, err := tx.Exec(ctx, lockForChange); err != nil {
+			return err
+		}
+		rows, err := tx.Query(ctx, `
+			select i.id from issues i join active_projects p on p.id = i.project_id
 			where p.organization_id = $1 and i.id = any($2) and i.event_count > 0
-				and ($4::bigint = 0 or p.id = $4)
-			order by i.id for no key update of i
-		), cleared as (
-			delete from issue_resolutions where $3='resolved' and issue_id in (select id from selected where status='resolved')
-		)
-		update issues i set status = $3, regressed_at = case i.status when $3 then i.regressed_at end
-		from selected where i.id = selected.id`,
-		identity.From(r.Context()).Organization.ID, ids, status, project)
-	if err != nil {
+				and ($3::bigint = 0 or p.id = $3)
+			order by i.id for no key update of i`, identity.From(ctx).Organization.ID, ids, project)
+		if err != nil {
+			return err
+		}
+		found, err := pgx.CollectRows(rows, pgx.RowTo[int64])
+		if err != nil {
+			return err
+		}
+		if len(found) == 0 {
+			return httpapi.ErrNotFound
+		}
+		_, err = tx.Exec(ctx, `
+			with cleared as (
+				delete from issue_resolutions where $2 = 'resolved'
+					and issue_id in (select id from issues where id = any($1) and status = 'resolved')
+			)
+			update issues set status = $2, regressed_at = case status when $2 then regressed_at end
+			where id = any($1)`, found, status)
 		return err
-	}
-	if tag.RowsAffected() == 0 {
-		return httpapi.ErrNotFound
-	}
-	return nil
+	})
 }
 
 // event returns one event of an issue. The ID "latest" is the last event.

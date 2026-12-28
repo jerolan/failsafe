@@ -131,7 +131,7 @@ test("status changes and events at two replicas do not lose or block each other"
   await Promise.all(names.map((name) => post(dsnFor(project, server), envelope(name))));
   const issues = await listIssues(server, session);
   expect(issues.map(({ event_count, regressed_at }) => [event_count, !!regressed_at])).toEqual(names.map(() => [42, true]));
-  for (const { container } of [server, second]) expect(await docker("logs", container)).not.toMatch(/deadlock|cannot store/);
+  for (const replica of [server, second]) expect(await replica.logs()).not.toMatch(/deadlock|cannot store/);
   await docker("rm", "-f", second.container);
 });
 

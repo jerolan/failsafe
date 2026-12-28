@@ -122,6 +122,8 @@ test("two replicas keep accepting events across routing changes and a worker cra
     expect(await database.sql(`select count(*) from events where issue_id=${parent!.id}`)).toBe("0");
     expect(await database.sql("select title,event_count from issues order by title")).toBe("Coffee|1601\nTea|512");
     expect(await database.sql("select count(*) from events e join issue_hashes h on h.project_id=e.project_id and h.hash=e.grouping_hash where h.issue_id<>e.issue_id")).toBe("0");
+    // A deadlock loses nothing, but it stops ingestion for one second.
+    for (const replica of [server, second]) expect(await replica.logs()).not.toMatch(/deadlock/);
   } finally {
     await docker("rm", "-f", second.container);
   }

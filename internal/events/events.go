@@ -193,9 +193,11 @@ func (s *Store) insert(batch []pending) error {
 		both.Queue(lockEvents, projects, ids)
 		if released {
 			both.Queue(insertReleases, projects, versions)
+			both.Queue(lockReleases, projects, versions)
 			both.Queue(useReleases, projects, versions)
 		}
 		both.Queue(insertIssues, projects, ids, fingerprints, titles, culprits, levels, search, versions, systems, custom)
+		both.Queue(lockIssues, projects, fingerprints)
 		both.Queue(insertEvents, projects, ids, fingerprints, data, tagProjects, tagEvents, keys, values, originals, environments, titles, culprits, levels, search, since, tags, versions)
 		err = s.db.SendBatch(ctx, &both).Close()
 		cancel()
@@ -216,6 +218,17 @@ const insertReleases = `
 	order by 1, 2
 	on conflict do nothing`
 
+// A statement that waits for a row lock and then updates the row still sees
+// the old version of the row, and locks that version too. Another writer that
+// follows the old version to the new one then waits in the opposite order, and
+// PostgreSQL stops one of them. So a separate statement takes the locks, and
+// the next statement sees only the current version.
+const lockReleases = `
+	select from releases where used_on < (now() at time zone 'utc')::date and id in (
+		select r.id from unnest($1::bigint[], $2::text[]) as n (project_id, version) join projects p on p.id = n.project_id
+		join releases r on r.organization_id = p.organization_id and r.version = n.version
+	) order by id for no key update`
+
 // useReleases adds the projects to their releases, and keeps the releases from
 // the cleanup. Most events change nothing here, and then take no locks. The
 // lock on a release skips one that somebody deletes at this moment.
@@ -225,11 +238,7 @@ const useReleases = `
 		from unnest($1::bigint[], $2::text[]) as n (project_id, version) join projects p on p.id = n.project_id
 		join releases r on r.organization_id = p.organization_id and r.version = n.version
 	), used as (
-		update releases set used_on = (now() at time zone 'utc')::date where id in (
-			select r.id from releases r
-			where r.id in (select id from sent) and r.used_on < (now() at time zone 'utc')::date
-			order by r.id for no key update
-		)
+		update releases set used_on = (now() at time zone 'utc')::date where id in (select id from sent) and used_on < (now() at time zone 'utc')::date
 	)
 	insert into release_projects (release_id, project_id)
 	select r.id, sent.project_id from sent join releases r on r.id = sent.id
@@ -270,6 +279,13 @@ const insertIssues = `
 		or not exists (select from issue_hashes h where h.project_id = sent.project_id and h.hash = sent.other_hash)
 	order by project_id, fingerprint`
 
+// lockIssues locks the issues of the batch for insertEvents. See lockReleases.
+const lockIssues = `
+	select from issues where id in (
+		select h.issue_id from unnest($1::bigint[], $2::uuid[]) as n (project_id, hash)
+		join issue_hashes h on h.project_id = n.project_id and h.hash = n.hash
+	) order by id for no key update`
+
 // insertEvents stores the events and counts only the new ones.
 //
 // The primary key stops duplicates in one day, also between replicas. The
@@ -279,8 +295,8 @@ const insertIssues = `
 //
 // Only a new event opens a resolved issue again.
 //
-// PostgreSQL adds the tags last. The rows of their issues are locked by then,
-// so two transactions cannot add tags to one issue at the same time.
+// lockIssues already locked the rows of the issues, so two transactions cannot
+// add tags to one issue at the same time.
 const insertEvents = `
 	with sent as (
 		select distinct on (project_id, event_id) *
@@ -316,7 +332,7 @@ const insertEvents = `
 		from fresh join sent using (project_id, event_id)
 		order by issue_id, event_id desc
 	), locked as (
-		select i.id, added.*, i.status from issues i join added on added.issue_id = i.id order by i.id for no key update of i
+		select i.id, added.*, i.status from issues i join added on added.issue_id = i.id
 	), decided as materialized (
 		select locked.*, case when locked.status='resolved' then issue_regresses(locked.id, array(
 			select version from fresh join sent using (project_id,event_id) where fresh.issue_id=locked.id

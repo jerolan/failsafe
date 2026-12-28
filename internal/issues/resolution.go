@@ -35,12 +35,10 @@ func (s *Service) resolve(r *http.Request, ids []int64, status string, details *
 	}
 	ctx := r.Context()
 	return pgx.BeginFunc(ctx, s.db, func(tx pgx.Tx) error {
-		// Take the eventual update lock before the snapshot that checks moves.
-		// A split must not delete the tags between that check and anchor selection.
-		if details.InNextRelease {
-			if _, err := tx.Exec(ctx, "lock table issues in row exclusive mode"); err != nil {
-				return err
-			}
+		// A split must not delete the tags between the check of moves and the
+		// anchor selection.
+		if _, err := tx.Exec(ctx, lockForChange); err != nil {
+			return err
 		}
 		rows, err := tx.Query(ctx, `select i.id,i.project_id,
 			exists(select from issue_moves where source=i.id or destination=i.id)

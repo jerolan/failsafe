@@ -139,8 +139,10 @@ func splitBatch(ctx context.Context, tx pgx.Tx, source, dest int64) error {
 		if err != nil {
 			return err
 		}
-		if _, err := tx.Exec(ctx, `with locked as (select id from issues where id in ($1,$2) order by id for no key update)
-			update issues i set event_count=event_count+case when i.id=$1 then -$3::bigint else $3 end from locked where locked.id=i.id`, source, dest, tag.RowsAffected()); err != nil {
+		if err := lockPair(ctx, tx, source, dest); err != nil {
+			return err
+		}
+		if _, err := tx.Exec(ctx, `update issues set event_count=event_count+case when id=$1 then -$3::bigint else $3 end where id in ($1,$2)`, source, dest, tag.RowsAffected()); err != nil {
 			return err
 		}
 	}
@@ -153,8 +155,18 @@ func splitBatch(ctx context.Context, tx pgx.Tx, source, dest int64) error {
 	return err
 }
 
+// lockPair takes the locks before the statement that changes the rows. One
+// statement that does both can deadlock with ingestion.
+func lockPair(ctx context.Context, tx pgx.Tx, source, dest int64) error {
+	if _, err := tx.Exec(ctx, lockForChange); err != nil {
+		return err
+	}
+	_, err := tx.Exec(ctx, "select from issues where id in ($1,$2) order by id for no key update", source, dest)
+	return err
+}
+
 func finishSplit(ctx context.Context, tx pgx.Tx, source, dest int64) error {
-	if _, err := tx.Exec(ctx, `select id from issues where id in ($1,$2) order by id for no key update`, source, dest); err != nil {
+	if err := lockPair(ctx, tx, source, dest); err != nil {
 		return err
 	}
 	for _, id := range []int64{source, dest} {

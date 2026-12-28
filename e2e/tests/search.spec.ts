@@ -222,6 +222,6 @@ test("a developer finds each tag of errors that arrive at the same time at two r
   }
   expect(await database.sql("select count(*), count(distinct value) from issue_tags where key = 'user'")).toBe("400|400");
   for (const query of ["release:r4", "t0:0", "t9:4"]) expect(await listIssues(server, session, `query=${query}`), query).toHaveLength(4);
-  for (const { container } of [server, second]) expect(await docker("logs", container)).not.toMatch(/deadlock|cannot store/);
+  for (const replica of [server, second]) expect(await replica.logs()).not.toMatch(/deadlock|cannot store/);
   await docker("rm", "-f", second.container);
 });

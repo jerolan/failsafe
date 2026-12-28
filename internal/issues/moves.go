@@ -34,6 +34,10 @@ func (s *Service) RegisterMoves(mux *http.ServeMux, auth *identity.Service) {
 
 var busy = httpapi.Fail(409, "An issue is changing. Refresh and try again.")
 
+// lockForChange comes before row locks. A move locks the table first, so a
+// writer that asks for the table last would wait for it in a circle.
+const lockForChange = "lock table issues in row exclusive mode"
+
 // Writers take RowExclusive before looking up even a known fingerprint. Drain
 // those writers before switching routes. Never walk events under this lock.
 func (s *Service) route(r *http.Request, ids []int64, change func(pgx.Tx, []Issue) error) error {
