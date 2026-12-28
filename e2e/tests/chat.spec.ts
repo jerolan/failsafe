@@ -1,0 +1,198 @@
+import { createServer } from "node:http";
+import type { AddressInfo } from "node:net";
+import { newId, post } from "../corpus.ts";
+import { createProject, docker, dsnFor, expect, logIn, Server, test, until } from "../harness.ts";
+
+const refusals = {
+  slack: [400, "invalid_payload"],
+  discord: [400, '{"code":50035,"message":"Invalid Form Body"}'],
+  googlechat: [403, '{"error":{"code":403,"message":"Permission denied"}}'],
+  teams: [400, '{"error":{"code":"InvalidRequestContent","message":"Invalid request"}}'],
+  ntfy: [403, '{"code":40301,"http":403,"error":"forbidden"}'],
+  zulip: [400, '{"result":"error","msg":"Channel does not exist"}'],
+  feishu: [200, '{"code":19024,"msg":"Key Words Not Found"}'],
+} as const;
+
+test("chat receivers accept tests and alerts and explain refusals", async ({ database, context, page }) => {
+  test.slow();
+  const server = await Server.start(database, { env: { ALLOW_PRIVATE_WEBHOOKS: "true" } });
+  const errors: unknown[] = [];
+  const deliveries = new Map<string, string[]>();
+  let mode = "accept";
+  let redirects = 0;
+  const receiver = createServer(async (req, res) => {
+    try {
+      const kind = req.url!.startsWith("/api/v1/messages") ? "zulip" : req.url!.split(/[/?]/)[1] as keyof typeof refusals;
+      const chunks: Buffer[] = [];
+      for await (const chunk of req) chunks.push(chunk as Buffer);
+      const raw = Buffer.concat(chunks).toString();
+      expect(req.method).toBe("POST");
+      const id = req.headers["failsafe-delivery"] as string;
+      expect(id).toBeTruthy();
+      let text = raw;
+      if (kind === "zulip") {
+        expect(req.headers.authorization).toBe(`Basic ${Buffer.from("bot@example.org:fixture").toString("base64")}`);
+        expect(req.headers["content-type"]).toContain("application/x-www-form-urlencoded");
+        const data = new URLSearchParams(raw);
+        expect(Object.fromEntries(data)).toMatchObject({ type: "channel", to: "errors", topic: "Failsafe alerts" });
+        text = data.get("content")!;
+      } else if (kind === "ntfy") {
+        expect(req.headers.title).toContain("Failsafe");
+        expect(Buffer.byteLength(raw)).toBeLessThanOrEqual(4096);
+      } else {
+        expect(req.headers["content-type"]).toBe("application/json");
+        const body = JSON.parse(raw);
+        switch (kind) {
+          case "slack":
+            expect(body.blocks.length).toBeLessThanOrEqual(50);
+            expect(body.blocks[0].type).toBe("section");
+            text = body.blocks[0].text.text;
+            expect(text.length).toBeLessThanOrEqual(3000);
+            break;
+          case "discord":
+            expect(req.url).toContain("wait=true");
+            expect(body.allowed_mentions.parse).toEqual([]);
+            text = body.content;
+            expect(text.length).toBeLessThanOrEqual(2000);
+            break;
+          case "googlechat":
+            expect(Buffer.byteLength(raw)).toBeLessThanOrEqual(32000);
+            text = body.text;
+            break;
+          case "teams":
+            expect(body.type).toBe("message");
+            expect(body.attachments[0]).toMatchObject({ contentType: "application/vnd.microsoft.card.adaptive", contentUrl: null, content: { type: "AdaptiveCard" } });
+            expect(Buffer.byteLength(raw)).toBeLessThanOrEqual(28000);
+            text = body.attachments[0].content.body[0].text;
+            break;
+          case "feishu":
+            expect(body.msg_type).toBe("text");
+            expect(Buffer.byteLength(raw)).toBeLessThanOrEqual(20000);
+            text = body.content.text;
+        }
+      }
+      expect(text).toContain("Failsafe");
+      if (mode === "redirect") {
+        redirects++;
+        res.writeHead(302, { location: "/slack" }).end();
+        return;
+      }
+      if (mode === "echo") {
+        res.writeHead(400).end(`<b>error</b> ${req.url} ${"😀".repeat(500)}`);
+        return;
+      }
+      if (mode === "refuse") {
+        const [status, message] = refusals[kind];
+        res.writeHead(status).end(message);
+        return;
+      }
+      if (mode === "deliver") {
+        for (const part of ["Checkout", "production", "acme", "/issues/"]) expect(text).toContain(part);
+        expect(text).not.toMatch(/@everyone|<users\/all>|<!channel>|evil\.example|�/);
+        const ids = deliveries.get(kind) ?? [];
+        ids.push(id);
+        deliveries.set(kind, ids);
+        if (ids.length === 1) {
+          res.writeHead(503).end();
+          return;
+        }
+      }
+      res.writeHead(kind === "teams" ? 202 : 200).end({
+        slack: "ok", discord: '{"id":"123","content":"Failsafe"}', googlechat: '{"name":"spaces/a/messages/b"}',
+        ntfy: '{"id":"example","event":"message","topic":"ntfy"}', teams: "", zulip: '{"result":"success","id":42}', feishu: '{"code":0}',
+      }[kind]);
+    } catch (error) {
+      errors.push(error);
+      res.writeHead(400).end();
+    }
+  });
+  try {
+    await new Promise<void>((resolve) => receiver.listen(0, resolve));
+    const url = `http://host.docker.internal:${(receiver.address() as AddressInfo).port}`;
+    const cookie = await logIn(server, context);
+    const project = await createProject(server, { cookie });
+    await page.goto(`${server.url}/alerts/new`);
+    await page.getByLabel("Name").fill("Checkout errors");
+    const recipients = Object.keys(refusals).map((kind) => kind === "zulip" ? { kind, address: url, zulip: { email: "bot@example.org", key: "fixture", channel: "errors" }, tags: ["customer"] } : { kind, address: `${url}/${kind}`, tags: ["customer"] });
+    const send = (path: string, body: unknown) => fetch(`${server.url}/internal/${path}`, { method: "POST", headers: { cookie }, body: JSON.stringify(body) });
+    for (const recipient of recipients) {
+      mode = "accept";
+      const ok = await send("alert-tests", { project: project.slug, ...recipient });
+      expect(errors).toEqual([]);
+      expect(ok.status, `${recipient.kind}: ${await ok.text()}`).toBe(204);
+      mode = "refuse";
+      const failed = await send("alert-tests", { project: project.slug, ...recipient });
+      expect(failed.status).toBe(400);
+      expect((await failed.json()).detail).toContain(refusals[recipient.kind as keyof typeof refusals][1]);
+    }
+    mode = "redirect";
+    for (const recipient of recipients) {
+      const redirect = await send("alert-tests", { project: project.slug, ...recipient });
+      expect((await redirect.json()).detail).toContain("does not follow redirects");
+    }
+    expect(redirects).toBe(7);
+    mode = "echo";
+    const echo = await send("alert-tests", { project: project.slug, kind: "slack", address: `${url}/slack/pathSecret?token=querySecret` });
+    const detail = (await echo.json()).detail;
+    expect(detail).toContain("<b>error</b>");
+    expect(detail).not.toMatch(/pathSecret|querySecret|�/);
+    expect(detail.length).toBeLessThan(550);
+    expect(await server.logs()).not.toMatch(/pathSecret|querySecret/);
+    mode = "refuse";
+    await page.getByLabel("Format").selectOption("feishu");
+    await page.getByLabel("URL").fill(`${url}/feishu`);
+    await page.getByLabel("Tags").fill("customer");
+    const evidence = process.env.CHAT_EVIDENCE;
+    if (evidence) await page.screenshot({ path: `${evidence}/t528-form.png`, fullPage: true });
+    await page.getByRole("button", { name: "Send test" }).click();
+    await expect(page.getByRole("alert")).toContainText("Key Words Not Found");
+    if (evidence) await page.screenshot({ path: `${evidence}/t528-refused.png`, fullPage: true });
+    mode = "deliver";
+    const saved = await send("alert-rules", { project: project.slug, name: "Chat", quantity: 1, minutes: 1, recipients });
+    expect(saved.status, await saved.text()).toBe(201);
+    const event_id = newId();
+    const event = { event_id, message: 'Checkout "@everyone" <!channel> <users/all> [x](https://evil.example)', environment: "production", tags: { customer: "acme" + "😀".repeat(50) } };
+    await post(dsnFor(project, server), `${JSON.stringify({ event_id })}\n{"type":"event"}\n${JSON.stringify(event)}\n`);
+    await until("all chat retries", async () => errors.length > 0 || [...deliveries.values()].flat().length >= 14, 60000);
+    expect(errors).toEqual([]);
+    expect(deliveries.size).toBe(7);
+    for (const ids of deliveries.values()) expect(ids).toEqual([ids[0], ids[0]]);
+  } finally {
+    receiver.closeAllConnections();
+    receiver.close();
+    await docker("rm", "-f", server.container);
+  }
+});
+
+test("chat tests reject private networks by default", async ({ server, context }) => {
+  const cookie = await logIn(server, context);
+  const project = await createProject(server, { cookie });
+  for (const kind of Object.keys(refusals)) {
+    const response = await fetch(`${server.url}/internal/alert-tests`, {
+      method: "POST", headers: { cookie },
+      body: JSON.stringify({ kind, project: project.slug, address: "http://localhost:8000/", zulip: { email: "bot@example.org", key: "fixture", channel: "errors" } }),
+    });
+    expect(response.status).toBe(400);
+    expect((await response.json()).detail).toContain("internal network");
+  }
+});
+
+test("changing a webhook format replaces the recipient at the same address", async ({ server, context, page }) => {
+  const cookie = await logIn(server, context);
+  await createProject(server, { cookie });
+  await page.goto(`${server.url}/alerts/new`);
+  await page.getByLabel("Name").fill("Team alert");
+  await expect(page.getByLabel("Format")).toHaveValue("webhook");
+  await page.getByLabel("URL").fill("https://chat.invalid/");
+  await page.getByRole("button", { name: "Create rule" }).click();
+  await expect(page.getByRole("heading", { name: "Team alert" })).toBeVisible();
+  await page.getByLabel("Format").selectOption("zulip");
+  await page.getByLabel("Bot email").fill("bot@example.org");
+  await page.getByLabel("Bot API key").fill("fixture");
+  await page.getByLabel("Channel").fill("errors");
+  await page.getByRole("button", { name: "Save changes" }).click();
+  await expect(page.getByText("Saved")).toBeVisible();
+  await page.reload();
+  await expect(page.getByLabel("Format")).toHaveValue("zulip");
+  await expect(page.getByLabel("Channel")).toHaveValue("errors");
+});
