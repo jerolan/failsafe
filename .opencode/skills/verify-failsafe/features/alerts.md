@@ -51,3 +51,7 @@ Automated proof: `cd e2e && npx playwright test alerts email`. It compares the c
 - An issue sends only one alert for a rule. To see another alert, send a different error or make a new rule.
 - A receiver or a person can get a message two times if the server dies before it stores the answer. The header `Failsafe-Delivery`, or the `Message-ID` of the email, is then the same.
 - In the log, an address that a member entered does not appear, because it can contain a secret.
+
+## Chat formats
+
+Use the local receiver above with no production credentials. Select **Feishu (Lark)** in **Format**. Return HTTP 200 with `{"code":19024,"msg":"Key Words Not Found"}` and select **Send test**. Check the refusal below the button. Return `{"code":0}` and try again. Save the rule and reload to check the format. For all seven formats, run `tests/chat.spec.ts` in `e2e/` against the built image. Its local HTTP server checks requests and returns example replies.

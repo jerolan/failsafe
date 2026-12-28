@@ -70,7 +70,19 @@ function DeleteRule({ rule }: { rule: AlertRule }) {
   );
 }
 
+const formats = {
+  webhook: "Generic webhook",
+  slack: "Slack",
+  discord: "Discord",
+  googlechat: "Google Chat",
+  teams: "Microsoft Teams (Workflows)",
+  ntfy: "ntfy",
+  zulip: "Zulip",
+  feishu: "Feishu (Lark)",
+};
+
 interface Row {
+  zulip?: Recipient["zulip"];
   key: number;
   kind: Recipient["kind"];
   address: string;
@@ -97,13 +109,13 @@ function RuleForm({ rule, canEmail }: { rule?: AlertRule; canEmail: boolean }) {
   const ownEmail = client.getQueryData<Session>(["session"])?.member?.email ?? "";
   const [rows, setRows] = useState<Row[]>(() => {
     const first: Recipient = canEmail ? { kind: "email", address: ownEmail, tags: [] } : { kind: "webhook", address: "", tags: [] };
-    return (rule?.recipients ?? [first]).map(({ kind, address, tags }, key) => ({ key, kind, address, tags: tags.join(", ") }));
+    return (rule?.recipients ?? [first]).map(({ kind, address, tags, zulip }, key) => ({ key, kind, address, zulip, tags: tags.join(", ") }));
   });
   const add = (kind: Row["kind"]) => setRows([...rows, { key: Math.max(...rows.map(({ key }) => key)) + 1, kind, address: "", tags: "" }]);
   const [chosen, setChosen] = useState<string>();
   const [saved, setSaved] = useState(false);
   const slug = rule?.project.slug ?? chosen ?? projects.data?.find((project) => project.slug === wanted)?.slug ?? projects.data?.[0]?.slug;
-  const recipient = ({ kind, address, tags }: Row): Recipient => ({ kind, address, tags: list(tags) });
+  const recipient = ({ kind, address, tags, zulip }: Row): Recipient => ({ kind, address, zulip, tags: list(tags) });
   const change = (key: number, part: Partial<Row>) => setRows(rows.map((row) => (row.key === key ? { ...row, ...part } : row)));
 
   const form = useForm(async ({ name, quantity, minutes, environments }) => {
@@ -210,14 +222,30 @@ function RuleForm({ rule, canEmail }: { rule?: AlertRule; canEmail: boolean }) {
 function RecipientFields({ number, row, onChange, onRemove, test }: { number: string; row: Row; onChange: (part: Partial<Row>) => void; onRemove?: () => void; test: () => Promise<void> }) {
   const send = useMutation({ mutationFn: test });
   const email = row.kind === "email";
+  const bot = row.zulip ?? { email: "", key: "", channel: "" };
+  const editBot = (part: Partial<typeof bot>) => {
+    onChange({ zulip: { ...bot, ...part } });
+    send.reset();
+  };
   return (
     <fieldset className="recipient">
       <legend>
         {email ? "Email" : "Webhook"}
         {number}
       </legend>
+      {!email && (
+        <div className="field">
+          <label htmlFor={`format-${row.key}`}>Format</label>
+          <select id={`format-${row.key}`} value={row.kind} onChange={({ target }) => {
+            onChange({ kind: target.value as Row["kind"], zulip: undefined });
+            send.reset();
+          }}>
+            {Object.entries(formats).map(([kind, name]) => <option key={kind} value={kind}>{name}</option>)}
+          </select>
+        </div>
+      )}
       <Field
-        label={email ? "Email address" : "URL"}
+        label={email ? "Email address" : row.kind === "zulip" ? "Zulip server URL" : row.kind === "ntfy" ? "Topic URL" : "URL"}
         type={email ? "email" : "url"}
         value={row.address}
         onChange={({ target }) => {
@@ -227,9 +255,14 @@ function RecipientFields({ number, row, onChange, onRemove, test }: { number: st
         maxLength={2000}
         required
         placeholder={email ? "name@example.com" : "https://example.com/webhook"}
-        hint={email ? "Failsafe sends one email to this address for each alert." : "Failsafe sends a POST request in the format of Slack."}
+        hint={email ? "Failsafe sends one email to this address for each alert." : row.kind === "webhook" ? "Failsafe sends a POST request with text and attachments." : "Members who can edit this rule can see the address and credentials."}
         autoComplete="off"
       />
+      {row.kind === "zulip" && <>
+        <Field label="Bot email" type="email" value={bot.email} onChange={({ target }) => editBot({ email: target.value })} required autoComplete="off" />
+        <Field label="Bot API key" type="password" value={bot.key} onChange={({ target }) => editBot({ key: target.value })} required autoComplete="off" />
+        <Field label="Channel" value={bot.channel} onChange={({ target }) => editBot({ channel: target.value })} required hint="Messages go to the Failsafe alerts topic." />
+      </>}
       <Field label="Tags" value={row.tags} onChange={({ target }) => onChange({ tags: target.value })} placeholder="customer, region" hint="The alert shows these tags of the issue too." autoComplete="off" />
       <div className="actions">
         <button type="button" disabled={!row.address || send.isPending} onClick={() => send.mutate()}>
