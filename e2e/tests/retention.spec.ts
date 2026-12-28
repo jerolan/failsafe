@@ -31,6 +31,8 @@ const age = (database: Database, days: number, where = "true") =>
 const partitions = async (database: Database) =>
   (await database.sql("select (to_date(right(c.relname, 8), 'YYYYMMDD') - (now() at time zone 'utc')::date) from pg_inherits i join pg_class c on c.oid = i.inhrelid where i.inhparent = 'events'::regclass order by 1")).split("\n").map(Number);
 const nextDays = [0, 1, 2, 3, 4, 5, 6, 7];
+/** The server answers before it makes the partitions of the next days. */
+const allDays = (database: Database) => until("the partitions of the next days exist", async () => (await partitions(database)).join().endsWith(nextDays.join()));
 const messages = async (database: Database) => (await database.sql("select i.title from events e join issues i on i.id = e.issue_id order by 1")).split("\n").filter(Boolean);
 
 test("expired events go, and current events stay", { tag: "@check-8" }, async ({ database, context, page }) => {
@@ -45,6 +47,7 @@ test("expired events go, and current events stay", { tag: "@check-8" }, async ({
   await send("Repeated old");
   await age(database, 1);
   await send("Limit");
+  await allDays(database);
   await age(database, 30);
   await send("Repeated old", "Current");
   expect(await partitions(database)).toEqual([-31, -30, ...nextDays]);
@@ -83,6 +86,7 @@ test("expired events go, and current events stay", { tag: "@check-8" }, async ({
 test("the default is 90 days", async ({ server, database }) => {
   const project = await createProject(server, await setUp(server));
   await post(dsnFor(project, server), envelope("Too old"));
+  await allDays(database);
   await age(database, 1);
   await post(dsnFor(project, server), envelope("Old"));
   await age(database, 90);
@@ -124,6 +128,7 @@ test("an issue goes with its last event", async ({ server, database }) => {
 /** Stores issues that expired, and more days without events, so that a cleanup needs time. */
 async function expired(database: Database, server: Server, project: Project, names: string[]) {
   for (const name of names) expect((await post(dsnFor(project, server), envelope(name))).status).toBe(200);
+  await allDays(database);
   await age(database, 60);
   await database.sql(`do $$ declare d date; begin
     for d in select generate_series(current_date - 160, current_date - 100, interval '1 day')::date loop
@@ -203,7 +208,7 @@ test("a long backup does not stop ingestion, a start, or the cleanup after it", 
   await database.sql(`drop table events_${tomorrow}`);
   // pg_dump holds this lock on all tables until it ends.
   const backup = database.sql("begin; lock table events, issues, projects in access share mode; select pg_sleep(12); commit");
-  await sleep(500);
+  await until("the backup holds its lock", async () => (await database.sql("select count(*) from pg_stat_activity where datname = current_database() and wait_event = 'PgSleep'")) === "1");
   await docker("restart", server.container);
   await server.ready();
   const until12 = Date.now() + 8000;
