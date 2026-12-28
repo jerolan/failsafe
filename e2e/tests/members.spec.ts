@@ -66,6 +66,10 @@ function changes() {
   add("POST", "/api/0/teams/{org}/{team}/projects", "admin");
   add("DELETE", "/internal/sessions/{id}");
   for (const path of ["/internal/reset-password", "/api/0/users/me", "/api/0/users/me/password"]) add("PUT", path);
+  add("POST", "/internal/mfa/setup");
+  add("POST", "/_allauth/browser/v1/auth/2fa/authenticate");
+  add("POST DELETE", "/_allauth/browser/v1/account/authenticators/totp");
+  add("POST", "/_allauth/browser/v1/account/authenticators/recovery-codes");
   add("POST", "/_allauth/browser/v1/account/password/change");
   return routes;
 }

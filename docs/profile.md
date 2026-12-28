@@ -33,3 +33,25 @@ Give the printed URL privately to the owner. It expires in one hour. A new link 
 ## API
 
 `GET /api/0/users/me/` and `GET /api/0/users/` accept a session or personal bearer token. The list contains only the caller. Use a browser session for `PUT /api/0/users/me/` with `name` and an `options` object. Options include `timezone`, `clock24Hours`, `preferredTheme` (`system`, `dark`, `light`) and `stacktraceOrder` (-1 default, 1 latest last, 2 latest first). Omitted fields stay unchanged. `PUT /api/0/users/me/password/` accepts `password`, `passwordNew` and `passwordVerify` and returns a new session cookie.
+
+## Multi-factor authentication (MFA)
+
+In **Profile**, choose **Set up authenticator**. Scan the QR code in a TOTP app or enter the displayed key manually (six digits, SHA-1, 30 seconds). Failsafe draws the QR code in your browser. Enter a current code, then download the ten recovery codes and store them separately from your phone. They appear only once. Wait for the next app code before signing in again.
+
+After your password, enter a fresh app code or one unused recovery code within five minutes. Failsafe accepts up to two 30-second steps of clock drift either way. Check automatic time on your phone if codes fail. After five failed attempts in 20 seconds or twenty in an hour, wait for the limit to expire. Successful verification clears both counts. Password recovery changes only your password; MFA still applies.
+
+To replace all recovery codes or turn off MFA, return to **Profile**. All three changes require signing in within the last three hours and end every other session. Personal API tokens keep working. Revoke any you no longer trust.
+
+### Operator setup and recovery
+
+Upgrade **all** replicas before enabling enrollment. Older versions accept a password alone. Generate 32 random bytes once (`openssl rand -base64 32`) in a private terminal. Store the result in a secret manager as `FAILSAFE_MFA_KEY`. Set the same value on every replica and keep a separate secure backup. Use HTTPS. Never paste the value into support tickets or logs. Without a key, accounts without MFA still work but cannot enroll. A key that is not 32 bytes in base64 stops the server at start with a message.
+
+Failsafe encrypts app secrets with AES-256-GCM bound to the user ID. A replica with a missing or different key cannot verify app codes. Restore the original key on every replica. Recovery codes still work because Failsafe stores independent Argon2id hashes. Changing the variable alone does not re-encrypt existing secrets.
+
+For planned rotation, restrict access, have users remove MFA, change the key on every replica, then have users enroll again before reopening access. If the key is lost, use a recovery code to sign in and repeat setup with the new key. If the user has lost both methods, independently verify their identity before running:
+
+```sh
+docker compose exec -T failsafe /failsafe remove-mfa owner@example.com
+```
+
+For a standalone container, use the operator procedure above with `remove-mfa` in place of `password-link`. This removes that user's factors, recovery codes, pending logins, password links and sessions. The password now suffices. If compromised, restrict access and reset it immediately. Ask the owner to enroll again.

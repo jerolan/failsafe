@@ -2,6 +2,7 @@
 package config
 
 import (
+	"encoding/base64"
 	"errors"
 	"fmt"
 	"net/mail"
@@ -15,6 +16,7 @@ import (
 // Config holds valid settings.
 type Config struct {
 	DatabaseURL  string
+	MFAKey       string
 	Port         int
 	URL          string // public address, without a trailing slash
 	URLIsDefault bool
@@ -40,6 +42,11 @@ func Load(getenv func(string) string) (Config, error) {
 		problems = append(problems, fmt.Errorf("%s %s", name, problem))
 	}
 
+	cfg.MFAKey = getenv("FAILSAFE_MFA_KEY")
+	if key, err := base64.StdEncoding.DecodeString(cfg.MFAKey); cfg.MFAKey != "" && (err != nil || len(key) != 32) {
+		// Do not include the value: it is a secret.
+		invalid("FAILSAFE_MFA_KEY", "is not 32 bytes in base64. Make one with: openssl rand -base64 32")
+	}
 	cfg.DatabaseURL = getenv("DATABASE_URL")
 	if cfg.DatabaseURL == "" {
 		invalid("DATABASE_URL", "is not set. Set it to your PostgreSQL address, for example postgres://user:password@host:5432/failsafe")

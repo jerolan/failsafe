@@ -3,6 +3,7 @@ package identity
 
 import (
 	"context"
+	"crypto/cipher"
 	"crypto/rand"
 	"crypto/sha256"
 	"encoding/base64"
@@ -33,14 +34,15 @@ const (
 
 // Service manages users and their sessions.
 type Service struct {
+	cipher   cipher.AEAD
 	db       *pgxpool.Pool
 	creation bool
 	secure   bool // cookies need HTTPS
 }
 
 // New returns the identity service. The public URL decides the cookie security.
-func New(db *pgxpool.Pool, publicURL string, creation bool) *Service {
-	return &Service{db: db, creation: creation, secure: strings.HasPrefix(publicURL, "https://")}
+func New(db *pgxpool.Pool, publicURL, mfaKey string, creation bool) *Service {
+	return &Service{cipher: mfaCipher(mfaKey), db: db, creation: creation, secure: strings.HasPrefix(publicURL, "https://")}
 }
 
 // Member is the person who makes a request, in their organization.
@@ -86,6 +88,7 @@ func (s *Service) SetupCode(ctx context.Context) (string, error) {
 
 // Register adds the routes that work without a session.
 func (s *Service) Register(mux httpapi.Registrar) {
+	mux.Handle("POST /internal/mfa/setup", s.account(s.manageMFA))
 	mux.Handle("PUT /internal/reset-password", httpapi.Handler(s.changePassword))
 	mux.Handle("GET /internal/sessions", s.account(s.sessions))
 	mux.Handle("DELETE /internal/sessions/{id}", s.account(s.sessions))
@@ -280,25 +283,12 @@ func (s *Service) postLogin(w http.ResponseWriter, r *http.Request) error {
 		return httpapi.Fail(http.StatusBadRequest, "The email or password is not correct")
 	}
 
-	// A password change may have committed while Argon2 was running.
-	token := NewToken()
-	tag, err := s.db.Exec(r.Context(), `insert into sessions(token_hash,user_id,expires_at)
-		select $1,id,now()+$2 from users where id=$3 and password_hash=$4 for update`,
-		hashToken(token), sessionLifetime, userID, hash)
-	if err == nil && tag.RowsAffected() == 0 {
-		return httpapi.Fail(http.StatusBadRequest, "The email or password is not correct")
-	}
-	if err != nil {
-		return err
-	}
-	s.setCookie(w, token, int(sessionLifetime.Seconds()))
-	w.WriteHeader(http.StatusNoContent)
-	return nil
+	return s.beginLogin(w, r, userID, hash)
 }
 
 func (s *Service) postLogout(w http.ResponseWriter, r *http.Request) error {
 	if cookie, err := r.Cookie(sessionCookie); err == nil {
-		if _, err := s.db.Exec(r.Context(), "delete from sessions where token_hash = $1", hashToken(cookie.Value)); err != nil {
+		if _, err := s.db.Exec(r.Context(), "with p as (delete from pending_logins where token_hash=$1) delete from sessions where token_hash = $1", hashToken(cookie.Value)); err != nil {
 			return err
 		}
 	}
@@ -310,8 +300,12 @@ func (s *Service) postLogout(w http.ResponseWriter, r *http.Request) error {
 // allow counts one attempt and reports whether it is within the limit. All
 // replicas share the count.
 func (s *Service) allow(ctx context.Context, key string, limit int, window time.Duration) (bool, error) {
+	return allow(ctx, s.db, key, limit, window)
+}
+
+func allow(ctx context.Context, db queryer, key string, limit int, window time.Duration) (bool, error) {
 	var count int
-	err := s.db.QueryRow(ctx, `
+	err := db.QueryRow(ctx, `
 		insert into rate_limits as l (key, count, resets_at) values ($1, 1, now() + $2)
 		on conflict (key) do update set
 			count = case when l.resets_at <= now() then 1 else l.count + 1 end,
@@ -322,7 +316,7 @@ func (s *Service) allow(ctx context.Context, key string, limit int, window time.
 
 // DeleteExpired removes old sessions and rate limits.
 func (s *Service) DeleteExpired(ctx context.Context, db schedule.DB) error {
-	_, err := db.Exec(ctx, "with links as (delete from password_links where expires_at <= now()), s as (delete from sessions where expires_at <= now()) delete from rate_limits where resets_at <= now()")
+	_, err := db.Exec(ctx, "with p as (delete from pending_logins where expires_at<=now()), links as (delete from password_links where expires_at <= now()), s as (delete from sessions where expires_at <= now()) delete from rate_limits where resets_at <= now()")
 	return err
 }
 

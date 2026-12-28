@@ -33,6 +33,8 @@ func TestLoadNamesEachInvalidSetting(t *testing.T) {
 		{"URL has no scheme", map[string]string{"DATABASE_URL": database, "FAILSAFE_URL": "errors.example.com"}, "FAILSAFE_URL"},
 		{"URL has a path", map[string]string{"DATABASE_URL": database, "FAILSAFE_URL": "https://example.com/errors"}, "FAILSAFE_URL"},
 		{"retention is text", map[string]string{"DATABASE_URL": database, "RETENTION_DAYS": "90d"}, "RETENTION_DAYS"},
+		{"MFA key is short", map[string]string{"DATABASE_URL": database, "FAILSAFE_MFA_KEY": "c2VjcmV0"}, "FAILSAFE_MFA_KEY"},
+		{"MFA key is not base64", map[string]string{"DATABASE_URL": database, "FAILSAFE_MFA_KEY": "secret!"}, "FAILSAFE_MFA_KEY"},
 		{"retention is zero", map[string]string{"DATABASE_URL": database, "RETENTION_DAYS": "0"}, "RETENTION_DAYS"},
 		{"retention is too long", map[string]string{"DATABASE_URL": database, "RETENTION_DAYS": "366"}, "RETENTION_DAYS"},
 		{"private webhooks is text", map[string]string{"DATABASE_URL": database, "ALLOW_PRIVATE_WEBHOOKS": "maybe"}, "ALLOW_PRIVATE_WEBHOOKS"},
