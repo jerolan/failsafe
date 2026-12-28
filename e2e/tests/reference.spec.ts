@@ -108,8 +108,6 @@ test("a developer reads and finds the same data of real SDK events as in GlitchT
   }
   const expected = JSON.parse(await readFile(new URL("../reference/events.json", import.meta.url), "utf8")) as typeof observed;
   // Failsafe differs from GlitchTip here on purpose.
-// Chat uses bounded text instead of rich issue cards to keep event markup inert.
-// Failsafe reports body-level refusals too (chat.spec.ts).
   // GlitchTip returns the newest event under the first title.
   const joined = expected["sdk node-fingerprint"]!;
   joined["Error: Another text"] = joined["Error: Timeout A"]!;
@@ -152,8 +150,6 @@ test("a build uses the release API as in GlitchTip", async ({ server }) => {
   const observed = await releases(server.url, token, "acme", slug);
   const expected = JSON.parse(await readFile(new URL("../reference/releases.json", import.meta.url), "utf8")) as typeof observed;
   // Failsafe differs from GlitchTip here on purpose.
-// Chat uses bounded text instead of rich issue cards to keep event markup inert.
-// Failsafe reports body-level refusals too (chat.spec.ts).
   Object.assign(expected, {
     // An empty list hides an error in the settings of the build.
     "unknown organization": "404",
@@ -200,8 +196,6 @@ test("source maps give the same places as in GlitchTip", async ({ server }) => {
   });
   const expected = JSON.parse(await readFile(new URL("../reference/sourcemaps.json", import.meta.url), "utf8")) as typeof observed;
   // Failsafe differs from GlitchTip here on purpose.
-// Chat uses bounded text instead of rich issue cards to keep event markup inert.
-// Failsafe reports body-level refusals too (chat.spec.ts).
   for (const issue of Object.values(expected)) {
     // GlitchTip names the generated file in the place of an issue, and the original function.
     const { file, function: inner } = issue.frames.at(-1)!;

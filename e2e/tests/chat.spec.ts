@@ -3,6 +3,7 @@ import type { AddressInfo } from "node:net";
 import { newId, post } from "../corpus.ts";
 import { createProject, docker, dsnFor, expect, logIn, Server, test, until } from "../harness.ts";
 
+const hostile = 'Checkout "@everyone" @**all** <!channel> <users/all> <at user_id="all"> [x](https://evil.example)';
 const refusals = {
   slack: [400, "invalid_payload"],
   discord: [400, '{"code":50035,"message":"Invalid Form Body"}'],
@@ -38,6 +39,8 @@ test("chat receivers accept tests and alerts and explain refusals", async ({ dat
         text = data.get("content")!;
       } else if (kind === "ntfy") {
         expect(req.headers.title).toContain("Failsafe");
+        expect(req.headers.markdown).toBeUndefined();
+        expect(req.headers["content-type"]).toContain("text/plain");
         expect(Buffer.byteLength(raw)).toBeLessThanOrEqual(4096);
       } else {
         expect(req.headers["content-type"]).toBe("application/json");
@@ -46,6 +49,11 @@ test("chat receivers accept tests and alerts and explain refusals", async ({ dat
           case "slack":
             expect(body.blocks.length).toBeLessThanOrEqual(50);
             expect(body.blocks[0].type).toBe("section");
+            expect(body.blocks[0].text.type).toBe("plain_text");
+            if (mode === "deliver") {
+              expect(body.blocks).toHaveLength(2);
+              expect(body.blocks[1].text).toEqual({ type: "mrkdwn", verbatim: true, text: expect.stringMatching(/^<http:\/\/localhost:8000\/issues\/\d+\|View issue>$/) });
+            }
             text = body.blocks[0].text.text;
             expect(text.length).toBeLessThanOrEqual(3000);
             break;
@@ -57,18 +65,24 @@ test("chat receivers accept tests and alerts and explain refusals", async ({ dat
             break;
           case "googlechat":
             expect(Buffer.byteLength(raw)).toBeLessThanOrEqual(32000);
-            text = body.text;
+            expect(body.cardsV2).toHaveLength(1);
+            text = body.cardsV2[0].card.sections[0].widgets[0].textParagraph.text;
             break;
           case "teams":
             expect(body.type).toBe("message");
             expect(body.attachments[0]).toMatchObject({ contentType: "application/vnd.microsoft.card.adaptive", contentUrl: null, content: { type: "AdaptiveCard" } });
             expect(Buffer.byteLength(raw)).toBeLessThanOrEqual(28000);
-            text = body.attachments[0].content.body[0].text;
+            const block = body.attachments[0].content.body[0];
+            expect(block.type).toBe("RichTextBlock");
+            expect(block.inlines).toEqual([{ type: "TextRun", text: expect.any(String) }]);
+            text = block.inlines[0].text;
             break;
           case "feishu":
-            expect(body.msg_type).toBe("text");
+            expect(body.msg_type).toBe("post");
             expect(Buffer.byteLength(raw)).toBeLessThanOrEqual(20000);
-            text = body.content.text;
+            const paragraphs = body.content.post.zh_cn.content;
+            expect(paragraphs).toEqual([[{ tag: "text", text: expect.any(String) }]]);
+            text = paragraphs[0][0].text;
         }
       }
       expect(text).toContain("Failsafe");
@@ -88,12 +102,23 @@ test("chat receivers accept tests and alerts and explain refusals", async ({ dat
       }
       if (mode === "deliver") {
         for (const part of ["Checkout", "production", "acme", "/issues/"]) expect(text).toContain(part);
-        expect(text).not.toMatch(/@everyone|<users\/all>|<!channel>|evil\.example|�/);
+        expect(text).not.toContain("�");
+        if (kind === "discord") {
+          expect(text).toContain(String.raw`Checkout "@everyone" @\*\*all\*\* \<!channel\> \<users/all\> \<at user\_id="all"\> \[x\](https://evil.example)`);
+        } else if (kind === "googlechat") {
+          expect(text).toContain(hostile.replaceAll("<", "&lt;").replaceAll(">", "&gt;"));
+          expect(text.replaceAll("<br>", "")).not.toContain("<");
+        } else if (kind === "zulip") {
+          expect(text).toContain(`~~~text\nIssue: ${hostile}\n`);
+          expect(text).toMatch(/\n~~~\nhttp:\/\/localhost:8000\/issues\/\d+$/);
+        } else {
+          expect(text).toContain(hostile);
+        }
         const ids = deliveries.get(kind) ?? [];
         ids.push(id);
         deliveries.set(kind, ids);
         if (ids.length === 1) {
-          res.writeHead(503).end();
+          res.writeHead(503).end("private receiver reply");
           return;
         }
       }
@@ -125,6 +150,16 @@ test("chat receivers accept tests and alerts and explain refusals", async ({ dat
       expect(failed.status).toBe(400);
       expect((await failed.json()).detail).toContain(refusals[recipient.kind as keyof typeof refusals][1]);
     }
+    for (const kind of ["webhook", "slack"]) {
+      const failed = await send("alert-tests", { project: project.slug, kind, address: "http://127.0.0.1:1/pathSecret?token=querySecret" });
+      const problem = (await failed.json()).detail;
+      expect(problem).toMatch(/Cannot reach the receiver: .*connection refused/);
+      expect(problem).not.toMatch(/pathSecret|querySecret/);
+    }
+    const bot = recipients.find(r => r.kind === "zulip")!;
+    const duplicate = await send("alert-rules", { project: project.slug, name: "Zulip", quantity: 1, minutes: 1, recipients: [bot, { ...bot, zulip: { ...bot.zulip, channel: "other" } }] });
+    expect(duplicate.status).toBe(400);
+    expect((await duplicate.json()).detail).toContain("one channel per Zulip server");
     mode = "redirect";
     for (const recipient of recipients) {
       const redirect = await send("alert-tests", { project: project.slug, ...recipient });
@@ -151,11 +186,14 @@ test("chat receivers accept tests and alerts and explain refusals", async ({ dat
     const saved = await send("alert-rules", { project: project.slug, name: "Chat", quantity: 1, minutes: 1, recipients });
     expect(saved.status, await saved.text()).toBe(201);
     const event_id = newId();
-    const event = { event_id, message: 'Checkout "@everyone" <!channel> <users/all> [x](https://evil.example)', environment: "production", tags: { customer: "acme" + "😀".repeat(50) } };
+    const event = { event_id, message: hostile, environment: "production", tags: { customer: "acme" + "😀".repeat(50) } };
     await post(dsnFor(project, server), `${JSON.stringify({ event_id })}\n{"type":"event"}\n${JSON.stringify(event)}\n`);
     await until("all chat retries", async () => errors.length > 0 || [...deliveries.values()].flat().length >= 14, 60000);
     expect(errors).toEqual([]);
     expect(deliveries.size).toBe(7);
+    const logs = await server.logs();
+    expect(logs).toContain("the receiver answered 503");
+    expect(logs).not.toContain("private receiver reply");
     for (const ids of deliveries.values()) expect(ids).toEqual([ids[0], ids[0]]);
   } finally {
     receiver.closeAllConnections();
@@ -195,4 +233,45 @@ test("changing a webhook format replaces the recipient at the same address", asy
   await page.reload();
   await expect(page.getByLabel("Format")).toHaveValue("zulip");
   await expect(page.getByLabel("Channel")).toHaveValue("errors");
+});
+
+test("published and new workers deliver generic and Slack formats once during upgrade", async ({ database, context }) => {
+  test.slow();
+  const env = { ALLOW_PRIVATE_WEBHOOKS: "true" };
+  const image = process.env.FAILSAFE_PUBLISHED_IMAGE ?? "ghcr.io/jerolan/failsafe:main";
+  expect(await docker("image", "inspect", "-f", "{{.Id}}", image)).not.toBe(await docker("image", "inspect", "-f", "{{.Id}}", process.env.FAILSAFE_IMAGE!));
+  const old = await Server.start(database, { image, env });
+  const cookie = await logIn(old, context);
+  const project = await createProject(old, { cookie });
+  const server = await Server.start(database, { env });
+  const messages: { path: string; body: unknown }[] = [];
+  const receiver = createServer(async (req, res) => {
+    let body = "";
+    req.setEncoding("utf8");
+    for await (const chunk of req) body += chunk;
+    messages.push({ path: req.url!, body: JSON.parse(body) });
+    res.end("ok");
+  });
+  try {
+    await new Promise<void>((resolve) => receiver.listen(0, resolve));
+    const url = `http://host.docker.internal:${(receiver.address() as AddressInfo).port}`;
+    const recipients = ["slack", "webhook"].map(kind => ({ kind, address: `${url}/${kind}` }));
+    const saved = await fetch(`${server.url}/internal/alert-rules`, { method: "POST", headers: { cookie }, body: JSON.stringify({ project: project.slug, name: "Upgrade", quantity: 1, minutes: 1, recipients }) });
+    expect(saved.status, await saved.text()).toBe(201);
+    const event_id = newId();
+    await post(dsnFor(project, old), `${JSON.stringify({ event_id })}\n{"type":"event"}\n${JSON.stringify({ event_id, message: "Checkout" })}\n`);
+    await until("both deliveries committed", async () => await database.sql("select count(*) from alert_deliveries where delivered_at is not null") === "2", 60000);
+    expect(await old.state()).toBe("running");
+    expect(await server.state()).toBe("running");
+    expect(messages).toHaveLength(2);
+    const slack = messages.find(m => m.path === "/slack")?.body;
+    const generic = messages.find(m => m.path === "/webhook")?.body;
+    expect(slack).toMatchObject({ blocks: expect.arrayContaining([expect.objectContaining({ text: { type: "plain_text", text: expect.stringContaining("Checkout") } })]) });
+    expect(slack).not.toHaveProperty("attachments");
+    expect(generic).toMatchObject({ text: "Failsafe alert", attachments: [{ title: "Checkout" }] });
+    expect(generic).not.toHaveProperty("blocks");
+  } finally {
+    receiver.closeAllConnections();
+    receiver.close();
+  }
 });
