@@ -84,7 +84,7 @@ export class Server {
     this.database = database;
   }
 
-  static async launch(database: Database, options: { env?: Record<string, string>; image?: string; memory?: string; files?: Record<string, string> } = {}) {
+  static async launch(database: Database, options: { env?: Record<string, string>; image?: string; memory?: string; files?: Record<string, string>; archive?: string } = {}) {
     const container = `${run()}-server-${randomBytes(4).toString("hex")}`;
     const env = { DATABASE_URL: database.url, ...options.env };
     await docker(
@@ -93,6 +93,7 @@ export class Server {
       ...(options.memory ? ["--memory", options.memory, "--memory-swap", options.memory] : []),
       ...Object.entries(options.files ?? {}).flatMap(([inside, file]) => ["-v", `${file}:${inside}:ro`]),
       ...Object.entries(env).flatMap(([key, value]) => ["-e", `${key}=${value}`]),
+      ...(options.archive ? ["-v", `${options.archive}:/archive`] : []),
       options.image ?? image(),
     );
     return new Server(container, database);

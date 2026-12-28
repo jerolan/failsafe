@@ -106,8 +106,31 @@ test("two replicas keep accepting events across routing changes and a worker cra
     const hash = fingerprints.find(h => h.count === 513)!;
     const [split] = await Promise.all([fetch(`${hashes}?id=${hash.id}`, { method: "PUT", headers: session }), traffic()]);
     expect(split.status).toBe(202);
-    await idle();
-    expect(await database.sql("select count(*),count(distinct issue_id) from events")).toBe("102050|2");
+    // Keep both fingerprints hot through the final summary update. The
+    // worker must finish before the clients stop, even with queued writers.
+    let sending = true;
+    const accepted = { Coffee: 0, Tea: 0 };
+    const clients = Array.from({ length: 16 }, async (_, i) => {
+      const target = dsnFor(project, i % 2 ? server : second);
+      const name = i % 4 < 2 ? "Tea" : "Coffee";
+      while (sending) {
+        const result = await post(target, sample(name));
+        await result.arrayBuffer();
+        expect(result.status).toBe(200);
+        accepted[name]++;
+      }
+    });
+    try {
+      await idle();
+    } finally {
+      sending = false;
+      await Promise.all(clients);
+      console.log("Accepted during split:", accepted);
+    }
+    expect(await database.sql("select count(*),count(distinct issue_id) from events")).toBe(`${102050 + accepted.Coffee + accepted.Tea}|2`);
+    expect(await database.sql(`select i.title from issues i join events e on e.issue_id=i.id
+      group by i.id having i.first_seen=min(e.received_at) and i.last_seen=max(e.received_at) and i.event_count=count(*)
+      and bool_and(e.search_tags @> jsonb_build_array(jsonb_build_object('key','kind','value',i.title))) order by 1`)).toBe("Coffee\nTea");
     const counts = () => database.sql("select count(*) from issues i where event_count <> (select count(*) from events e where e.issue_id=i.id)");
     expect(await counts()).toBe("0");
     const admin = await createToken(server, session, ["event:admin"]);
@@ -123,7 +146,7 @@ test("two replicas keep accepting events across routing changes and a worker cra
     await idle();
     expect(await counts()).toBe("0");
     expect(await database.sql(`select count(*) from events where issue_id=${parent!.id}`)).toBe("0");
-    expect(await database.sql("select title,event_count from issues order by title")).toBe("Coffee|1601\nTea|512");
+    expect(await database.sql("select title,event_count from issues order by title")).toBe(`Coffee|${1601 + accepted.Coffee}\nTea|512`);
     expect(await database.sql("select count(*) from events e join issue_hashes h on h.project_id=e.project_id and h.hash=e.grouping_hash where h.issue_id<>e.issue_id")).toBe("0");
     // A deadlock loses nothing, but it stops ingestion for one second.
     for (const replica of [server, second]) expect(await replica.logs()).not.toMatch(/deadlock/);

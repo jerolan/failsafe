@@ -11,6 +11,8 @@ import (
 	"github.com/jackc/pgx/v5/pgtype"
 	"github.com/jackc/pgx/v5/pgxpool"
 	"github.com/klauspost/compress/zstd"
+
+	"github.com/jerolan/failsafe/internal/archive"
 )
 
 // Position is the place of an event in its issue. The order is the time when
@@ -43,6 +45,10 @@ func Find(ctx context.Context, db *pgxpool.Pool, project, issue int64, id *[16]b
 	if err := row.Scan(&current, &p.ReceivedAt, &compressed, &compressedOriginals); err != nil {
 		return p, nil, nil, err
 	}
+	compressed, compressedOriginals, err = archive.Resolve(ctx, compressed, compressedOriginals)
+	if err != nil {
+		return p, nil, nil, err
+	}
 	if data, err = decoder.DecodeAll(compressed, nil); err != nil {
 		return p, nil, nil, err
 	}
@@ -71,8 +77,11 @@ func text32(id pgtype.UUID) string {
 // only labels skips exception stacks, source context, breadcrumbs and extras.
 type TagReader struct{ plain []byte }
 
-func (r *TagReader) Read(data []byte) ([]Field, error) {
-	var err error
+func (r *TagReader) Read(ctx context.Context, data []byte) ([]Field, error) {
+	data, _, err := archive.Resolve(ctx, data, nil)
+	if err != nil {
+		return nil, err
+	}
 	r.plain, err = decoder.DecodeAll(data, r.plain[:0])
 	if err != nil {
 		return nil, err
@@ -86,7 +95,11 @@ func (r *TagReader) Read(data []byte) ([]Field, error) {
 }
 
 // StoredDetail reads one row of the event list.
-func StoredDetail(data, originals []byte) (Detail, error) {
+func StoredDetail(ctx context.Context, data, originals []byte) (Detail, error) {
+	data, originals, err := archive.Resolve(ctx, data, originals)
+	if err != nil {
+		return Detail{}, err
+	}
 	plain, err := decoder.DecodeAll(data, nil)
 	if err != nil {
 		return Detail{}, err
@@ -99,7 +112,11 @@ func StoredDetail(data, originals []byte) (Detail, error) {
 }
 
 // Stored restores the payload used for search and the issue summary.
-func Stored(data, originals []byte) (Payload, error) {
+func Stored(ctx context.Context, data, originals []byte) (Payload, error) {
+	data, originals, err := archive.Resolve(ctx, data, originals)
+	if err != nil {
+		return Payload{}, err
+	}
 	raw, err := decoder.DecodeAll(data, nil)
 	if err != nil {
 		return Payload{}, err

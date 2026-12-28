@@ -15,6 +15,7 @@ import (
 	"time"
 
 	"github.com/jerolan/failsafe/internal/alerts"
+	"github.com/jerolan/failsafe/internal/archive"
 	"github.com/jerolan/failsafe/internal/config"
 	"github.com/jerolan/failsafe/internal/database"
 	"github.com/jerolan/failsafe/internal/events"
@@ -58,6 +59,10 @@ func serve() error {
 	defer stop()
 
 	cfg, err := config.Load(os.Getenv)
+	if err != nil {
+		return err
+	}
+	age, err := archive.Configure()
 	if err != nil {
 		return err
 	}
@@ -121,6 +126,9 @@ func serve() error {
 	go schedule.Every(ctx, pool, "delete projects", time.Second, projects.DeletePending)
 	go schedule.Every(ctx, pool, "create event partitions", time.Hour, store.Partitions)
 	go schedule.Every(ctx, pool, "delete expired data", time.Hour, func(ctx context.Context, db schedule.DB) error {
+		if err := archive.Available(ctx, db); err != nil {
+			return err
+		}
 		// One failure does not stop the others.
 		return errors.Join(
 			store.DeleteExpired(ctx, db, cfg.RetentionDays),
@@ -129,6 +137,11 @@ func serve() error {
 			versions.DeleteUnused(ctx, db, cfg.RetentionDays),
 		)
 	})
+	if age > 0 {
+		go schedule.Every(ctx, pool, "archive events", time.Hour, func(ctx context.Context, db schedule.DB) error {
+			return archive.Run(ctx, db, age)
+		})
+	}
 	go schedule.Every(ctx, pool, "move issue events", time.Second, issues.MovePending)
 	go schedule.Every(ctx, pool, "evaluate alert rules", 15*time.Second, alerting.Evaluate)
 	var deliveries sync.WaitGroup

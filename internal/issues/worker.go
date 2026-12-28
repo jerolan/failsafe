@@ -7,6 +7,7 @@ import (
 
 	"github.com/jackc/pgx/v5"
 
+	"github.com/jerolan/failsafe/internal/archive"
 	"github.com/jerolan/failsafe/internal/events"
 	"github.com/jerolan/failsafe/internal/releases"
 	"github.com/jerolan/failsafe/internal/schedule"
@@ -117,7 +118,7 @@ func splitBatch(ctx context.Context, tx pgx.Tx, source, dest int64) error {
 			moved = append(moved, id)
 			owner = dest
 		}
-		p, err := events.Stored(data, nil)
+		p, err := events.Stored(ctx, data, nil)
 		if err != nil {
 			return err
 		}
@@ -167,37 +168,83 @@ func lockPair(ctx context.Context, tx pgx.Tx, source, dest int64) error {
 }
 
 func finishSplit(ctx context.Context, tx pgx.Tx, source, dest int64) error {
+	// Ingestion can change either end while we wait for storage. Fetch both
+	// summaries before locking, then verify the endpoints in a fresh snapshot.
+	const ends = ` from
+		(select received_at,event_id,data from events where issue_id=$1 order by received_at,event_id limit 1) a,
+		(select received_at,event_id,data,originals from events where issue_id=$1 order by received_at desc,event_id desc limit 1) b`
+	type endpoint struct {
+		at time.Time
+		id [16]byte
+	}
+	type result struct {
+		first, last endpoint
+		summary     events.Summary
+		version     string
+	}
+	results := map[int64]result{}
+	read := func(id int64, locked bool) error {
+		var r result
+		var data, originals, earliest []byte
+		err := tx.QueryRow(ctx, `select a.received_at,a.event_id,b.received_at,b.event_id,a.data,b.data,b.originals`+ends, id).Scan(
+			&r.first.at, &r.first.id, &r.last.at, &r.last.id, &earliest, &data, &originals)
+		if errors.Is(err, pgx.ErrNoRows) {
+			delete(results, id)
+			return nil
+		}
+		if err != nil {
+			return err
+		}
+		prior := results[id]
+		r.summary, r.version = prior.summary, prior.version
+		// A busy issue usually has a newer local event by now. Only defer
+		// if refreshing a changed endpoint would need storage under lock.
+		if r.last != prior.last {
+			if locked && archive.Archived(data) {
+				return pgx.ErrNoRows
+			}
+			p, err := events.Stored(ctx, data, originals)
+			if err != nil {
+				return err
+			}
+			r.summary = p.Summary()
+		}
+		if r.first != prior.first {
+			if locked && archive.Archived(earliest) {
+				return pgx.ErrNoRows
+			}
+			start, err := events.Stored(ctx, earliest, nil)
+			if err != nil {
+				return err
+			}
+			r.version = string(start.Release)
+			if !releases.ValidVersion(r.version) {
+				r.version = ""
+			}
+		}
+		results[id] = r
+		return nil
+	}
+	for _, id := range []int64{source, dest} {
+		if err := read(id, false); err != nil {
+			return err
+		}
+	}
 	if err := lockPair(ctx, tx, source, dest); err != nil {
 		return err
 	}
 	for _, id := range []int64{source, dest} {
-		var first, last time.Time
-		var data, originals, earliest []byte
-		err := tx.QueryRow(ctx, `select a.received_at,a.data,b.received_at,b.data,b.originals from
-			(select received_at,data from events where issue_id=$1 order by received_at,event_id limit 1) a,
-			(select received_at,data,originals from events where issue_id=$1 order by received_at desc,event_id desc limit 1) b`, id).Scan(&first, &earliest, &last, &data, &originals)
-		if errors.Is(err, pgx.ErrNoRows) {
+		if err := read(id, true); err != nil {
+			return err
+		}
+		r, exists := results[id]
+		if !exists {
 			continue
 		}
-		if err != nil {
-			return err
-		}
-		p, err := events.Stored(data, originals)
-		if err != nil {
-			return err
-		}
-		start, err := events.Stored(earliest, nil)
-		if err != nil {
-			return err
-		}
-		version := string(start.Release)
-		if !releases.ValidVersion(version) {
-			version = ""
-		}
-		s := p.Summary()
-		_, err = tx.Exec(ctx, `update issues i set first_seen=$2,last_seen=$3,title=$4,culprit=$5,level=$6,search=$7,
+		s := r.summary
+		_, err := tx.Exec(ctx, `update issues i set first_seen=$2,last_seen=$3,title=$4,culprit=$5,level=$6,search=$7,
 			first_release_id=(select r.id from releases r join projects p on p.organization_id=r.organization_id where p.id=i.project_id and r.version=$8)
-			where i.id=$1`, id, first, last, s.Title, s.Culprit, s.Level, s.Search, version)
+			where i.id=$1`, id, r.first.at, r.last.at, s.Title, s.Culprit, s.Level, s.Search, r.version)
 		if err != nil {
 			return err
 		}

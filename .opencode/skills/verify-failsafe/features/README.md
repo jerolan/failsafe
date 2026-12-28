@@ -17,5 +17,6 @@ One file for each feature that a person or an SDK can use. A file explains how t
 | Create API tokens and releases | [releases.md](releases.md) |
 | Upload source maps and see the source code | [source-maps.md](source-maps.md) |
 | Send alerts by email or to a webhook | [alerts.md](alerts.md) |
+| Archive event bodies | [archive.md](archive.md) |
 | Delete expired data | [retention.md](retention.md) |
 | Publish and deploy | [deployment.md](deployment.md) |
