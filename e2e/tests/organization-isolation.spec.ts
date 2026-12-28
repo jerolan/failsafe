@@ -128,9 +128,9 @@ const noObject = [
   "GET /_allauth/browser/v1/account/authenticators", "POST /_allauth/browser/v1/account/authenticators/totp",
   "DELETE /_allauth/browser/v1/account/authenticators/totp", "POST /_allauth/browser/v1/account/authenticators/recovery-codes",
   "POST /_allauth/browser/v1/account/password/change",
-  "PUT /api/0/users/me", "PUT /api/0/users/me/password", "GET /api/0/users", "PUT /internal/reset-password",
+  "PUT /api/0/users/{account}", "PUT /api/0/users/me/password", "GET /api/0/users", "PUT /internal/reset-password",
   "GET /internal/sessions", "DELETE /internal/sessions/{id}",
-  "GET /internal/tokens", "POST /internal/tokens", "DELETE /internal/tokens/{id}", "GET /api/0", "GET /api/0/users/me",
+  "GET /internal/tokens", "POST /internal/tokens", "DELETE /internal/tokens/{id}", "GET /api/0", "GET /api/0/users/{account}",
   // The organization itself is the target, covered by organizations.spec.ts.
   "POST /internal/organizations", "PUT /internal/organization", "GET /api/0/organizations", "POST /api/0/organizations",
   `GET ${org}`, `PUT ${org}`, `DELETE ${org}`, "DELETE /internal/organization", "DELETE /api/0/users/{account}",
