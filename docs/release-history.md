@@ -69,3 +69,38 @@ curl --fail-with-body -X POST "$SENTRY_URL/api/0/organizations/$SENTRY_ORG/repos
 ```
 
 A new repository returns 201. A duplicate name in the organization returns 409.
+
+## CLI compatibility
+
+[Captured requests](../e2e/reference/cli-release-requests.json) list the method, path,
+JSON body and response status for each command in [the checkout test](../e2e/tests/deploys.spec.ts).
+The checkout uses three commits, an `origin` remote and a new organization. Each command
+runs with a fresh CLI home. The capture excludes authorization headers, upload data and
+the browser requests. The commands run in this order:
+
+| Action | CLI 1.77.3 and 2.58.6 | CLI 4.9.0 |
+| --- | --- | --- |
+| Create | `releases new shop@1.3` | Same |
+| Discover | `releases set-commits shop@1.3 --auto` | Same |
+| Send local history | `releases set-commits shop@1.3 --local` | Same |
+| List repositories | `repos list` | `repo list` |
+| Set a head | `releases set-commits shop@1.3 --commit "origin@$(git rev-parse HEAD)"` | `releases set-commits shop@1.3 --commit "example/shop@$(git rev-parse HEAD)"` |
+| Deploy | `releases deploys shop@1.3 new -e production -n Checkout -t 32` | `release deploy shop@1.3 production Checkout --time 32` |
+| List deploys | `releases deploys shop@1.3 list` | `release deploys shop@1.3` |
+| Archive, reuse, restore | `releases archive shop@1.3`, `releases new shop@1.3`, `releases restore shop@1.3` | Same |
+| List files | `releases files shop@1.3 list` | Use **Files** in the browser |
+| Delete by name | `releases files shop@1.3 delete '~/static/app.min.js.map'` | Use **Delete** in the browser |
+
+The CLI's `previous-with-commits` lookup returns 404. GlitchTip 7 has no such route.
+Without a previous boundary, the CLI uses its initial history depth. CLI 2's `--all`
+deletion uses a separate source-maps route outside this API. Delete by name instead.
+
+The release update API accepts Sentry's commit and ref fields. GlitchTip 7 stores a
+shorter commit payload at the separate commits endpoint, omits deploy names, and has
+no archived status. Failsafe also accepts its `POST .../commits/` and repository creation
+forms. Repository provider information is descriptive. Sentry requires an integration to
+register a provider and skips comparison when it cannot find one. Failsafe rejects ranges
+with 400 so the pipeline knows to send local history. It also rejects oversized histories
+instead of truncating them. Repeating an ordinary create still returns 201 for existing
+clients; legacy status-only posts return 208. Pre-upgrade files have an empty SHA-1 until
+uploaded again, and their displayed upload time starts at migration.
