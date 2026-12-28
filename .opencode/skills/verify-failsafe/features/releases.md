@@ -7,7 +7,7 @@ A build tells Failsafe which version it makes. It uses `sentry-cli` with a token
 - Create a token with a name and scopes. The page shows the complete token only once.
 - Revoke a token. It stops immediately.
 - Create, finalize, list, and delete releases with `sentry-cli` 2, 3, or 4.
-- The page "Releases" shows each version, its projects, and if it is finalized. A version links to its issues.
+- The page "Releases" shows each version, its projects, and if it is finalized. Select a version to review commits, deploys, files and new issues. **All issues** opens the release search.
 
 ## How to get to it (user POV)
 
@@ -31,14 +31,17 @@ Log in, and select "API tokens" or "Releases".
 
 4. Look at `/releases` after `new` ("Not finalized") and after `finalize` (a time). Look at it at 390 px width too.
 5. Do step 3 with version 2 (`node_modules/sentry-cli-2/bin/sentry-cli`) and version 4 (`node node_modules/@sentry/cli/dist/bin.cjs`). In version 4, `org list` and `project list` replace `organizations list` and `projects list`, and `releases delete` needs `--yes`.
-6. Revoke the token. The next command fails and says that the token is not valid.
+6. From a Git checkout, run `$cli releases set-commits demo@1.0 --local`. Then run `$cli releases deploys demo@1.0 new -e production -n Demo` and `$cli releases deploys demo@1.0 list`. See `docs/release-history.md` for CLI 4.
+7. Open **Releases**, check the repository and select `demo@1.0`. Check the author, revision, deploy and new issues. Upload maps as in [source maps](source-maps.md) using this release. Delete one file, reload and check the other files.
+8. Use Enter on **Archive**. Check the default list, choose **Archived**, open the release and choose **Restore**. Repeat on a dark phone.
+9. Revoke the token. The next command fails and says that the token is not valid.
 
-Automated proof: `cd e2e && npx playwright test releases reference`.
+Automated proof: `cd e2e && npx playwright test releases deploys reference`.
 
 ## Gotchas
 
 - Use a scope less in step 2 to see the error: `sentry-cli` prints the scope that is missing.
-- `set-commits` succeeds, but Failsafe does not store commits. Deploys and archived releases do not exist.
+- A bare head needs an existing repository. Failsafe has no provider to compare two revisions. Use `--local` for the history.
 - The first event of a version creates its release, not finalized. A deleted release comes back with its next event.
 - The cleanup deletes a release that no event and no build used for 90 days, or for `RETENTION_DAYS` if it is longer. The first release of an issue stays.
 - Version 4 stores data in `HOME` and sends its environment with its own events. Give it a new `HOME`, and only the variables that it needs.
