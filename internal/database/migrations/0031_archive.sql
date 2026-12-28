@@ -19,3 +19,7 @@ begin
     update archive_objects set live=false where day=old.day and project_id=old.project_id and event_id=old.event_id;
     return old;
 end $$;
+
+-- Reserve the staging name in the migration inventory. Startup must accept
+-- the empty staging table if a process dies between preparation and copy.
+create table archive_copy ();

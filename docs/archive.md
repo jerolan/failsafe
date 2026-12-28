@@ -41,6 +41,6 @@ Deleting an issue or project makes its archived events unreachable through Fails
 
 ## Recovery
 
-Watch server logs for `archive events` and `cannot open archived event`. If a write, read or comparison fails before publication, the database keeps the bodies. Fix permissions, endpoint, free space or connectivity. The next run removes incomplete uploads and retries. Restart a configured replica to run sooner. Other replicas use the same database lock.
+Watch server logs for `archive events` and `cannot open archived event`. If a write, read or comparison fails before publication, the database keeps the bodies. When a reader delays publication, the worker retries the swap up to seven times using the same verified objects. If contention persists, it logs a deferral and tries the day again on the next run. Fix permissions, endpoint, free space or connectivity. The next run removes incomplete uploads and retries. Restart a configured replica to run sooner. Other replicas use the same database lock.
 
 If storage settings are removed, archived reads return HTTP 503 and the server logs that retention is paused. Restore the same location and settings. Do not switch to an empty directory, bucket or prefix. Disabling the settings does not rehydrate events. Back up the object store **and** PostgreSQL together; restore them to an isolated matching pair. For corruption after publication, restore the affected objects from backup. A checksum detects damage but cannot regenerate data.

@@ -11,6 +11,7 @@ import (
 	"time"
 
 	"github.com/jackc/pgx/v5"
+	"github.com/jackc/pgx/v5/pgconn"
 
 	"github.com/jerolan/failsafe/internal/httpapi"
 	"github.com/jerolan/failsafe/internal/schedule"
@@ -107,8 +108,9 @@ func publish(ctx context.Context, db schedule.DB, day time.Time) error {
 	var event [16]byte
 	for written < tag.RowsAffected() {
 		rows, err := db.Query(ctx, `select project_id,event_id,object_id,`+packed+`
-			from archive_objects a join events e using(day,project_id,event_id)
-			where day=$1 and not live and (project_id,event_id)>($2,$3) order by project_id,event_id limit 8`, day, project, event)
+			from (select project_id,event_id,object_id from archive_objects
+				where day=$1 and not live and (project_id,event_id)>($2,$3) order by project_id,event_id limit 8) a
+			join events e using(project_id,event_id) where e.day=$1 order by project_id,event_id`, day, project, event)
 		if err != nil {
 			return err
 		}
@@ -170,7 +172,22 @@ func publish(ctx context.Context, db schedule.DB, day time.Time) error {
 			verified++
 		}
 	}
-	return swap(ctx, db, day, verified)
+	for attempt := 0; ; attempt++ {
+		err := swap(ctx, db, day, verified)
+		var pg *pgconn.PgError
+		if !schedule.GaveWay(err) && !(errors.As(err, &pg) && pg.Code == "57014" && ctx.Err() == nil) {
+			return err
+		}
+		if attempt == 7 {
+			slog.Info("archive publication deferred", "day", day.Format(time.DateOnly))
+			return nil
+		}
+		select {
+		case <-ctx.Done():
+			return ctx.Err()
+		case <-time.After(500 * time.Millisecond):
+		}
+	}
 }
 
 // Build a compact replacement before acquiring the parent DDL lock. Only
@@ -180,9 +197,24 @@ func publish(ctx context.Context, db schedule.DB, day time.Time) error {
 func swap(ctx context.Context, db schedule.DB, day time.Time, verified int64) error {
 	name := "events_" + day.Format("20060102")
 	bounds := "('" + day.Format(time.DateOnly) + "') to ('" + day.AddDate(0, 0, 1).Format(time.DateOnly) + "')"
+	// Creating the FKs briefly locks issues and projects against writes.
+	// Commit before copying so ATTACH can reuse already validated keys.
+	if _, err := db.Exec(ctx, `set local lock_timeout='250ms'; drop table if exists archive_copy;
+		create table archive_copy (like events including all,
+			constraint archive_day check (day = '`+day.Format(time.DateOnly)+`'),
+			foreign key (project_id) references projects on delete cascade,
+			foreign key (issue_id) references issues on delete cascade)`); err != nil {
+		return err
+	}
 	return pgx.BeginFunc(ctx, db, func(tx pgx.Tx) error {
-		if _, err := tx.Exec(ctx, `set local lock_timeout='250ms'; lock table `+name+` in share row exclusive mode;
-			create table archive_copy (like events including all, check (day = '`+day.Format(time.DateOnly)+`'))`); err != nil {
+		if _, err := tx.Exec(ctx, `set local lock_timeout='250ms'; lock table `+name+` in share row exclusive mode`); err != nil {
+			return err
+		}
+		var columns string
+		if err := tx.QueryRow(ctx, `select string_agg(case attname
+			when 'data' then $$'FS01'::bytea || uuid_send(a.object_id) || a.digest$$
+			when 'originals' then 'null' else 'e.' || quote_ident(attname) end, ',' order by attnum)
+			from pg_attribute where attrelid='events'::regclass and attnum>0 and not attisdropped`).Scan(&columns); err != nil {
 			return err
 		}
 		// A late insert, a delete or a changed body invalidates the batch.
@@ -191,9 +223,7 @@ func swap(ctx context.Context, db schedule.DB, day time.Time, verified int64) er
 		if err := tx.QueryRow(ctx, "select (select count(*) from "+name+"), (select count(*) from archive_objects where day=$1)", day).Scan(&total, &registered); err != nil {
 			return err
 		}
-		copied, err := tx.Exec(ctx, `insert into archive_copy
-			select e.day,e.project_id,e.event_id,e.received_at,'FS01'::bytea || uuid_send(a.object_id) || a.digest,
-				e.issue_id,null,e.environment,e.grouping_hash,e.search_tags
+		copied, err := tx.Exec(ctx, `insert into archive_copy select `+columns+`
 			from `+name+` e join archive_objects a using(day,project_id,event_id)
 			where (not a.live and sha256(`+packed+`)=a.digest)
 				or (a.live and e.data='FS01'::bytea || uuid_send(a.object_id) || a.digest)`)
@@ -212,7 +242,9 @@ func swap(ctx context.Context, db schedule.DB, day time.Time, verified int64) er
 			lock table only events in access exclusive mode;
 			drop table `+name+`;
 			alter table archive_copy rename to `+name+`;
-			alter table events attach partition `+name+` for values from `+bounds)
+			alter table events attach partition `+name+` for values from `+bounds+`;
+			alter table `+name+` drop constraint archive_day;
+			create table archive_copy ()`)
 		return err
 	})
 }
