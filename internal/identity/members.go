@@ -146,8 +146,10 @@ func (s *Service) changeMember(w http.ResponseWriter, r *http.Request) error {
 	var link string
 	err = pgx.BeginFunc(ctx, s.db, func(tx pgx.Tx) error {
 		// All membership changes serialize on one row before reading any roles.
-		if _, err := tx.Exec(ctx, "select id from organizations where id=$1 for update", org); err != nil {
+		if locked, err := tx.Exec(ctx, "select id from organizations where id=$1 and delete_after is null for update", org); err != nil {
 			return err
+		} else if locked.RowsAffected() == 0 {
+			return httpapi.ErrNotFound
 		}
 		operator := r.PathValue("organization") != ""
 		role := "owner"

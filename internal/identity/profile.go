@@ -50,6 +50,7 @@ func (s *Service) registerProfile(mux httpapi.Registrar) {
 			mux.Handle(method+" /api/0/users/{account}/emails"+suffix, s.account(s.addresses))
 		}
 		mux.Handle("POST /api/0/users/{account}/emails/confirm"+suffix, s.account(s.addresses))
+		mux.Handle("DELETE /api/0/users/{account}"+suffix, s.account(s.closeAccount))
 		mux.Handle("PUT /api/0/users/me"+suffix, s.account(s.profile))
 		mux.Handle("PUT /api/0/users/me/password"+suffix, s.account(s.changePassword))
 	}

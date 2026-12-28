@@ -126,7 +126,7 @@ const noObject = [
   "GET /internal/tokens", "POST /internal/tokens", "DELETE /internal/tokens/{id}", "GET /api/0", "GET /api/0/users/me",
   // The organization itself is the target, covered by organizations.spec.ts.
   "POST /internal/organizations", "PUT /internal/organization", "GET /api/0/organizations", "POST /api/0/organizations",
-  `GET ${org}`, `PUT ${org}`,
+  `GET ${org}`, `PUT ${org}`, `DELETE ${org}`, "DELETE /internal/organization", "DELETE /api/0/users/{account}",
   // Unfiltered collections, creation without an object reference, and upload transport.
   "GET /internal/members", `GET ${org}/members`,
   "GET /internal/usage", "GET /internal/limits", "GET /internal/projects", "POST /internal/projects", "GET /internal/releases",
