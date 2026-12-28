@@ -117,7 +117,7 @@ func splitBatch(ctx context.Context, tx pgx.Tx, source, dest int64) error {
 			moved = append(moved, id)
 			owner = dest
 		}
-		p, err := events.Stored(data, nil)
+		p, err := events.Stored(ctx, data, nil)
 		if err != nil {
 			return err
 		}
@@ -182,11 +182,11 @@ func finishSplit(ctx context.Context, tx pgx.Tx, source, dest int64) error {
 		if err != nil {
 			return err
 		}
-		p, err := events.Stored(data, originals)
+		p, err := events.Stored(ctx, data, originals)
 		if err != nil {
 			return err
 		}
-		start, err := events.Stored(earliest, nil)
+		start, err := events.Stored(ctx, earliest, nil)
 		if err != nil {
 			return err
 		}

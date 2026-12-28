@@ -58,7 +58,7 @@ func (s *Service) tags(w http.ResponseWriter, r *http.Request) error {
 			return err
 		}
 		if data != nil {
-			fields, err = reader.Read(data)
+			fields, err = reader.Read(r.Context(), data)
 			if err != nil {
 				return err
 			}
@@ -181,7 +181,7 @@ func (s *Service) timeline(w http.ResponseWriter, r *http.Request) error {
 			}
 			last = e
 			if e.Tags == nil {
-				e.Tags, err = reader.Read(data)
+				e.Tags, err = reader.Read(r.Context(), data)
 				if err != nil {
 					rows.Close()
 					return err
@@ -196,7 +196,7 @@ func (s *Service) timeline(w http.ResponseWriter, r *http.Request) error {
 			}
 			all = append(all, e)
 			if public {
-				d, err := events.StoredDetail(data, originals)
+				d, err := events.StoredDetail(r.Context(), data, originals)
 				if err != nil {
 					rows.Close()
 					return err
