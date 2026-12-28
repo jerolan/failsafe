@@ -134,3 +134,56 @@ test("a new revision sets the release boundary for both open and previously reso
   }
   expect(await read(issues.find(i => i.shortId === "SHOP-2")!.id)).toMatchObject({ status: "unresolved" });
 });
+
+test("only verified addresses suggest a suspect author with SMTP, without returning address lists", async ({ database, page, context }) => {
+  const { Smtp } = await import("../smtp.ts");
+  const { until } = await import("../harness.ts");
+  const smtp = await Smtp.start();
+  try {
+    const server = await Server.start(database, smtp.options());
+    const cookie = await logIn(server, context);
+    const project = await createProject(server, { cookie });
+    const token = await createToken(server, { cookie }, ["project:releases", "event:read"]);
+    const headers = { authorization: `Bearer ${token}` };
+    const release = "shop@1";
+    const event = { event_id: newId(), release, exception: { values: [{ type: "PaymentError", value: "Declined",
+      stacktrace: { frames: [{ filename: "src/pay.js", in_app: true }] } }] } };
+    await post(dsnFor(project, server), `{}\n{"type":"event"}\n${JSON.stringify(event)}\n`);
+    const [issue] = await listIssues(server, { cookie });
+    const upload = async (email: string) => {
+      const commits = [{ id: newId(), author_email: email, message: "Payment", patch_set: [{ type: "M", path: "src/pay.js" }] }];
+      const reply = await fetch(`${server.url}/api/0/organizations/acme/releases/${release}/`, { method: "PUT", headers, body: JSON.stringify({ commits }) });
+      expect(reply.status).toBe(200);
+    };
+    const check = async (suggest: boolean) => {
+      await page.goto(`${server.url}/issues/${issue!.id}`);
+      await expect(page.getByRole("region", { name: "Suspect commits" })).toContainText("Payment");
+      await expect(page.getByRole("option", { name: "owner@example.com" + (suggest ? " (suspect commit)" : ""), exact: true })).toHaveCount(1);
+    };
+    const call = (path: string, body: object) => fetch(server.url + path, { method: "POST", headers: { cookie }, body: JSON.stringify(body) });
+    const confirm = async (index: number) => {
+      await until("confirmation email", async () => smtp.mails.length > index);
+      const token = new URL(smtp.mails[index]!.mail.text!.match(/https?:\/\/\S+/)![0]).hash.slice(1);
+      expect((await call("/internal/confirm-email", { token })).status).toBe(204);
+    };
+    await upload("owner@example.com");
+    await check(false);
+    await call("/internal/resend-confirmation", {});
+    await confirm(0);
+    await check(true);
+    const email = "author@example.com";
+    await upload(email.toUpperCase());
+    expect((await call("/api/0/users/me/emails/", { email })).status).toBe(201);
+    await check(false);
+    await confirm(1);
+    await check(true);
+    expect((await call("/api/0/users/me/emails/", { email: "private@example.com" })).status).toBe(201);
+    for (const path of [`/internal/assignees?id=${issue!.id}`, `/internal/issues/${issue!.id}/events/latest`, `/api/0/issues/${issue!.id}/`, `/api/0/issues/${issue!.id}/commits/`]) {
+      const response = await fetch(server.url + path, { headers: path.startsWith("/internal") ? { cookie } : headers });
+      expect(response.status).toBe(200);
+      const text = (await response.text()).toLowerCase();
+      expect(text).not.toContain("private@example.com");
+      if (path.startsWith("/internal")) expect(text).not.toContain(email);
+    }
+  } finally { await smtp.stop(); }
+});
