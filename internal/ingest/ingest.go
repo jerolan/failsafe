@@ -8,6 +8,7 @@ import (
 	"encoding/hex"
 	"errors"
 	"log/slog"
+	"math"
 	"net/http"
 	"net/url"
 	"strconv"
@@ -58,6 +59,7 @@ const uploadTime = 5 * time.Minute
 
 type destination struct {
 	id    int64
+	key   int64
 	rules privacy.Settings
 }
 
@@ -139,6 +141,14 @@ func (s *Service) handle(receive receiver) http.Handler {
 
 // explain changes an error into the answer for the SDK.
 func explain(w http.ResponseWriter, err error) error {
+	var limit *events.Limit
+	if errors.As(err, &limit) {
+		seconds := strconv.Itoa(max(1, int(math.Ceil(time.Until(limit.Resets).Seconds()))))
+		w.Header().Set("Retry-After", seconds)
+		w.Header().Set("X-Sentry-Rate-Limits", seconds+":default;error;security:"+limit.Scope+":"+limit.Scope+"_quota")
+		name := map[string]string{"key": "DSN", "project": "Project", "organization": "Organization"}[limit.Scope]
+		return httpapi.Fail(429, name+" event limit reached until "+limit.Resets.UTC().Format(time.RFC3339)+". Change limits on Usage")
+	}
 	var known *httpapi.Error
 	switch {
 	case errors.As(err, &known):
@@ -172,8 +182,10 @@ func (s *Service) authorize(r *http.Request, text string) (destination, error) {
 		return destination{}, errDenied
 	}
 	dest := destination{id: project}
-	err = s.db.QueryRow(r.Context(), `select p.privacy from project_keys k join active_projects p on p.id = k.project_id
-		where public_key = $1 and project_id = $2`, key, project).Scan(&dest.rules)
+	err = s.db.QueryRow(r.Context(), `select p.privacy,
+		case when k.rate_limit is not null or o.monthly_events is not null then k.id else 0 end
+		from project_keys k join active_projects p on p.id = k.project_id join organizations o on o.id=p.organization_id
+		where public_key = $1 and project_id = $2`, key, project).Scan(&dest.rules, &dest.key)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return destination{}, errDenied
 	}
@@ -236,6 +248,7 @@ func (s *Service) legacy(_ *http.Request, b *body, project destination) (upload,
 func (s *Service) save(ctx context.Context, sent upload) (string, error) {
 	id := sent.id
 	var invalid error
+	var limited *events.Limit
 	for _, event := range sent.events {
 		if event.kind != "event" {
 			report, err := parseReport(event, sent.id)
@@ -258,6 +271,13 @@ func (s *Service) save(ctx context.Context, sent upload) (string, error) {
 			continue
 		}
 		added, err := s.add(ctx, sent.project, event.data, sent.id)
+		var limit *events.Limit
+		if errors.As(err, &limit) {
+			if limited == nil || limit.Resets.After(limited.Resets) {
+				limited = limit
+			}
+			continue
+		}
 		if errors.Is(err, errEvent) {
 			// The other events can still be good.
 			invalid = err
@@ -267,6 +287,9 @@ func (s *Service) save(ctx context.Context, sent upload) (string, error) {
 			return "", err
 		}
 		id = added
+	}
+	if limited != nil {
+		return id, limited
 	}
 	return id, invalid
 }
@@ -294,7 +317,7 @@ func (s *Service) add(ctx context.Context, project destination, payload []byte, 
 		release = ""
 	}
 	return hex.EncodeToString(id[:]), s.store.Add(ctx, events.Event{
-		ProjectID: project.id, ID: id, JSON: payload, Summary: summary, Tags: event.SearchTags(), Originals: originals, Release: release, Since: event.Since(time.Now()),
+		KeyID: project.key, ProjectID: project.id, ID: id, JSON: payload, Summary: summary, Tags: event.SearchTags(), Originals: originals, Release: release, Since: event.Since(time.Now()),
 	})
 }
 

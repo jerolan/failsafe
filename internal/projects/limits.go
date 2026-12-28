@@ -1,0 +1,98 @@
+package projects
+
+import (
+	"encoding/json"
+	"net/http"
+
+	"github.com/jackc/pgx/v5"
+
+	"github.com/jerolan/failsafe/internal/httpapi"
+	"github.com/jerolan/failsafe/internal/identity"
+)
+
+func (s *Service) limits(w http.ResponseWriter, r *http.Request) error {
+	var body json.RawMessage
+	err := s.db.QueryRow(r.Context(), `with month as (
+		select date_trunc('month',now(),'UTC') as start
+	), totals as (
+		select p.*,coalesce(u.used,0) as used,coalesce(u.refused,0) as refused,coalesce(u.org_refused,0) as org_refused
+		from active_projects p cross join month left join quota_usage u on u.project_id=p.id and u.period=month.start
+		where p.organization_id=$1
+	)
+	select jsonb_build_object('monthly',o.monthly_events,'used',coalesce(sum(t.used),0),'refused',coalesce(sum(t.org_refused),0),
+		'resets',((month.start at time zone 'UTC') + interval '1 month') at time zone 'UTC',
+		'projects',coalesce(jsonb_agg(jsonb_build_object('slug',t.slug,'name',t.name,'share',t.quota_share,
+		'used',t.used,'refused',t.refused,'keys',coalesce((
+			select jsonb_agg(jsonb_build_object('id',replace(k.public_key::text,'-',''),'name',k.label,'rateLimit',k.rate_limit,
+			'used',case when k.window_start=starts then k.window_used else 0 end,
+			'refused',case when k.window_start=starts then k.window_refused else 0 end,
+			'resets',starts+(k.rate_limit->>'window')::integer*interval '1 second') order by k.id)
+			from project_keys k cross join lateral (select dsn_start($1,(k.rate_limit->>'window')::integer) starts) d
+			where k.project_id=t.id and k.public_key is not null
+		),'[]')) order by t.slug) filter(where t.id is not null),'[]'))
+	from organizations o cross join month left join totals t on true where o.id=$1 group by o.id,month.start`,
+		identity.From(r.Context()).Organization.ID).Scan(&body)
+	if err != nil {
+		return err
+	}
+	return httpapi.Write(w, 200, body)
+}
+
+func (s *Service) setLimits(w http.ResponseWriter, r *http.Request) error {
+	ctx := r.Context()
+	member := identity.From(ctx)
+	if member.Role != "owner" && member.Role != "admin" {
+		return httpapi.Fail(403, "Only an owner or admin can change quotas")
+	}
+	var in struct {
+		Monthly *int64
+		Shares  map[string]*int
+	}
+	if err := httpapi.Read(w, r, &in); err != nil {
+		return err
+	}
+	if in.Monthly != nil && (*in.Monthly < 0 || *in.Monthly > 9007199254740991) {
+		return httpapi.Invalid("monthly", "Enter a nonnegative whole number up to 9007199254740991")
+	}
+	org := member.Organization.ID
+	err := pgx.BeginFunc(ctx, s.db, func(tx pgx.Tx) error {
+		if _, err := tx.Exec(ctx, `select pg_advisory_xact_lock(527,hashint8($1))`, org); err != nil {
+			return err
+		}
+		if _, err := tx.Exec(ctx, `update organizations set monthly_events=$2 where id=$1`, org, in.Monthly); err != nil {
+			return err
+		}
+		for slug, share := range in.Shares {
+			if share != nil && (*share < 0 || *share > 100) {
+				return httpapi.Invalid("shares", "Enter a project share from 0 to 100 percent")
+			}
+			tag, err := tx.Exec(ctx, `update active_projects set quota_share=$3 where organization_id=$1 and slug=$2`, org, slug, share)
+			if err != nil {
+				return err
+			}
+			if tag.RowsAffected() == 0 {
+				return httpapi.ErrNotFound
+			}
+		}
+		var allocated int64
+		if err := tx.QueryRow(ctx, `select coalesce(sum(quota_share),0) from active_projects where organization_id=$1`, org).Scan(&allocated); err != nil {
+			return err
+		}
+		if allocated > 100 {
+			return httpapi.Invalid("shares", "Project shares cannot add up to more than 100 percent")
+		}
+		if in.Monthly == nil {
+			_, err := tx.Exec(ctx, `delete from quota_usage where project_id in (select id from projects where organization_id=$1)`, org)
+			return err
+		}
+		_, err := tx.Exec(ctx, `insert into quota_usage(project_id,period,used)
+			select p.id,date_trunc('month',now(),'UTC'),(select count(*) from events where project_id=p.id and day >= date_trunc('month',now() at time zone 'UTC')::date)
+			from active_projects p where p.organization_id=$1 and not exists (select from quota_usage where project_id=p.id)`, org)
+		return err
+	})
+	if err != nil {
+		return err
+	}
+	w.WriteHeader(204)
+	return nil
+}

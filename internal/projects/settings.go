@@ -1,6 +1,7 @@
 package projects
 
 import (
+	"encoding/json"
 	"errors"
 	"net/http"
 	"regexp"
@@ -153,16 +154,27 @@ func (s *Service) remove(w http.ResponseWriter, r *http.Request, id int64) error
 	return err
 }
 
-const keyFields = `replace(coalesce(public_key, disabled_key)::text, '-', ''), label, public_key is not null, created_at`
+const keyFields = `replace(coalesce(public_key, disabled_key)::text, '-', ''), label, public_key is not null, created_at, rate_limit`
 
 func (s *Service) keys(w http.ResponseWriter, r *http.Request, project int64) error {
 	var in struct {
-		Name     *string
-		IsActive *bool
+		Name      *string
+		IsActive  *bool
+		RateLimit json.RawMessage
 	}
 	if r.Method == "POST" || r.Method == "PUT" {
 		if err := httpapi.Read(w, r, &in); err != nil {
 			return err
+		}
+		if len(in.RateLimit) > 0 && string(in.RateLimit) != "null" {
+			var limit struct {
+				Count  *int64 `json:"count"`
+				Window int    `json:"window"`
+			}
+			if json.Unmarshal(in.RateLimit, &limit) != nil || limit.Count == nil || *limit.Count < 0 || limit.Window < 1 || limit.Window > 86400 {
+				return httpapi.Invalid("rateLimit", "Enter a nonnegative count and a window of 1 to 86400 seconds")
+			}
+			in.RateLimit, _ = json.Marshal(limit)
 		}
 		if in.Name != nil && !validName(*in.Name) {
 			return httpapi.Invalid("name", "Enter a name of up to 100 characters")
@@ -180,12 +192,14 @@ func (s *Service) keys(w http.ResponseWriter, r *http.Request, project int64) er
 	switch r.Method {
 	case "POST":
 		status = 201
-		rows, err = s.db.Query(ctx, `insert into project_keys (project_id, label)
-			select id, coalesce($2, 'Default') from active_projects where id = $1 for update returning `+keyFields, project, in.Name)
+		rows, err = s.db.Query(ctx, `insert into project_keys (project_id, label, rate_limit)
+			select id, coalesce($2, 'Default'), nullif($3::jsonb, 'null') from active_projects where id = $1 for update returning `+keyFields, project, in.Name, in.RateLimit)
 	case "PUT":
 		rows, err = s.db.Query(ctx, `update project_keys set label = coalesce($3, label),
+			rate_limit = nullif(coalesce($5::jsonb, rate_limit), 'null'),
+			window_start = case when $5 is null or $5->'window'=rate_limit->'window' then window_start end,
 			public_key = case when coalesce($4, public_key is not null) then coalesce(public_key, disabled_key) end,
-			disabled_key = case when not coalesce($4, public_key is not null) then coalesce(public_key, disabled_key) end`+where+` returning `+keyFields, project, key, in.Name, in.IsActive)
+			disabled_key = case when not coalesce($4, public_key is not null) then coalesce(public_key, disabled_key) end`+where+` returning `+keyFields, project, key, in.Name, in.IsActive, in.RateLimit)
 	case "DELETE":
 		tag, err := s.db.Exec(ctx, `delete from project_keys`+where, project, key)
 		if err != nil {
@@ -210,9 +224,10 @@ func (s *Service) keys(w http.ResponseWriter, r *http.Request, project int64) er
 		var id, label string
 		var active bool
 		var created time.Time
-		err := row.Scan(&id, &label, &active, &created)
+		var limit json.RawMessage
+		err := row.Scan(&id, &label, &active, &created, &limit)
 		return map[string]any{"id": id, "public": id, "name": label, "isActive": active, "dateCreated": created,
-			"projectId": project, "dsn": map[string]string{"public": s.dsn(project, id)}}, err
+			"rateLimit": limit, "projectId": project, "dsn": map[string]string{"public": s.dsn(project, id)}}, err
 	})
 	if err != nil {
 		return err
