@@ -1096,3 +1096,7 @@ small .regression {
 .profile { padding-top: 24px; overflow-wrap: anywhere; }
 .profile h2 { margin-top: 12px; }
 .profile section p { margin-top: 8px; }
+
+.security-keys { margin-top: 24px; }
+.security-keys form, .key-actions { margin-top: 12px; }
+.key-actions { display: flex; flex-wrap: wrap; gap: 8px; }

@@ -66,7 +66,7 @@ function Account() {
     const from = path;
     return (
       <Routes>
-        <Route path="/login" element={<Login />} />
+        <Route path="/login" element={<Login keyOrigin={session.data.keyOrigin} />} />
         <Route path="*" element={<Navigate to="/login" replace state={{ from }} />} />
       </Routes>
     );

@@ -7,7 +7,7 @@ export function useForm(submit: (values: Record<string, string>) => Promise<unkn
   const [busy, setBusy] = useState(false);
   const onSubmit = async (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault();
-    const values = Object.fromEntries(new FormData(event.currentTarget)) as Record<string, string>;
+    const values = Object.fromEntries(new FormData(event.currentTarget, (event.nativeEvent as SubmitEvent).submitter)) as Record<string, string>;
     setBusy(true);
     setError(null);
     try {
