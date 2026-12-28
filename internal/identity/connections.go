@@ -31,6 +31,9 @@ func (s *Service) identityUser(ctx context.Context, tx pgx.Tx, proof *identityPr
 	if err := lockIdentity(ctx, tx, issuer, proof.Subject); err != nil {
 		return 0, "", err
 	}
+	if s.OpenID.id != 0 {
+		return s.organizationUser(ctx, tx, proof)
+	}
 	var id int64
 	var hash string
 	err := tx.QueryRow(ctx, `select user_id from login_identities where issuer=$1 and subject=$2`, issuer, proof.Subject).Scan(&id)
@@ -62,6 +65,11 @@ func (s *Service) connectOIDC(ctx context.Context, session []byte, subject strin
 		if err := lockIdentity(ctx, tx, s.OpenID.Issuer, subject); err != nil {
 			return err
 		}
+		if s.OpenID.id != 0 {
+			if err := s.lockProvider(ctx, tx); err != nil {
+				return err
+			}
+		}
 		var id int64
 		err := tx.QueryRow(ctx, `select u.id from users u join sessions s on s.user_id=u.id
 			where s.token_hash=$1 and not u.suspended and u.email_confirmed for update of u`, session).Scan(&id)
@@ -70,6 +78,12 @@ func (s *Service) connectOIDC(ctx context.Context, session []byte, subject strin
 		}
 		if err := recentLogin(ctx, tx, id, session); err != nil {
 			return err
+		}
+		if s.OpenID.id != 0 {
+			var linked int64
+			return tx.QueryRow(ctx, `insert into organization_identities(organization_id,provider_id,subject,user_id,member_id)
+				select organization_id,$1,$2,user_id,id from members where organization_id=$3 and user_id=$4 returning id`,
+				s.OpenID.id, subject, s.OpenID.org, id).Scan(&linked)
 		}
 		if _, err := tx.Exec(ctx, `insert into login_identities(issuer,subject,user_id) values($1,$2,$3)`, s.OpenID.Issuer, subject, id); err != nil {
 			return err

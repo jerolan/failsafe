@@ -38,6 +38,7 @@ const (
 // Service manages users and their sessions.
 type Service struct {
 	OpenID OpenID
+	AllowPrivateProviders bool
 	TrustedProxy netip.Prefix
 	System   SystemInfo
 	Mailer *email.Server
@@ -56,6 +57,7 @@ func New(db *pgxpool.Pool, publicURL, mfaKey string, creation bool) *Service {
 
 // Member is the person who makes a request, in their organization.
 type Member struct {
+	Scoped bool `json:"scoped,omitempty"`
 	OpenID string `json:"openID,omitempty"`
 	Connected bool `json:"connected,omitempty"`
 	Passwordless bool `json:"passwordless,omitempty"`
@@ -104,6 +106,11 @@ func (s *Service) SetupCode(ctx context.Context) (string, error) {
 // Register adds the routes that work without a session.
 func (s *Service) Register(mux httpapi.Registrar) {
 	s.registerOperator(mux)
+	mux.Handle("GET /internal/providers", s.Require(Scoped(WriteOrganization, s.listProviders)))
+	mux.Handle("POST /internal/providers", s.Require(Scoped(WriteOrganization, s.manageProvider)))
+	mux.Handle("DELETE /internal/providers/{provider}", s.Require(Scoped(WriteOrganization, s.manageProvider)))
+	mux.Handle("GET /internal/oidc/providers/{slug}", httpapi.Handler(s.listProviders))
+	mux.Handle("GET /internal/oidc/callback/{provider}", httpapi.Handler(s.finishOIDC))
 	mux.Handle("POST /internal/oidc/start", http.NewCrossOriginProtection().Handler(httpapi.Handler(s.startOIDC)))
 	mux.Handle("GET /internal/oidc/callback", httpapi.Handler(s.finishOIDC))
 	mux.Handle("DELETE /internal/oidc", s.account(s.disconnectOIDC))
@@ -159,6 +166,9 @@ func (s *Service) member(r *http.Request) (*Member, error) {
 	if !httpapi.IsText(slug) {
 		return nil, httpapi.ErrNotFound
 	}
+	if strings.HasPrefix(cookie.Value, "org.") {
+		return s.organizationSession(r, cookie.Value, slug)
+	}
 	var m Member
 	m.Mail = s.Mailer != nil
 	err = s.db.QueryRow(r.Context(), `
@@ -190,6 +200,9 @@ func (s *Service) getSession(w http.ResponseWriter, r *http.Request) error {
 	code, err := s.SetupCode(r.Context())
 	if err != nil {
 		return err
+	}
+	if member != nil && member.Scoped {
+		return httpapi.Write(w, 200, map[string]any{"member": member, "organizations": []Organization{member.Organization}, "owned": []Organization{}, "destination": member.Organization.Slug})
 	}
 	if member != nil && slices.Contains(managingRoles, member.Role) {
 		err := s.db.QueryRow(r.Context(), `select exists(select from source_names where organization_id=$1 and debug_id is not null)`, member.Organization.ID).Scan(&member.LegacyDebugIDs)
@@ -334,7 +347,7 @@ func (s *Service) postLogin(w http.ResponseWriter, r *http.Request) error {
 
 func (s *Service) postLogout(w http.ResponseWriter, r *http.Request) error {
 	if cookie, err := r.Cookie(sessionCookie); err == nil {
-		if _, err := s.db.Exec(r.Context(), "with p as (delete from pending_logins where token_hash=$1) delete from sessions where token_hash = $1", hashToken(cookie.Value)); err != nil {
+		if _, err := s.db.Exec(r.Context(), "with p as (delete from pending_logins where token_hash=$1) delete from sessions where token_hash = $1", loginDigest(cookie.Value)); err != nil {
 			return err
 		}
 	}
