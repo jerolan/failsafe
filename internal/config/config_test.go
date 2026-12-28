@@ -14,7 +14,7 @@ func TestLoadUsesDefaults(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if cfg.Port != 8000 || cfg.URL != "http://localhost:8000" || !cfg.URLIsDefault || cfg.RetentionDays != 90 {
+	if cfg.Port != 8000 || cfg.URL != "http://localhost:8000" || !cfg.URLIsDefault || cfg.RetentionDays != 90 || cfg.PerformanceDays != 30 {
 		t.Fatalf("unexpected defaults: %+v", cfg)
 	}
 }
@@ -32,6 +32,7 @@ func TestLoadNamesEachInvalidSetting(t *testing.T) {
 		{"port is too large", map[string]string{"DATABASE_URL": database, "PORT": "70000"}, "PORT"},
 		{"URL has no scheme", map[string]string{"DATABASE_URL": database, "FAILSAFE_URL": "errors.example.com"}, "FAILSAFE_URL"},
 		{"URL has a path", map[string]string{"DATABASE_URL": database, "FAILSAFE_URL": "https://example.com/errors"}, "FAILSAFE_URL"},
+		{"performance retention is zero", map[string]string{"DATABASE_URL": database, "PERFORMANCE_RETENTION_DAYS": "0"}, "PERFORMANCE_RETENTION_DAYS"},
 		{"retention is text", map[string]string{"DATABASE_URL": database, "RETENTION_DAYS": "90d"}, "RETENTION_DAYS"},
 		{"MFA key is short", map[string]string{"DATABASE_URL": database, "FAILSAFE_MFA_KEY": "c2VjcmV0"}, "FAILSAFE_MFA_KEY"},
 		{"MFA key is not base64", map[string]string{"DATABASE_URL": database, "FAILSAFE_MFA_KEY": "secret!"}, "FAILSAFE_MFA_KEY"},

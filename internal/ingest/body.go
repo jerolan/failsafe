@@ -60,7 +60,7 @@ type body struct {
 	*bufio.Reader
 	close     func() error
 	claim     *claim
-	discarded int64
+	discarded, transactions int64
 }
 
 // These lengths tell take where the data ends.

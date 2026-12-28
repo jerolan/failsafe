@@ -46,12 +46,12 @@ type item struct {
 	data []byte
 }
 
-// readEvents keeps errors and feedback. It reads until
+// readEvents keeps errors, transactions and feedback. It reads until
 // the end or until the first item that has no readable header, because nothing
 // shows where the next item starts. An incomplete event is empty.
 func readEvents(b *body) ([]item, error) {
 	var events []item
-	left := maxEvent
+	left, performance := maxEvent, maxEvent
 	reportBytes := firstRead
 	for {
 		if _, err := b.Peek(1); err == io.EOF {
@@ -78,11 +78,14 @@ func readEvents(b *body) ([]item, error) {
 		if fields.Length != nil {
 			length = *fields.Length
 		}
-		keep := fields.Type == "event" || fields.Type == "user_report" || fields.Type == "feedback"
+		keep := fields.Type == "transaction" || fields.Type == "event" || fields.Type == "user_report" || fields.Type == "feedback"
 		complete := fields.Length == nil || length >= 0
 		var event []byte
 		if complete {
 			switch {
+			case fields.Type == "transaction":
+				event, err = b.take(length, performance)
+				performance -= len(event)
 			case keep:
 				event, err = b.take(length, left)
 			case fields.Type == "client_report" && reportBytes > 0 && length <= reportBytes:
@@ -94,7 +97,7 @@ func readEvents(b *body) ([]item, error) {
 				if err == nil && !done {
 					err = b.skip(line)
 				} else if err == nil && len(data) <= reportBytes {
-					b.discarded += discardedErrors(data, maxDiscarded-b.discarded)
+					b.discarded, b.transactions = discardedCounts(data, b.discarded, b.transactions)
 				}
 				reportBytes -= len(data)
 			default:
@@ -111,7 +114,9 @@ func readEvents(b *body) ([]item, error) {
 				return nil, errTooLarge
 			}
 			events = append(events, item{fields.Type, event})
-			left -= len(event)
+			if fields.Type != "transaction" {
+				left -= len(event)
+			}
 		}
 		if !complete {
 			return events, b.skip(rest)
@@ -132,7 +137,8 @@ func object(text []byte) bool {
 // per envelope, and never store a client-supplied reason or timestamp.
 const maxDiscarded = 10000
 
-func discardedErrors(data []byte, remaining int64) int64 {
+
+func discardedCounts(data []byte, errors, transactions int64) (int64, int64) {
 	var report struct {
 		Discarded []struct {
 			Category string `json:"category"`
@@ -141,17 +147,22 @@ func discardedErrors(data []byte, remaining int64) int64 {
 		} `json:"discarded_events"`
 	}
 	if !object(data) || json.Unmarshal(data, &report) != nil {
-		return 0
+		return errors, transactions
 	}
-	var total int64
 	for _, item := range report.Discarded {
-		if item.Quantity <= 0 || item.Quantity > remaining-total || len(item.Reason) > 200 {
+		if item.Quantity <= 0 || len(item.Reason) > 200 {
 			continue
 		}
 		switch item.Category {
+		case "transaction":
+			if item.Quantity <= maxDiscarded-transactions {
+				transactions += item.Quantity
+			}
 		case "error", "default", "security":
-			total += item.Quantity
+			if item.Quantity <= maxDiscarded-errors {
+				errors += item.Quantity
+			}
 		}
 	}
-	return total
+	return errors, transactions
 }

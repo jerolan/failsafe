@@ -78,6 +78,7 @@ func validName(name string) bool {
 
 func (s *Service) update(w http.ResponseWriter, r *http.Request, id int64) error {
 	type changes struct {
+		FilterHealthChecks   *bool     `json:"filterHealthChecks,omitempty"`
 		DataScrubber         *bool     `json:"dataScrubber,omitempty"`
 		DataScrubberDefaults *bool     `json:"dataScrubberDefaults,omitempty"`
 		SafeFields           *[]string `json:"safeFields,omitempty"`

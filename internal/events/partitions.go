@@ -25,9 +25,18 @@ func (s *Store) Partitions(ctx context.Context, db schedule.DB) error {
 }
 
 func createPartitions(ctx context.Context, db schedule.DB, days int) error {
+	for _, table := range []string{"events", "transactions"} {
+		if err := ensureDays(ctx, db, table, days); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+func ensureDays(ctx context.Context, db schedule.DB, table string, days int) error {
 	rows, err := db.Query(ctx, `
 		select d::date from generate_series((now() at time zone 'utc')::date, (now() at time zone 'utc')::date + $1::int, interval '1 day') d
-		where to_regclass('events_' || to_char(d, 'YYYYMMDD')) is null order by d`, days)
+		where to_regclass($2 || '_' || to_char(d, 'YYYYMMDD')) is null order by d`, days, table)
 	if err != nil {
 		return err
 	}
@@ -37,8 +46,8 @@ func createPartitions(ctx context.Context, db schedule.DB, days int) error {
 	}
 	for _, day := range missing {
 		// Another replica can create the same partition first.
-		if err := withLock(ctx, db, "access exclusive", func(tx pgx.Tx) error {
-			_, err := tx.Exec(ctx, "create table if not exists events_"+day.Format("20060102")+" partition of events for values from ('"+
+		if err := partitionLock(ctx, db, table, func(tx pgx.Tx) error {
+			_, err := tx.Exec(ctx, "create table if not exists "+table+"_"+day.Format("20060102")+" partition of "+table+" for values from ('"+
 				day.Format(time.DateOnly)+"') to ('"+day.AddDate(0, 0, 1).Format(time.DateOnly)+"')")
 			return err
 		}); err != nil {
@@ -52,26 +61,8 @@ func createPartitions(ctx context.Context, db schedule.DB, days int) error {
 // complete partitions, and then what no event needs. The cutoff is a complete
 // UTC day, so each event stays for at least the number of days.
 func (s *Store) DeleteExpired(ctx context.Context, db schedule.DB, days int) error {
-	rows, err := db.Query(ctx, `
-		select c.relname from pg_inherits i join pg_class c on c.oid = i.inhrelid
-		where i.inhparent = 'events'::regclass and c.relname ~ '^events_\d{8}$'
-			and c.relname < 'events_' || to_char((now() at time zone 'utc')::date - $1::int, 'YYYYMMDD')
-		order by 1`, days)
-	if err != nil {
+	if err := dropExpired(ctx, db, "events", days); err != nil {
 		return err
-	}
-	expired, err := pgx.CollectRows(rows, pgx.RowTo[string])
-	if err != nil {
-		return err
-	}
-	for _, partition := range expired {
-		if err := withLock(ctx, db, "access exclusive", func(tx pgx.Tx) error {
-			_, err := tx.Exec(ctx, "drop table if exists "+pgx.Identifier{partition}.Sanitize())
-			return err
-		}); err != nil {
-			return err
-		}
-		slog.Info("deleted expired events", "partition", partition)
 	}
 
 	// An event that arrives now can use a tag again. PostgreSQL then reads the
@@ -134,6 +125,18 @@ func (s *Store) deleteIssues(ctx context.Context, db schedule.DB, days int) erro
 	return nil
 }
 
+func partitionLock(ctx context.Context, db schedule.DB, table string, change func(pgx.Tx) error) error {
+	if table == "events" {
+		return withLock(ctx, db, "access exclusive", change)
+	}
+	return pgx.BeginFunc(ctx, db, func(tx pgx.Tx) error {
+		if _, err := tx.Exec(ctx, "set local lock_timeout = '400ms'; lock table only transactions in access exclusive mode"); err != nil {
+			return err
+		}
+		return change(tx)
+	})
+}
+
 // withLock runs a short change that writers must not see in progress. All
 // writers wait behind this lock, so it gives up soon and tries again later.
 func withLock(ctx context.Context, db schedule.DB, mode string, change func(pgx.Tx) error) error {
@@ -154,4 +157,33 @@ func withLock(ctx context.Context, db schedule.DB, mode string, change func(pgx.
 		case <-time.After(time.Second):
 		}
 	}
+}
+
+func DeleteTransactions(ctx context.Context, db schedule.DB, days int) error {
+	return dropExpired(ctx, db, "transactions", days)
+}
+
+func dropExpired(ctx context.Context, db schedule.DB, table string, days int) error {
+	rows, err := db.Query(ctx, `
+		select c.relname from pg_inherits i join pg_class c on c.oid = i.inhrelid
+		where i.inhparent = $2::text::regclass and c.relname ~ ('^' || $2 || '_\d{8}$')
+			and c.relname < $2 || '_' || to_char((now() at time zone 'utc')::date - $1::int, 'YYYYMMDD')
+		order by 1`, days, table)
+	if err != nil {
+		return err
+	}
+	expired, err := pgx.CollectRows(rows, pgx.RowTo[string])
+	if err != nil {
+		return err
+	}
+	for _, partition := range expired {
+		if err := partitionLock(ctx, db, table, func(tx pgx.Tx) error {
+			_, err := tx.Exec(ctx, "drop table if exists "+pgx.Identifier{partition}.Sanitize())
+			return err
+		}); err != nil {
+			return err
+		}
+		slog.Info("deleted expired data", "partition", partition)
+	}
+	return nil
 }

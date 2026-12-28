@@ -31,16 +31,20 @@ type Service struct {
 	store    *events.Store
 	maps     *sourcemaps.Service
 	memory   memory
+	tracing  memory
+	queue    chan observation
+	drained  chan struct{}
 	outcomes outcomes
 }
 
 // New returns the ingestion service.
 func New(db *pgxpool.Pool, store *events.Store, maps *sourcemaps.Service) *Service {
-	s := &Service{db: db, store: store, maps: maps}
+	s := &Service{db: db, store: store, maps: maps, queue: make(chan observation), drained: make(chan struct{})}
 	s.outcomes.pending = make(map[bucket]counts)
 	s.outcomes.stop = make(chan struct{})
 	s.outcomes.done = make(chan struct{})
 	go s.run()
+	go s.writeTransactions()
 	return s
 }
 
@@ -113,8 +117,27 @@ func (s *Service) handle(receive receiver) http.Handler {
 			s.outcomes.record(project.id, 0, 1, 0)
 			return explain(w, err)
 		}
-		defer body.close()
 		sent, err := receive(r, body, project)
+		_ = body.close()
+		// Queued transactions must not hold the error receiver's memory
+		// allowance, especially the decompressor's large window.
+		if err == nil {
+			trace := claim{memory: &s.tracing}
+			defer trace.release()
+			var errors, transactions int64
+			for _, item := range sent.events {
+				if item.kind == "transaction" {
+					transactions += int64(cap(item.data))
+				} else {
+					errors += int64(cap(item.data))
+				}
+			}
+			if transactions > 0 {
+				err = trace.set(transactions)
+				_ = claimed.set(errors)
+			}
+		}
+		s.outcomes.performance(sent.project.id, body.transactions, 0, 0)
 		if sent.project.id != 0 {
 			project = sent.project
 		}
@@ -128,6 +151,12 @@ func (s *Service) handle(receive receiver) http.Handler {
 		defer cancel()
 		id, err := s.save(ctx, sent)
 		if err != nil {
+			var limited *transactionLimit
+			if errors.As(err, &limited) || len(sent.events) == 1 && sent.events[0].kind == "transaction" {
+				s.outcomes.performance(project.id, 0, 1, 0)
+				s.outcomes.record(project.id, body.discarded, 0, 0)
+				return explain(w, err)
+			}
 			s.outcomes.record(project.id, body.discarded, 1, 0)
 			return explain(w, err)
 		}
@@ -145,7 +174,12 @@ func explain(w http.ResponseWriter, err error) error {
 	if errors.As(err, &limit) {
 		seconds := strconv.Itoa(max(1, int(math.Ceil(time.Until(limit.Resets).Seconds()))))
 		w.Header().Set("Retry-After", seconds)
-		w.Header().Set("X-Sentry-Rate-Limits", seconds+":default;error;security:"+limit.Scope+":"+limit.Scope+"_quota")
+		category := "default;error;security"
+		var transaction *transactionLimit
+		if errors.As(err, &transaction) {
+			category = "transaction"
+		}
+		w.Header().Set("X-Sentry-Rate-Limits", seconds+":"+category+":"+limit.Scope+":"+limit.Scope+"_quota")
 		name := map[string]string{"key": "DSN", "project": "Project", "organization": "Organization"}[limit.Scope]
 		return httpapi.Fail(429, name+" event limit reached until "+limit.Resets.UTC().Format(time.RFC3339)+". Change limits on Usage")
 	}
@@ -250,6 +284,9 @@ func (s *Service) save(ctx context.Context, sent upload) (string, error) {
 	var invalid error
 	var limited *events.Limit
 	for _, event := range sent.events {
+		if event.kind == "transaction" {
+			continue
+		}
 		if event.kind != "event" {
 			report, err := parseReport(event, sent.id)
 			if err != nil {
@@ -287,6 +324,22 @@ func (s *Service) save(ctx context.Context, sent upload) (string, error) {
 			return "", err
 		}
 		id = added
+	}
+	// Process performance items last even when the SDK put them first.
+	for _, event := range sent.events {
+		if event.kind != "transaction" {
+			continue
+		}
+		added, err := s.transaction(ctx, sent.project, event.data, sent.id)
+		if err != nil {
+			if errors.Is(err, errEvent) && len(sent.events) > 1 {
+				continue
+			}
+			return id, err
+		}
+		if id == "" {
+			id = added
+		}
 	}
 	if limited != nil {
 		return id, limited

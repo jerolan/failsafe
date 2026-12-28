@@ -10,6 +10,7 @@ import (
 )
 
 type Settings struct {
+	FilterHealthChecks   bool     `json:"filterHealthChecks"`
 	DataScrubber         bool     `json:"dataScrubber"`
 	DataScrubberDefaults bool     `json:"dataScrubberDefaults"`
 	SensitiveFields      []string `json:"sensitiveFields"`

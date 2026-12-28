@@ -30,6 +30,7 @@ type Config struct {
 	URLIsDefault bool
 	// RetentionDays is how long events stay.
 	RetentionDays int
+	PerformanceDays int
 	// AllowPrivateWebhooks lets members send alerts to the network of the server.
 	AllowPrivateWebhooks       bool
 	AllowPrivateProviders bool
@@ -187,6 +188,16 @@ func Load(getenv func(string) string) (Config, error) {
 		}
 		cfg.RetentionDays = days
 	}
+
+	cfg.PerformanceDays = 30
+	if value := getenv("PERFORMANCE_RETENTION_DAYS"); value != "" {
+		days, err := strconv.Atoi(value)
+		if err != nil || days < 1 || days > maxRetentionDays {
+			invalid("PERFORMANCE_RETENTION_DAYS", fmt.Sprintf("is %q. Use a number of days from 1 to %d", value, maxRetentionDays))
+		}
+		cfg.PerformanceDays = days
+	}
+	cfg.PerformanceDays = min(cfg.PerformanceDays, cfg.RetentionDays)
 
 	cfg.Email = loadEmail(getenv, invalid)
 

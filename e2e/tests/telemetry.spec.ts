@@ -61,6 +61,7 @@ for (const sdk of Object.keys(sent) as (keyof typeof sent)[]) {
 
     const issues = await listIssues(server, session);
     expect(issues.map((issue) => [issue.title.toLowerCase(), issue.event_count])).toEqual([[expect.stringContaining("checkout failed"), 1]]);
+    expect(await database.sql("select count(*) from transactions")).toBe(sent[sdk].includes("transaction") ? "1" : "0");
     expect(await database.sql("select count(*) from events")).toBe("1");
   });
 }
@@ -70,7 +71,7 @@ test("an envelope keeps its error event between items of every other type", asyn
   const dsn = dsnFor(await createProject(server, session), server);
   const unsupported = [
     "attachment", "check_in", "client_report", "feedback", "log", "metric_buckets", "otel_log", "profile", "profile_chunk", "raw_security", "replay_event",
-    "replay_recording", "replay_video", "session", "sessions", "span", "statsd", "trace_metric", "transaction", "user_report", "a type of the future",
+    "replay_recording", "replay_video", "session", "sessions", "span", "statsd", "trace_metric", "user_report", "a type of the future",
   ];
   // Binary data with line ends and text that looks like an event.
   const trap = Buffer.concat([Buffer.from([0, 10, 255, 10]), Buffer.from('{"type":"event"}\n{"message":"trap"}\n'), Buffer.from([10])]);

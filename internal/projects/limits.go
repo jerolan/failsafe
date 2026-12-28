@@ -61,6 +61,9 @@ func (s *Service) setLimits(w http.ResponseWriter, r *http.Request) error {
 		if _, err := tx.Exec(ctx, `select pg_advisory_xact_lock(527,hashint8($1))`, org); err != nil {
 			return err
 		}
+		if _, err := tx.Exec(ctx, `select pg_advisory_xact_lock(551,hashint8($1))`, org); err != nil {
+			return err
+		}
 		if _, err := tx.Exec(ctx, `update organizations set monthly_events=$2 where id=$1`, org, in.Monthly); err != nil {
 			return err
 		}
@@ -82,6 +85,19 @@ func (s *Service) setLimits(w http.ResponseWriter, r *http.Request) error {
 		}
 		if allocated > 100 {
 			return httpapi.Invalid("shares", "Project shares cannot add up to more than 100 percent")
+		}
+		if in.Monthly == nil {
+			_, err := tx.Exec(ctx, `delete from transaction_quota where organization_id=$1 and project_id in (select id from active_projects where organization_id=$1)`, org)
+			if err != nil {
+				return err
+			}
+		} else {
+			_, err := tx.Exec(ctx, `insert into transaction_quota(organization_id,project_id,period,used)
+			select p.organization_id,p.id,date_trunc('month',now(),'UTC'),(select count(*) from transactions where project_id=p.id and day >= date_trunc('month',now() at time zone 'UTC')::date)
+			from active_projects p where p.organization_id=$1 and not exists (select from transaction_quota where project_id=p.id)`, org)
+			if err != nil {
+				return err
+			}
 		}
 		if in.Monthly == nil {
 			_, err := tx.Exec(ctx, `delete from quota_usage where organization_id=$1 and project_id in (select id from active_projects where organization_id=$1)`, org)
