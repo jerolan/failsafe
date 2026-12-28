@@ -4,7 +4,10 @@ import { api, ApiError, type Member } from "../api";
 import { ErrorMessage, Loading } from "../components/feedback";
 import { useTitle } from "../title";
 
+import { Invitations, type Pending } from "./Invitations";
+
 interface Membership {
+  pending: boolean;
   id: string;
   email: string;
   isMe: boolean;
@@ -14,15 +17,16 @@ interface Membership {
 
 export function Members({ actor }: { actor: Member }) {
   useTitle("Members");
-  const members = useQuery({ queryKey: ["members"], queryFn: ({ signal }) => api<Membership[]>("/members", { signal }) });
+  const members = useQuery({ queryKey: ["members"], queryFn: ({ signal }) => api<(Membership & Pending)[]>("/members", { signal }) });
   if (members.isPending) return <Loading />;
   if (members.isError) return <ErrorMessage error={members.error} onRetry={() => members.refetch()} />;
   return (
     <>
       <h1>Members</h1>
       <p>People with access to {actor.organization.name}</p>
+      {actor.assignable.length > 0 && <Invitations actor={actor} pending={members.data.filter(p => p.pending)} />}
       <ul className="cards members">
-        {members.data.map(person => <MemberCard key={person.id} person={person} actor={actor} />)}
+        {members.data.filter(p => !p.pending).map(person => <MemberCard key={person.id} person={person} actor={actor} />)}
       </ul>
     </>
   );

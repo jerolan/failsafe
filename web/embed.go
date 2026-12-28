@@ -51,7 +51,7 @@ func Handler(theme func(*http.Request) string) http.Handler {
 		}
 		header.Set("Content-Type", "text/html; charset=utf-8")
 		header.Set("Cache-Control", "private, no-cache")
-		if name == "reset-password" {
+		if name == "reset-password" || name == "accept" {
 			header.Set("Referrer-Policy", "no-referrer")
 			header.Set("Cache-Control", "no-store")
 		}
