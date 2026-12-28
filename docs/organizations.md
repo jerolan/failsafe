@@ -83,3 +83,15 @@ Releases can span teams. Creating a release with an existing version adds your p
 Each project keeps its own uploaded files, even when several projects use the same version, path or debug ID. A new upload replaces only the bindings of its target projects. The upgrade assigns old release files to the projects already on that version. Attaching a project later gives it no old files.
 
 Finish upgrading all replicas before closing membership. Older replicas cannot enforce team permissions. They can still accept uploads, but a shared release upload from an old replica has no identifiable target. Repeat it on an upgraded replica. Older debug ID bundles work only with open membership. If Organization shows a warning next to Open membership, re-upload those bundles for each project before closing membership.
+
+## Delete an organization
+
+Finish upgrading every replica first. Older servers can still grant access through memberships. In **Organization**, an owner types the current name and chooses **Delete organization**. The name and all previous addresses stay reserved until cleanup finishes.
+
+Access stops on the next request. Existing tabs must switch organizations. Sessions and personal tokens still work elsewhere. DSNs return 403, and uploads and invitations stop working. Alert checks and queued deliveries pause. Requests or messages already in flight may finish. Owners receive an email if SMTP is set up.
+
+For 24 hours, an owner can open **Organization** in another organization or go to the home page without any memberships and choose **Cancel deletion**. This restores access, DSNs, alerts and unexpired invitations. Events sent during the pause are lost. Normal retention and expiration still apply.
+
+After 24 hours, cleanup runs in batches and resumes after a restart. The archive collector removes retired files on its next pass. Keep archive storage connected. Operator audit IDs stay available.
+
+For the API, send `DELETE /api/0/organizations/{slug}/` with an `org:admin` token and `{"name":"Current name"}`. Success returns 204. An owner can cancel with `PUT` to the same address, `org:write` or `org:admin`, and `{"cancelDeletion":true}`.

@@ -110,3 +110,11 @@ PostgreSQL queues delivery with the account or invitation. The sender generates 
 Registration allows ten attempts per IP per hour. Login allows ten attempts per address per minute across all IPs. Replicas share these counters. By default the connection peer determines the IP, so users behind one proxy can share a registration limit. Forwarded headers are ignored.
 
 Only if your direct reverse proxy appends the actual client IP as the last `X-Forwarded-For` entry, set `TRUSTED_PROXY_CIDR` to its exclusive network (prefer a single `/32` or `/128`). This also applies to passkey starts. Restrict direct access to the app. Never trust a shared Docker gateway or a network that includes other clients. Leave this unset when the platform cannot guarantee the peer and header semantics. A missing or invalid final address falls back to the peer.
+
+## Close your account
+
+Sign in within the last three hours. In **Profile**, review the organizations you own. Select each organization you want to delete. If you are the only owner, appoint another owner first or select that organization. Only remaining owners can cancel a scheduled deletion. Make sure another active operator remains.
+
+Type your primary email and choose **Close account**. This is permanent. Failsafe removes your memberships, assignments, invitations you sent, credentials, addresses, password links, sessions and personal tokens. Comments and issue history keep your display name (your email if you had no name). Operator audit IDs remain. Remove saved passkeys from your devices separately.
+
+With a recent browser session, send `DELETE /api/0/users/me/` with `{"email":"you@example.org","organizations":["example"]}`. List only organizations to delete. Use `[]` to leave all shared organizations intact. Your numeric user ID also works. Success returns 204.

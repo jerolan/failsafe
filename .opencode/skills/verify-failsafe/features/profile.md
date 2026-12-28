@@ -30,3 +30,5 @@
 2. Confirm from the mailbox and reopen **Profile** in light mode and at 360 px in dark mode. Keep links out of screenshots.
 3. Request a password reset and sign in elsewhere. Choose **Make primary**. Check the old inbox for a notice, the other session for logout and the reset link for rejection. Remove the previous address. Sign in with the new one.
 4. Without SMTP, check the explanation in **Profile**. Run `e2e/tests/addresses.spec.ts` for concurrent confirmation on two replicas.
+
+With a disposable account, check **Close account** lists sole ownerships and refuses an unchecked sole ownership. Keep a second active operator. Select the disposable organization, type the primary email and close the account. Check login fails and a shared organization still shows both authors’ comments. Try closing the last operator and check the error.
