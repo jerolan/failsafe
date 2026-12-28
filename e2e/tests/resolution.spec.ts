@@ -118,11 +118,11 @@ test("single-project guard, mixed releases and plain resolution", async ({ serve
   expect(await listIssues(server, { cookie })).toHaveLength(2);
 });
 
-test("the published writer reopens and clears a release fix", async ({ database }) => {
+test("the published version and this one apply the same release rule", async ({ database }) => {
   const old = await Server.start(database, { image: process.env.FAILSAFE_PUBLISHED_IMAGE ?? "ghcr.io/jerolan/failsafe:main" });
   const session = await setUp(old);
   const project = await createProject(old, session);
-  const literal = () => event("shop@1").replace(/}\n$/, ',"fingerprint":["fixed"]}\n');
+  const literal = (release = "shop@1") => event(release).replace(/}\n$/, ',"fingerprint":["fixed"]}\n');
   await post(dsnFor(project, old), literal());
   expect(await database.sql("select value from issue_tags where key='release'")).toBe("shop@1");
   const server = await Server.start(database);
@@ -130,8 +130,13 @@ test("the published writer reopens and clears a release fix", async ({ database 
   expect((await fetch(`${server.url}/internal/issues`, {
     method: "PATCH", headers: session, body: JSON.stringify({ ids: [issue!.id], status: "resolved", statusDetails: { inNextRelease: true } }),
   })).status).toBe(204);
+  // The published version knows the rule since 2d1534b.
   await post(dsnFor(project, old), literal());
-  expect(await listIssues(server, session)).toMatchObject([{ id: issue!.id, status: "unresolved", event_count: 2 }]);
+  const { url } = server;
+  const read = async () => (await fetch(`${url}/internal/issues/${issue!.id}`, { headers: session })).json();
+  expect(await read()).toMatchObject({ status: "resolved", event_count: 2 });
+  await post(dsnFor(project, old), literal("shop@2"));
+  expect(await listIssues(server, session)).toMatchObject([{ id: issue!.id, status: "unresolved", event_count: 3 }]);
   expect(await database.sql("select count(*) from issue_resolutions")).toBe("0");
 });
 
