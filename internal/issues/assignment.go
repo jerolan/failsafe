@@ -72,10 +72,13 @@ func target(ctx context.Context, tx pgx.Tx, ids []int64, value string) (candidat
 		return candidate{}, nil
 	}
 	actor := identity.From(ctx)
+	// Migration 0036 copied organization slugs, including legacy numeric ones.
+	// Match public project lookup: an exact slug wins over an ID.
 	var c candidate
 	err := tx.QueryRow(ctx, `select member_id,team_id,actor from (`+eligible+`) choices
 		where (actor->>'type')||':'||(actor->>'id')=$4 or 'team:'||(actor->>'slug')=$4
-		or (member_id is not null and (actor->>'id'=$4 or lower(actor->>'email')=lower($4)))`,
+		or (member_id is not null and (actor->>'id'=$4 or lower(actor->>'email')=lower($4)))
+		order by ('team:'||(actor->>'slug')=$4) desc nulls last limit 1`,
 		ids, actor.Organization.ID, actor.OpenMembership, value).Scan(&c.member, &c.team, &c.actor)
 	if err == pgx.ErrNoRows {
 		return candidate{}, httpapi.Invalid("assignedTo", "Choose an active member or team with access to every selected project")
@@ -83,59 +86,33 @@ func target(ctx context.Context, tx pgx.Tx, ids []int64, value string) (candidat
 	return c, err
 }
 
-func (s *Service) assign(w http.ResponseWriter, r *http.Request, ids []int64, input json.RawMessage) error {
+// The caller holds the organization and issue locks through commit.
+func assign(ctx context.Context, tx pgx.Tx, ids []int64, input json.RawMessage) (*assignee, error) {
 	var value string
 	if json.Unmarshal(input, &value) != nil || !httpapi.IsText(value) {
-		return httpapi.Invalid("assignedTo", "Choose a member or team, or clear the assignment")
+		return nil, httpapi.Invalid("assignedTo", "Choose a member or team, or clear the assignment")
 	}
-	project, err := s.projectFilter(r)
-	if err != nil {
-		return err
-	}
-	ctx := r.Context()
 	actor := identity.From(ctx)
-	var result *assignee
-	err = pgx.BeginFunc(ctx, s.db, func(tx pgx.Tx) error {
-		if err := identity.LockAccess(ctx, tx, identity.WriteEvents); err != nil {
-			return err
-		}
-		if _, err := tx.Exec(ctx, lockForChange); err != nil {
-			return err
-		}
-		locked, err := tx.Exec(ctx, `select i.id from issues i join `+identity.Projects(ctx)+` p on p.id=i.project_id
-			where p.organization_id=$1 and i.id=any($2) and i.event_count>0 and ($3::bigint=0 or p.id=$3)
-			order by i.id for no key update of i for share of p`, actor.Organization.ID, ids, project)
-		if err != nil {
-			return err
-		}
-		if locked.RowsAffected() != int64(len(ids)) {
-			return httpapi.ErrNotFound
-		}
-		c, err := target(ctx, tx, ids, value)
-		if err != nil {
-			return err
-		}
-		if value == "" {
-			_, err = tx.Exec(ctx, `with changed as (delete from issue_assignments where issue_id=any($1) returning issue_id)
-				insert into assignment_activity(issue_id,actor_id,assignee) select issue_id,$2,'' from changed`, ids, actor.UserID)
-			return err
-		}
-		result = &c.actor
-		label := result.Email
-		if c.team != nil {
-			label = "#" + result.Slug
-		}
-		_, err = tx.Exec(ctx, `with changed as (
-			insert into issue_assignments as a (issue_id,member_id,team_id) select unnest($1::bigint[]),$2,$3
-			on conflict(issue_id) do update set member_id=excluded.member_id,team_id=excluded.team_id
-			where (a.member_id,a.team_id) is distinct from (excluded.member_id,excluded.team_id) returning issue_id)
-			insert into assignment_activity(issue_id,actor_id,assignee) select issue_id,$4,$5 from changed`, ids, c.member, c.team, actor.UserID, label)
-		return err
-	})
+	c, err := target(ctx, tx, ids, value)
 	if err != nil {
-		return err
+		return nil, err
 	}
-	return httpapi.Write(w, 200, map[string]any{"assignedTo": result})
+	if value == "" {
+		_, err = tx.Exec(ctx, `with changed as (delete from issue_assignments where issue_id=any($1) returning issue_id)
+			insert into assignment_activity(issue_id,actor_id,assignee) select issue_id,$2,'' from changed`, ids, actor.UserID)
+		return nil, err
+	}
+	result := &c.actor
+	label := result.Email
+	if c.team != nil {
+		label = "#" + result.Slug
+	}
+	_, err = tx.Exec(ctx, `with changed as (
+		insert into issue_assignments as a (issue_id,member_id,team_id) select unnest($1::bigint[]),$2,$3
+		on conflict(issue_id) do update set member_id=excluded.member_id,team_id=excluded.team_id
+		where (a.member_id,a.team_id) is distinct from (excluded.member_id,excluded.team_id) returning issue_id)
+		insert into assignment_activity(issue_id,actor_id,assignee) select issue_id,$4,$5 from changed`, ids, c.member, c.team, actor.UserID, label)
+	return result, err
 }
 
 type assignmentChange struct {

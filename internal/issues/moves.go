@@ -120,53 +120,56 @@ func issueIDs(r *http.Request) ([]int64, error) {
 	return slices.Compact(ids), nil
 }
 
+type issueUpdate struct {
+	Assign   json.RawMessage `json:"assignedTo"`
+	Merge    json.RawMessage `json:"merge"`
+	Status   string          `json:"status"`
+	Details  Resolution      `json:"statusDetails"`
+	assigned *assignee
+}
+
 func (s *Service) bulk(w http.ResponseWriter, r *http.Request) error {
 	ctx := r.Context()
 	ids, err := issueIDs(r)
 	if err != nil {
 		return err
 	}
-	var input struct {
-		Assign  json.RawMessage `json:"assignedTo"`
-		Merge   json.RawMessage `json:"merge"`
-		Status  string          `json:"status"`
-		Details Resolution      `json:"statusDetails"`
-	}
+	var input issueUpdate
 	if r.Method == "PUT" {
 		if err := httpapi.Read(w, r, &input); err != nil {
 			return err
-		}
-		if len(input.Assign) > 0 {
-			if len(input.Merge) > 0 || input.Status != "" || input.Details != (Resolution{}) {
-				return httpapi.Invalid("assignedTo", "Change the assignment separately from the status or merge")
-			}
-			return s.assign(w, r, ids, input.Assign)
 		}
 		if input.Status == "resolvedInNextRelease" {
 			input.Status = "resolved"
 			input.Details.InNextRelease = true
 		}
 		if len(input.Merge) > 0 {
-			if len(ids) < 2 || (string(input.Merge) != "true" && string(input.Merge) != "1") || input.Status != "" {
+			if len(ids) < 2 || (string(input.Merge) != "true" && string(input.Merge) != "1") || input.Status != "" || input.Details != (Resolution{}) {
 				return httpapi.Invalid("merge", "Select at least two issues to merge")
 			}
-		} else if !slices.Contains(statuses, input.Status) {
+		} else if !slices.Contains(statuses, input.Status) && (input.Status != "" || input.Assign == nil) {
 			return httpapi.Invalid("status", "Select a status or merge issues")
 		}
 	}
+	result := map[string]any{}
 	if r.Method == "PUT" && len(input.Merge) == 0 {
-		if err := s.setStatus(r, ids, input.Status, &input.Details); err != nil {
+		if err := s.update(r, ids, &input); err != nil {
 			return err
 		}
-		if input.Details != (Resolution{}) {
-			return httpapi.Write(w, 200, map[string]any{"status": input.Status, "statusDetails": input.Details})
+		if input.Status != "" {
+			result["status"] = input.Status
+			if input.Details != (Resolution{}) || input.Assign != nil {
+				result["statusDetails"] = input.Details
+			}
 		}
-		return httpapi.Write(w, 200, map[string]string{"status": input.Status})
+		if input.Assign != nil {
+			result["assignedTo"] = input.assigned
+		}
+		return httpapi.Write(w, 200, result)
 	}
-	var result any
 	err = s.route(r, ids, func(tx pgx.Tx, selected []Issue) error {
 		if r.Method == "DELETE" {
-			result = map[string]string{"status": "resolved"}
+			result["status"] = "resolved"
 			return retire(ctx, tx, ids, nil)
 		}
 		parent := selected[0]
@@ -177,7 +180,15 @@ func (s *Service) bulk(w http.ResponseWriter, r *http.Request) error {
 			}
 			children = append(children, child.ID)
 		}
-		result = map[string]int64{"merge": parent.ID}
+		if input.Assign != nil {
+			// route holds the exclusive writer lock across assignment and retirement.
+			actor, err := assign(ctx, tx, ids, input.Assign)
+			if err != nil {
+				return err
+			}
+			result["assignedTo"] = actor
+		}
+		result["merge"] = parent.ID
 		return retire(ctx, tx, children, &parent.ID)
 	})
 	if err != nil {
