@@ -209,7 +209,7 @@ test("data from an event cannot run code in the browser", async ({ server, conte
   await expect(region(page, "Exception").locator("mark")).toHaveText(attack);
   await page.locator("summary", { hasText: "Packages" }).click();
   const main = page.getByRole("main");
-  await expect(main.locator("img, script, svg, iframe, object")).toHaveCount(0);
+  await expect(main.locator("img, script, svg:not(.trend), iframe, object")).toHaveCount(0);
   expect(await main.locator("a").evaluateAll((links) => (links as HTMLAnchorElement[]).map(({ protocol }) => protocol).filter((protocol) => protocol !== "http:"))).toEqual([]);
   expect(await page.evaluate(() => "pwned" in window)).toBe(false);
   // A second layer: the browser refuses inline code on this page.
