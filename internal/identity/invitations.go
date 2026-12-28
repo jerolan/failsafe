@@ -4,7 +4,6 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"html"
 	"net/http"
 	"slices"
 	"strings"
@@ -12,7 +11,6 @@ import (
 
 	"github.com/jackc/pgx/v5"
 
-	"github.com/jerolan/failsafe/internal/email"
 	"github.com/jerolan/failsafe/internal/httpapi"
 )
 
@@ -85,7 +83,7 @@ func (s *Service) invite(w http.ResponseWriter, r *http.Request) error {
 				return httpapi.Fail(409, "An invitation is already pending.")
 			}
 			// GlitchTip resends with an empty teamRoles array. Preserve the grants.
-			target, token, err = editInvitation(ctx, tx, actor, role, id, inviteInput{Regenerate:true}, false)
+			target, token, err = s.editInvitation(ctx, tx, actor, role, id, inviteInput{Regenerate:true, SendInvite:input.SendInvite}, false)
 			return err
 		}
 		if !errors.Is(err, pgx.ErrNoRows) {
@@ -111,6 +109,9 @@ func (s *Service) invite(w http.ResponseWriter, r *http.Request) error {
 			return err
 		}
 		if err := inviteTeams(ctx, tx, org, id, input); err != nil {
+			return err
+		}
+		if err := s.queueInvitation(ctx, tx, id, input.SendInvite); err != nil {
 			return err
 		}
 		target, err = invitation(ctx, tx, org, id)
@@ -141,7 +142,7 @@ func inviteTeams(ctx context.Context, tx pgx.Tx, org, id int64, input inviteInpu
 	return err
 }
 
-func editInvitation(ctx context.Context, tx pgx.Tx, actor *Member, role string, id int64, input inviteInput, remove bool) (membership, string, error) {
+func (s *Service) editInvitation(ctx context.Context, tx pgx.Tx, actor *Member, role string, id int64, input inviteInput, remove bool) (membership, string, error) {
 	org := actor.Organization.ID
 	m, err := invitation(ctx, tx, org, id)
 	if errors.Is(err, pgx.ErrNoRows) {
@@ -181,6 +182,9 @@ func editInvitation(ctx context.Context, tx pgx.Tx, actor *Member, role string, 
 	if err != nil {
 		return m, "", err
 	}
+	if err := s.queueInvitation(ctx, tx, id, input.SendInvite); err != nil {
+		return m, "", err
+	}
 	m, err = invitation(ctx, tx, org, id)
 	return m, token, err
 }
@@ -192,14 +196,7 @@ func (s *Service) inviteResponse(w http.ResponseWriter, r *http.Request, m membe
 		link := s.publicURL + "/accept#" + token
 		result["inviteLink"], result["delivery"] = link, "copy"
 		if s.Mailer != nil && (send == nil || *send) {
-			subject := "Join " + actor.Organization.Name + " on Failsafe"
-			_, err := s.Mailer.Send(r.Context(), email.Message{ID: NewToken(), List: "invitations", To: m.Email, Subject: subject,
-				Text: subject + "\n\n" + link + "\n\nThis link expires in 30 days.",
-				HTML: `<p><a href="` + html.EscapeString(link) + `">` + html.EscapeString(subject) + `</a></p><p>This link expires in 30 days.</p>`})
-			result["delivery"] = "sent"
-			if err != nil {
-				result["delivery"] = "failed"
-			}
+			result["delivery"] = "queued"
 		}
 	}
 	return httpapi.Write(w, status, result)

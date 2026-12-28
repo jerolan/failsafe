@@ -27,6 +27,7 @@ type invitationRequest struct {
 }
 
 type offer struct {
+	mailed bool
 	id int64
 	org Organization
 	address, role, inviterRole string
@@ -34,12 +35,13 @@ type offer struct {
 
 func lookupOffer(ctx context.Context, db queryer, token, member string) (offer, error) {
 	var o offer
-	err := db.QueryRow(ctx, `select i.id, o.id, o.name, o.slug, i.email, i.role, m.role
+	err := db.QueryRow(ctx, `select i.token_hash<>$1, i.id, o.id, o.name, o.slug, i.email, i.role, m.role
 		from invitations i join organizations o on o.id=i.organization_id
 		join members m on m.id=i.inviter_id and m.organization_id=o.id
 		join users inviter on inviter.id=m.user_id and not inviter.suspended
-		where i.token_hash=$1 and ($2='' or i.id::text=$2) and i.expires_at>clock_timestamp()`, hashToken(token), member).
-		Scan(&o.id, &o.org.ID, &o.org.Name, &o.org.Slug, &o.address, &o.role, &o.inviterRole)
+		where (i.token_hash=$1 or exists(select from identity_mail proof where proof.invitation_id=i.id
+		and proof.copy_hash=i.token_hash and proof.email=i.email and proof.token_hash=$1 and proof.expires_at>clock_timestamp())) and ($2='' or i.id::text=$2) and i.expires_at>clock_timestamp()`, hashToken(token), member).
+		Scan(&o.mailed, &o.id, &o.org.ID, &o.org.Name, &o.org.Slug, &o.address, &o.role, &o.inviterRole)
 	if errors.Is(err, pgx.ErrNoRows) || (err == nil && !slices.Contains(assignable(o.inviterRole), o.role)) {
 		return o, invalidInvitation
 	}
@@ -119,12 +121,20 @@ func (s *Service) acceptInvitation(w http.ResponseWriter, r *http.Request) error
 				}
 				var address string
 				err = tx.QueryRow(ctx, `select u.id, u.email from users u join sessions s on s.user_id=u.id
-					where u.id=$1 and not u.suspended and s.token_hash=$2 and s.expires_at>clock_timestamp() for share of u,s`,
+					where u.id=$1 and not u.suspended and s.token_hash=$2 and s.expires_at>clock_timestamp() for update of u,s`,
 					actor.UserID, hashToken(cookie.Value)).Scan(&user, &address)
 				if errors.Is(err, pgx.ErrNoRows) || (err == nil && !matchesInvitation(address, o.address)) {
 					return httpapi.Fail(401, "Log in with the invited address to continue.")
 				}
 				if err != nil {
+					return err
+				}
+			}
+			if o.mailed {
+				if _, err := tx.Exec(ctx, `update users set email_confirmed=true where id=$1`, user); err != nil {
+					return err
+				}
+				if _, err := tx.Exec(ctx, `delete from identity_mail where user_id=$1 and email=$2`, user, o.address); err != nil {
 					return err
 				}
 			}

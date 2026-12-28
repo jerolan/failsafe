@@ -169,7 +169,7 @@ func (s *Service) changeMember(w http.ResponseWriter, r *http.Request) error {
 			if operator {
 				return httpapi.ErrNotFound
 			}
-			target, link, err = editInvitation(ctx, tx, actor, role, id, input, remove)
+			target, link, err = s.editInvitation(ctx, tx, actor, role, id, input, remove)
 			return err
 		}
 		if err != nil {
