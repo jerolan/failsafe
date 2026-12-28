@@ -319,7 +319,11 @@ test("upgrade the published image with its data", async ({ database, page }) => 
   expect(issues.map(i => i.status).sort()).toEqual(["ignored", "resolved"]);
   const before = await (await fetch(`${old.url}/internal/projects`, { headers })).json();
   const current = await Server.start(database);
-  expect(await (await fetch(`${current.url}/internal/projects`, { headers })).json()).toEqual(before);
+  // New fields can appear, but no old one changes. A project from before the
+  // scrubbing settings keeps its events as they are.
+  const scrubbing = { dataScrubber: false, scrubEmails: false, scrubIPAddresses: false };
+  expect(await (await fetch(`${current.url}/internal/projects`, { headers })).json())
+    .toMatchObject(before.map((project: object) => ({ ...scrubbing, ...project })));
   expect(await (await fetch(`${current.url}/internal/alert-rules`, { headers })).json()).toMatchObject([
     { name: "Worker failures", quantity: 100, minutes: 5, project: { slug: other.slug }, recipients: [{ address: "https://example.com/hook" }] },
   ]);
