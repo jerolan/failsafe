@@ -1134,3 +1134,23 @@ small .regression {
 .operator form label { display: grid; flex: 1; gap: 4px; min-width: 0; font-weight: 600; }
 .operator form input { width: 100%; min-width: 0; }
 .operator p[role="status"] { margin-bottom: .75rem; color: var(--muted); }
+
+.profile .alert-email {
+  padding: 16px;
+  background: var(--surface);
+  border: 1px solid var(--line);
+  border-radius: 8px;
+}
+
+.profile .alert-email h2 { margin-top: 0; }
+.alert-email > p { color: var(--muted); }
+.alert-email > label,
+.alert-email > .field {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding-top: 12px;
+  margin-top: 12px;
+  border-top: 1px solid var(--line);
+}
+.alert-email select { width: auto; margin-left: auto; }

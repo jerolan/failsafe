@@ -104,6 +104,8 @@ test("axe finds no accessibility problem on any screen", async ({ server, page, 
     const token = new URL(smtp.mails[0]!.mail.text!.match(/https?:\/\/\S+/)![0]).hash.slice(1);
     expect((await page.request.post(mail.url + "/internal/confirm-email", { data: { token } })).status()).toBe(204);
     await page.goto(mail.url + "/profile");
+    await expect(page.getByLabel("Email me by default")).toBeVisible();
+    found.push(...await check(page, "alert email"));
     await page.getByLabel("Additional email").fill("extra@example.com");
     await page.getByRole("button", { name: "Add address" }).click();
     await expect(page.getByRole("button", { name: "Resend confirmation" })).toBeVisible();

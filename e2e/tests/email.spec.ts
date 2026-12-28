@@ -3,7 +3,7 @@ import type { AddressInfo } from "node:net";
 import { setTimeout as sleep } from "node:timers/promises";
 import type { SMTPServerOptions } from "smtp-server";
 import { newId, post } from "../corpus.ts";
-import { createProject, type Database, docker, dsnFor, expect, listIssues, logIn, owner, type Project, Server, setUp, test, until } from "../harness.ts";
+import { createToken, createProject, type Database, docker, dsnFor, expect, listIssues, logIn, owner, type Project, Server, setUp, test, until } from "../harness.ts";
 import { Smtp } from "../smtp.ts";
 
 const envelope = (message: string, extra = {}) => {
@@ -248,6 +248,13 @@ test("without an SMTP server, Failsafe works and explains that email is not conf
   const response = await call(server, cookie, "/alert-tests", "POST", { project: project.slug, ...email("ana@example.com") });
   expect([response.status, await response.json()]).toEqual([400, { detail: problem, field: "recipients" }]);
 
+  await page.goto(server.url + "/profile");
+  await expect(page.getByText(/no email will leave/)).toBeVisible();
+  await page.getByLabel("Email me by default").uncheck();
+  await expect(page.getByText("Alert email saved")).toBeVisible();
+  await page.reload();
+  await expect(page.getByLabel("Email me by default")).not.toBeChecked();
+
   // The operator removed the settings after a member made this rule.
   const rule = await database.sql("insert into alert_rules (project_id, name, quantity, minutes, environments) select id, 'Rule', 1, 1, '{}' from projects returning id");
   await database.sql(`insert into alert_recipients (rule_id, kind, address, tags) values (${rule}, 'email', 'ana@example.com', '{}')`);
@@ -281,4 +288,80 @@ test("settings and addresses for email that are not valid are refused", async ({
   expect(smtp.mails[0]!.to).toEqual(["ana@example.com"]);
   expect(smtp.mails[0]!.mail.bcc).toBeUndefined();
   await stop();
+});
+
+test("team alert email follows the project override and uses one private message", async ({ database, context, page }) => {
+  test.slow();
+  const { smtp, server, stop } = await start(database);
+  try {
+    const cookie = await logIn(server, context);
+    const project = await createProject(server, { cookie });
+    const path = `${server.url}/api/0/users/me/notifications/`;
+    const settings = (suffix = "", body?: unknown) => fetch(path + suffix, { headers: { cookie }, method: body ? "PUT" : "GET", body: JSON.stringify(body) });
+    expect((await settings()).status).toBe(200);
+    expect(await (await settings()).json()).toEqual({ subscribeByDefault: true });
+    await page.goto(server.url + "/profile");
+    await page.getByLabel("Email me by default").uncheck();
+    await expect.poll(async () => (await settings()).json()).toEqual({ subscribeByDefault: false });
+    await page.getByLabel("Shop", { exact: true }).selectOption("1");
+    await expect.poll(async () => Object.values(await (await settings("alerts/")).json())).toEqual([1]);
+    if (process.env.ALERT_EVIDENCE) {
+      for (const [colorScheme, width] of [["light", 1280], ["dark", 360]] as const) {
+        await page.emulateMedia({ colorScheme });
+        await page.setViewportSize({ width, height: 820 });
+        await page.getByRole("heading", { name: "Alert email" }).evaluate(el => el.scrollIntoView({ block: "center" }));
+        await page.screenshot({ path: `../.tmp/evidence/${colorScheme}.png` });
+      }
+    }
+    const token = await createToken(server, { cookie }, ["project:admin", "team:admin"]);
+    const grant = (path: string, body?: unknown) => fetch(`${server.url}/api/0/${path}/`, { method: "POST", headers: { authorization: `Bearer ${token}` }, body: JSON.stringify(body) });
+    expect((await grant("organizations/acme/teams", { slug: "second" })).status).toBe(201);
+    expect((await grant("projects/acme/shop/teams/second")).status).toBe(201);
+    await page.goto(server.url + "/alerts/new");
+    await page.getByLabel("Name").fill("Team alerts");
+    await page.getByRole("button", { name: "Add team members" }).click();
+    await page.getByRole("group", { name: "Email", exact: true }).getByRole("button", { name: "Remove" }).click();
+    await page.getByRole("button", { name: "Create rule" }).click();
+    await expect(page.getByRole("heading", { name: "Team alerts" })).toBeVisible();
+    await post(dsnFor(project, server), envelope("Team issue"));
+    await until("team email", async () => smtp.mails.length > 0);
+    expect(smtp.mails.map(m => m.to)).toEqual([[owner.email]]);
+    expect(smtp.mails[0]!.mail.text).toContain("/profile");
+  } finally { await stop(); }
+});
+
+
+test("a team retry skips a departed member and leaves fixed recipients alone", async ({ database }) => {
+  const { smtp, server, stop } = await start(database);
+  try {
+    const { cookie } = await setUp(server);
+    const project = await createProject(server, { cookie });
+    const rule = await addRule(server, cookie, project, [email("fixed@example.com"), { kind: "members", address: "" }]);
+    smtp.refuse = to => to === owner.email ? 451 : undefined;
+    await post(dsnFor(project, server), envelope("First failure"));
+    await until("only the team delivery needs a retry", async () => (await results(server, cookie, rule))[0]?.some(d => d.open && d.attempts === 1 && !!d.problem) ?? false);
+    const token = await createToken(server, { cookie }, ["team:admin"]);
+    expect((await fetch(server.url + "/api/0/organizations/acme/members/me/teams/acme/", { method: "DELETE", headers: { authorization: `Bearer ${token}` } })).status).toBe(200);
+    smtp.refuse = () => undefined;
+    await database.sql("update member_alert_queue set due=now()");
+    await expect.poll(async () => (await results(server, cookie, rule))[0]).toEqual([{ address: "fixed@example.com", attempts: 1, open: false, delivered: true, problem: "" }]);
+    expect(smtp.recipients()).toEqual(["fixed@example.com"]);
+  } finally { await stop(); }
+});
+
+test("a fixed address survives the notification upgrade", async ({ database }) => {
+  test.slow();
+  const smtp = await Smtp.start();
+  try {
+    // Last published build before team delivery.
+    const old = await Server.start(database, { ...smtp.options(), image: "ghcr.io/jerolan/failsafe:1ee7f9be2d55ca0499fbfd9877ca50118592df14" });
+    const { cookie } = await setUp(old);
+    const project = await createProject(old, { cookie });
+    const rule = await addRule(old, cookie, project, [email(owner.email)]);
+    const server = await Server.start(database, smtp.options());
+    await post(dsnFor(project, server), envelope("After upgrade"));
+    await until("existing alert arrives", async () => smtp.mails.length > 0);
+    await expect.poll(async () => (await results(server, cookie, rule))[0]).toEqual([{ address: owner.email, attempts: 1, open: false, delivered: true, problem: "" }]);
+    expect(smtp.recipients()).toEqual([owner.email]);
+  } finally { await smtp.stop(); }
 });
