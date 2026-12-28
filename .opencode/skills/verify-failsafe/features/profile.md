@@ -34,3 +34,7 @@
 ## Team alert email
 
 In Profile, clear **Email me by default** and set one project to **On**. Reload and check both settings. In Alerts, create a rule with **Add team members** and remove the fixed address. Send a new error. Check that each subscribed team member receives a separate message with a Profile link. Add the same address as a fixed recipient and send another new error. Expect one message. Without SMTP, Profile still saves both settings and explains why no email leaves.
+
+## Close account
+
+With a disposable account, check **Close account** lists sole ownerships and refuses an unchecked sole ownership. Keep a second active operator. Select the disposable organization, type the primary email and close the account. Check login fails and a shared organization still shows both authors’ comments. Try closing the last operator and check the error.

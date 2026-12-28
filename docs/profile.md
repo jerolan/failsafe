@@ -122,3 +122,11 @@ A fixed address always gets its own message, even if its owner turns off team al
 Recent alerts shows each team delivery by member number. Retries check membership, team access, suspension and preferences again. An ineligible delivery leaves the queue. If the server stops after SMTP accepts a message but before Failsafe saves the result, the retry may repeat the message with the same Message-ID.
 
 With a browser session, GET or PUT `/api/0/users/me/notifications/` with `{"subscribeByDefault":true}`. GET `/api/0/users/me/notifications/alerts/` lists overrides by project ID. PUT one entry such as `{"42":0}` (1 on, 0 off, -1 remove). Success returns 204.
+
+## Close your account
+
+Sign in within the last three hours. In **Profile**, review the organizations you own. Select each organization you want to delete. If you are the only owner, appoint another owner first or select that organization. Only remaining owners can cancel a scheduled deletion. Make sure another active operator remains.
+
+Type your primary email and choose **Close account**. This is permanent. Failsafe removes your memberships, assignments, invitations you sent, credentials, addresses, password links, sessions and personal tokens. Comments and issue history keep your display name (your email if you had no name). Operator audit IDs remain. Remove saved passkeys from your devices separately.
+
+With a recent browser session, send `DELETE /api/0/users/me/` with `{"email":"you@example.org","organizations":["example"]}`. List only organizations to delete. Use `[]` to leave all shared organizations intact. Your numeric user ID also works. Success returns 204.

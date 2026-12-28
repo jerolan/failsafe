@@ -30,3 +30,5 @@ PostgreSQL records successful changes in `operator_audit` in the same transactio
 select occurred_at, actor_id, action, target_id, organization_id
 from operator_audit order by id desc limit 50;
 ```
+
+An operator can close their account only while another active operator remains. Promote a replacement first. Drain older replicas before using account or organization deletion. Closed accounts cannot be restored.

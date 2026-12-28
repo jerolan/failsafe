@@ -128,5 +128,9 @@ test("organization creation and switching work in both looks", async ({ database
   }
   await expect(page.getByLabel("Switch organization")).toHaveValue("gamma");
   found.push(...await check(page, "organization settings and switcher"));
+  await page.getByLabel("Type Gamma to confirm").fill("Gamma");
+  await page.getByRole("button", { name: "Delete organization" }).click();
+  await expect(page.getByRole("button", { name: "Cancel deletion" })).toBeVisible();
+  found.push(...await check(page, "pending organization"));
   expect(found).toEqual([]);
 });

@@ -59,9 +59,16 @@ func (s *Service) saveOrganization(w http.ResponseWriter, r *http.Request) error
 	var input struct {
 		Name, Slug *string
 		OpenMembership *bool
+		CancelDeletion bool
 	}
 	if err := httpapi.Read(w, r, &input); err != nil {
 		return err
+	}
+	if input.CancelDeletion {
+		if create || m.Role != "owner" {
+			return httpapi.Fail(403, "Only an owner can cancel deletion")
+		}
+		return s.changeDeletion(w, r, m.Organization.Name, true)
 	}
 	ctx := r.Context()
 	var result map[string]any
@@ -85,7 +92,7 @@ func (s *Service) saveOrganization(w http.ResponseWriter, r *http.Request) error
 			}
 		}
 		if !create {
-			err := tx.QueryRow(ctx, `select id, name, slug from organizations where id = $1 for update`, m.Organization.ID).Scan(&o.ID, &o.Name, &o.Slug)
+			err := tx.QueryRow(ctx, `select id, name, slug from organizations where id = $1 and delete_after is null for update`, m.Organization.ID).Scan(&o.ID, &o.Name, &o.Slug)
 			if errors.Is(err, pgx.ErrNoRows) {
 				return httpapi.ErrNotFound
 			}

@@ -22,6 +22,8 @@ function changes() {
     add("DELETE", path + "/source-links/{mapping}", "admin");
     add("PUT", path + (path === project ? "/environments/{environment}" : "/environments"), "admin");
   }
+  add("DELETE", "/api/0/users/{account}");
+  for (const path of ["/internal/organization", org]) add("DELETE", path, "owner");
   add("POST", "/internal/projects", "admin");
   add("PUT", "/internal/limits", "admin");
   for (const path of ["/internal/organization", org]) add("PUT", path, "manager");
@@ -93,7 +95,7 @@ test("every mutation checks the current role before decoding or looking up a mis
   expect([...routes.keys()].sort()).toEqual([...new Set(registered.trim().split(/\r?\n/).filter(r => !r.startsWith("GET ")))].sort());
   const server = await Server.start(database, { env: { ENABLE_ORGANIZATION_CREATION: "true", ENABLE_USER_REGISTRATION: "true" } });
   const session = await setUp(server);
-  const token = await createToken(server, session, ["team:admin", "project:admin", "project:releases", "member:admin", "event:admin", "org:write"]);
+  const token = await createToken(server, session, ["team:admin", "project:admin", "project:releases", "member:admin", "event:admin", "org:write", "org:admin"]);
   const roles = ["member", "admin", "manager", "owner"];
   const baseline = new Map<string, number>();
   for (const role of [...roles].reverse()) {

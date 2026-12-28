@@ -55,7 +55,7 @@ func (s *Service) directory(w http.ResponseWriter, r *http.Request) error {
 		where id>$1 and ($2='' or strpos(lower(email),lower($2))>0 or strpos(lower(name),lower($2))>0)`
 	if r.URL.Path == "/internal/operator/organizations" {
 		query = `select id::text, name, slug from organizations
-			where id>$1 and ($2='' or strpos(lower(slug),lower($2))>0 or strpos(lower(name),lower($2))>0)`
+			where delete_after is null and id>$1 and ($2='' or strpos(lower(slug),lower($2))>0 or strpos(lower(name),lower($2))>0)`
 	}
 	rows, err := s.db.Query(r.Context(), query+" order by id::bigint limit 51", after, q)
 	if err != nil {
@@ -195,7 +195,7 @@ func (s *Service) operatorMembers(w http.ResponseWriter, r *http.Request) error 
 		return httpapi.ErrNotFound
 	}
 	err = s.db.QueryRow(r.Context(), `select o.id,o.name,o.slug,coalesce(m.id,0) from organizations o left join members m
-		on m.organization_id=o.id and m.user_id=$2 where o.id=$1`, org, actor.UserID).Scan(&actor.Organization.ID, &actor.Organization.Name, &actor.Organization.Slug, &actor.ID)
+		on m.organization_id=o.id and m.user_id=$2 where o.id=$1 and o.delete_after is null`, org, actor.UserID).Scan(&actor.Organization.ID, &actor.Organization.Name, &actor.Organization.Slug, &actor.ID)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return httpapi.ErrNotFound
 	}

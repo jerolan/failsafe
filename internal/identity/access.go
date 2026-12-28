@@ -37,7 +37,7 @@ func Projects(ctx context.Context) string {
 // role and team changes all take the same organization row exclusively first.
 func LockAccess(ctx context.Context, tx pgx.Tx, scope string) error {
 	actor := From(ctx)
-	err := tx.QueryRow(ctx, "select open_membership from organizations where id=$1 for share", actor.Organization.ID).Scan(&actor.OpenMembership)
+	err := tx.QueryRow(ctx, "select open_membership from organizations where id=$1 and delete_after is null for share", actor.Organization.ID).Scan(&actor.OpenMembership)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return httpapi.ErrNotFound
 	}
