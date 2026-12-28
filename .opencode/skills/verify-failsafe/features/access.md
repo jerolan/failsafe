@@ -30,3 +30,11 @@ Automated proof: `cd e2e && npx playwright test access`.
 - A session ends after 30 days.
 - Correct logins count toward the limit too.
 - Cookies need HTTPS when `FAILSAFE_URL` starts with `https://`.
+
+## Organization login
+
+1. Start a disposable instance with `FAILSAFE_MFA_KEY` set. Sign in as an owner and open Organization.
+2. Add a Google provider with disposable credentials. Verify the callback has a numeric suffix and the secret disappears. Register the callback with the provider before testing login.
+3. Open `/login/acme` in a fresh browser. Check that the provider appears there and stays off `/login`. Check the layout at 360 px in dark mode and on desktop in light mode.
+4. With a real test provider, sign in and verify the organization is the only destination, the sidebar says read-only and Profile and API tokens are absent. Test an explicitly connected member with a local second factor too.
+5. Remove the provider from the owner's browser. Reload the other session and verify access has ended. Compare `/login/acme` with `/login/missing`.

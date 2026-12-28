@@ -50,6 +50,7 @@ export interface Session {
 }
 
 export interface Member {
+  scoped?: boolean;
   openID?: string;
   passwordless?: boolean;
   connected?: boolean;

@@ -31,17 +31,18 @@ export function Shell({ member, organizations }: { member: Member; organizations
           <NavLink to="/issues">Issues</NavLink>
           <NavLink to="/feedback">Feedback</NavLink>
           <NavLink to="/projects">Projects</NavLink>
-          <NavLink to="/alerts">Alerts</NavLink>
+          {!member.scoped && <NavLink to="/alerts">Alerts</NavLink>}
           <NavLink to="/releases">Releases</NavLink>
           <NavLink to="/usage">Usage</NavLink>
           <NavLink to="/organization">Organization</NavLink>
-          <NavLink to="/teams">Teams</NavLink>
-          <NavLink to="/members">Members</NavLink>
+          {!member.scoped && <NavLink to="/teams">Teams</NavLink>}
+          {!member.scoped && <NavLink to="/members">Members</NavLink>}
           {member.operator && <a href="/operator">Operator</a>}
-          <NavLink to="/profile">Profile</NavLink>
-          <NavLink to="/tokens">API tokens</NavLink>
+          {!member.scoped && <NavLink to="/profile">Profile</NavLink>}
+          {!member.scoped && <NavLink to="/tokens">API tokens</NavLink>}
         </nav>
         <div className="account">
+          {member.scoped && <small>Read-only organization login</small>}
           <span title={member.email}>{member.name || member.email}</span>
           <button className="link" onClick={() => logout.mutate()} disabled={logout.isPending}>
             Log out

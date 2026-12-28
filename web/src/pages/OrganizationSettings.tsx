@@ -1,3 +1,4 @@
+import { OrganizationProviders } from "./OrganizationLogin";
 import { EmailStatus } from "./Registration";
 import { api, type Session } from "../api";
 import { ErrorMessage } from "../components/feedback";
@@ -30,6 +31,7 @@ export function OrganizationSettings({ session }: { session: Session }) {
       {pending}
       <p>{org.name} · {member.role}</p>
       {member.scopes.includes("org:write") && <OrganizationForm legacy={member.legacyDebugIDs} open={member.openMembership} organization={org} />}
+      <OrganizationProviders member={member} />
       {session.canCreate && <OrganizationForm />}
     {member.role === "owner" && <Deletion organization={org} />}
     </div>

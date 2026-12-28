@@ -63,6 +63,7 @@ export function Login({ keyOrigin, registration, mail, openID, invitation }: { o
         {device.active && <button type="button" onClick={device.cancel}>Cancel</button>}
         {keyLogin.formError && <ErrorMessage error={keyLogin.formError} />}
       </form>)}
+      {!openID && params.get("oidc") === "failed" && <p role="alert">Organization login failed. Try your usual login or contact your manager.</p>}
       {openID && !pending && <OpenID invitation={invitation} />}
       {!pending && (mail ? <button onClick={() => setRecover(true)}>Forgot password?</button> :
         <p>Forgot your password? Ask the server operator to verify your identity and run the <code>password-link</code> command in the Failsafe container.</p>)}
