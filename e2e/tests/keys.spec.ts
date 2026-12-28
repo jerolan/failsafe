@@ -107,7 +107,7 @@ test("two named keys, password plus key, passkey and last removal", async ({ pag
   await expect(page.getByRole("link", { name: "Download recovery codes" })).toBeVisible();
   await click("Done");
   await cdp.send("WebAuthn.setAutomaticPresenceSimulation", { authenticatorId, enabled: false });
-  await addDevice(cdp, false);
+  const spare = await addDevice(cdp, false);
   await page.getByLabel("Key name", { exact: true }).fill("Spare");
   await click("Add security key");
   await expect(page.getByRole("button", { name: "Remove Spare" })).toBeVisible();
@@ -125,6 +125,9 @@ test("two named keys, password plus key, passkey and last removal", async ({ pag
   await expect(page.getByRole("button", { name: "Remove USB" })).toHaveCount(0);
   await expect(page.getByText(/10 recovery codes left/)).toBeVisible();
   await context.clearCookies(); await page.reload();
+  // The user touches only the passkey. A touch on the spare key, which cannot
+  // verify a user, would end the prompt.
+  await cdp.send("WebAuthn.setAutomaticPresenceSimulation", { authenticatorId: spare, enabled: false });
   await cdp.send("WebAuthn.setAutomaticPresenceSimulation", { authenticatorId, enabled: true });
   await click("Log in with a passkey");
   await click("Remove Personal"); await click("Confirm removal");
