@@ -11,7 +11,7 @@ interface Team {
   memberCount: number;
   projects: { slug: string; name: string }[];
 }
-interface Person { id: string; email: string; teams: string[]; isMe: boolean }
+interface Person { pending: boolean; id: string; email: string; teams: string[]; isMe: boolean }
 
 export const teamsQuery = {
   queryKey: ["teams"], queryFn: ({ signal }: { signal: AbortSignal }) => api<Team[]>("/teams", { signal }),
@@ -86,7 +86,7 @@ function TeamPage({ team, edit }: { team: Team; edit: boolean }) {
   if (!people.data || !projects.data) return <Loading />;
   return <div className="sections">
     <header><Link to="/teams">Teams</Link><h1>#{slug}</h1></header>
-    <section><h2>Members</h2><ul className="cards members">{people.data.map(person => {
+    <section><h2>Members</h2><ul className="cards members">{people.data.filter(person => !person.pending).map(person => {
       const joined = person.teams.includes(slug);
       if (!joined && !edit) return null;
       return <li key={person.id}><strong>{person.email}</strong>{edit && (!joined || team.isMember || actor.scopes.includes("org:write")) && <Action path={`/members/${person.id}/teams/${slug}`} remove={joined} label={`${joined ? "Remove" : "Add"} ${person.email}`} />}</li>;

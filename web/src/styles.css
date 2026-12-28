@@ -415,6 +415,22 @@ form {
   list-style: none;
 }
 
+.invite-form {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 12px;
+  max-width: 400px;
+  margin-bottom: 24px;
+  overflow-wrap: anywhere;
+}
+
+.invite-form fieldset {
+  display: grid;
+  min-width: 0;
+  gap: 6px;
+  border: 1px solid var(--line);
+}
+
 .cards.members li {
   align-content: start;
   grid-template-columns: minmax(0, 1fr);
