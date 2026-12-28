@@ -347,6 +347,8 @@ test("unlike GlitchTip 7, release updates replace ordered history and keep deplo
   expect((await call("repos/", "POST", repo)).status).toBe(201);
   expect((await call("repos/", "POST", repo)).status).toBe(409);
   expect(await (await call("repos/")).json()).toMatchObject([repo]);
+  expect(await (await call("repos/?query=SHOP")).json()).toMatchObject([repo]);
+  expect(await (await call("repos/?query=missing")).json()).toEqual([]);
   const release = "releases/v1/";
   const older = { id: "aaa", repository: repo.name, timestamp: "2025-02-01T00:00:00Z" };
   const newer = { ...older, id: "bbb", timestamp: "2025-03-01T00:00:00Z", message: "Checkout", author_name: "Sam", author_email: "sam@example.org", patch_set: [{ type: "M", path: "cart.js" }] };

@@ -45,7 +45,7 @@ for (const version of ["1", "2", "4"] as const) {
     }
     expect(await get()).toMatchObject({ deployCount: 1, lastDeploy: { name: "Checkout" } });
     await run("releases", "archive", release);
-    await post(dsnFor(shop, server), `{}\n{"type":"event"}\n${JSON.stringify({ event_id: newId(), message: "Payment failed", release })}\n`);
+    expect((await post(dsnFor(shop, server), `{}\n{"type":"event"}\n${JSON.stringify({ event_id: newId(), message: "Payment failed", release })}\n`)).status).toBe(200);
     await run("releases", "new", release);
     expect(await get()).toMatchObject({ status: "archived" });
     await run("releases", "restore", release);
@@ -60,13 +60,9 @@ for (const version of ["1", "2", "4"] as const) {
     await expect(page.getByText("Validate delivery address")).toBeVisible();
     const files = await get("files/") as { name: string }[];
     expect(files.length).toBeGreaterThan(1);
-    if (process.env.EVIDENCE && version === "4") {
-      await page.setViewportSize({ width: 1280, height: 720 });
-      await page.screenshot({ path: `${process.env.EVIDENCE}/t530-release.png` });
-    }
+    await expect(page.getByRole("button", { name: /Delete file/ })).toHaveCount(files.length);
     await page.getByRole("button", { name: "Archive" }).press("Enter");
     await expect(page.getByRole("button", { name: "Restore" })).toBeVisible();
-    if (process.env.EVIDENCE && version === "4") await page.screenshot({ path: `${process.env.EVIDENCE}/t530-archived.png` });
     await page.goto(`${server.url}/releases`);
     await expect(page.getByRole("link", { name: "shop@1.2" })).toBeVisible();
     await expect(page.getByRole("link", { name: release })).toBeHidden();
@@ -82,7 +78,7 @@ for (const version of ["1", "2", "4"] as const) {
     await expect(page.getByRole("button", { name: /Delete file/ })).toHaveCount(files.length - 1);
     if (version !== "4") {
       expect(await run("releases", "files", release, "list")).toContain(files[1]!.name);
-      await run("releases", "files", release, "delete", "--all");
+      await run("releases", "files", release, "delete", ...files.slice(1).map((file) => file.name));
       expect(await get("files/")).toEqual([]);
     }
     expect(await get("../shop@1.2/files/")).toHaveLength(files.length);

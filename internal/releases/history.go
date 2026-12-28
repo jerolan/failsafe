@@ -238,8 +238,10 @@ func (s *Service) repository(w http.ResponseWriter, r *http.Request) error {
 	return httpapi.Write(w, http.StatusCreated, result)
 }
 
-const deployQuery = `select json_build_object('id', d.id::text, 'name', d.name, 'url', d.url,
-	'environment', d.environment, 'dateStarted', d.started_at, 'dateFinished', d.finished_at) from deploys d`
+const deployJSON = `json_build_object('id', d.id::text, 'name', d.name, 'url', d.url,
+	'environment', d.environment, 'dateStarted', d.started_at, 'dateFinished', d.finished_at)`
+
+const deployQuery = `select ` + deployJSON + ` from deploys d`
 
 func (s *Service) deploy(w http.ResponseWriter, r *http.Request) error {
 	release, err := s.find(r)
@@ -286,7 +288,7 @@ func (s *Service) deploy(w http.ResponseWriter, r *http.Request) error {
 		insert into deploy_projects (deploy_id, project_id)
 		select d.id, p.id from added d join release_projects rp on d.release_id = rp.release_id
 		join active_projects p on p.id = rp.project_id where $7::text[] is null or p.slug = any($7)
-	) `+strings.Replace(deployQuery, "from deploys", "from added", 1),
+	) select `+deployJSON+` from added d`,
 		release.ID, in.Environment, in.Name, in.URL, in.DateStarted, in.DateFinished, []string(in.Projects)).Scan(&result)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return httpapi.ErrNotFound

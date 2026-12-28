@@ -31,7 +31,12 @@ func (s *Service) deploys(w http.ResponseWriter, r *http.Request) error {
 }
 
 func (s *Service) repositories(w http.ResponseWriter, r *http.Request) error {
-	return s.collection(w, r, "select "+repoJSON+" from repositories b where b.organization_id = $1 order by b.name")
+	query := r.URL.Query().Get("query")
+	if !text(query, 255) {
+		return httpapi.Invalid("query", "Use up to 255 characters")
+	}
+	return s.collection(w, r, "select "+repoJSON+` from repositories b
+		where b.organization_id = $1 and strpos(lower(b.name), lower($4)) > 0 order by b.name`, query)
 }
 
 func (s *Service) issues(w http.ResponseWriter, r *http.Request) error {
@@ -40,7 +45,7 @@ func (s *Service) issues(w http.ResponseWriter, r *http.Request) error {
 		where i.first_release_id = $1 order by i.id desc`)
 }
 
-func (s *Service) collection(w http.ResponseWriter, r *http.Request, query string) error {
+func (s *Service) collection(w http.ResponseWriter, r *http.Request, query string, filters ...any) error {
 	id := identity.From(r.Context()).Organization.ID
 	if r.PathValue("version") != "" {
 		release, err := s.find(r)
@@ -63,7 +68,8 @@ func (s *Service) collection(w http.ResponseWriter, r *http.Request, query strin
 			return httpapi.Invalid("cursor", "Invalid page cursor")
 		}
 	}
-	rows, err := s.db.Query(r.Context(), query+" limit $2 offset $3", id, size+1, cursor)
+	args := append([]any{id, size + 1, cursor}, filters...)
+	rows, err := s.db.Query(r.Context(), query+" limit $2 offset $3", args...)
 	if err != nil {
 		return err
 	}
@@ -91,7 +97,13 @@ const fileQuery = `select json_build_object('id', ` + fileKey + `, 'name', n.nam
 	from source_names n join source_files f on n.file_id = f.id where n.release_id = $1`
 
 func (s *Service) files(w http.ResponseWriter, r *http.Request) error {
-	return s.collection(w, r, fileQuery+" order by n.dist, n.name")
+	q := r.URL.Query()
+	if !text(q.Get("query"), 4096) || !text(q.Get("checksum"), 40) {
+		return httpapi.Invalid("query", "Check the file name or checksum")
+	}
+	return s.collection(w, r, fileQuery+`
+		and strpos(lower(n.name), lower($4)) > 0 and ($5 = '' or encode(f.sha1,'hex') = $5)
+		order by n.dist, n.name`, q.Get("query"), q.Get("checksum"))
 }
 
 func (s *Service) file(w http.ResponseWriter, r *http.Request) error {
