@@ -97,13 +97,14 @@ test("a verified day survives crashes, retries, late delivery and removal of the
 for (const target of ["project", "organization"]) test(`S3 archive signs writes, reads and deletes of the ${target}`, async ({ database, server }) => {
   test.skip(!process.env.ARCHIVE_MINIO_IMAGE, "set ARCHIVE_MINIO_IMAGE to a MinIO image");
   const run = process.env.E2E_RUN!;
-  const name = `${run}-minio`;
+  const name = `${run}-minio-${target}`;
+  const host = `${target}.objects.test`;
   const dir = await mkdtemp(`${tmpdir()}/failsafe-e2e-s3-`);
   const secret = newId();
   try {
     await mkdir(`${dir}/cold`);
     await docker("run", "-d", "--name", name, "--label", `failsafe-e2e=${run}`, "--network", run,
-      "--network-alias", "objects.test", "--network-alias", "cold.objects.test", "-e", "MINIO_DOMAIN=objects.test",
+      "--network-alias", host, "--network-alias", `cold.${host}`, "-e", `MINIO_DOMAIN=${host}`,
       "-e", "MINIO_ROOT_USER=operator", "-e", `MINIO_ROOT_PASSWORD=${secret}`, "--user", `${process.getuid!()}:${process.getgid!()}`,
       "-v", `${dir}:/data`, "--entrypoint", "minio", process.env.ARCHIVE_MINIO_IMAGE!, "server", "/data").catch(() => {
         throw new Error("Cannot start the MinIO test container");
@@ -116,7 +117,7 @@ for (const target of ["project", "organization"]) test(`S3 archive signs writes,
     await server.kill();
     await age(database);
     const settings = {
-      ARCHIVE_DAYS: "1", ARCHIVE_S3_ENDPOINT: "http://objects.test:9000", ARCHIVE_S3_REGION: "us-east-1",
+      ARCHIVE_DAYS: "1", ARCHIVE_S3_ENDPOINT: `http://${host}:9000`, ARCHIVE_S3_REGION: "us-east-1",
       ARCHIVE_S3_BUCKET: "cold", ARCHIVE_S3_PREFIX: "tenant/events", ARCHIVE_S3_ACCESS_KEY: "operator", ARCHIVE_S3_SECRET_KEY: secret,
     };
     await until("MinIO", async () => (await docker("logs", name)).includes("API:") || (await readdir(dir)).includes(".minio.sys"));
