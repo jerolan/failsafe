@@ -59,13 +59,13 @@ The current behavior of Sentry decides how each feature behaves. Where it differ
 | Content Security Policy reports | published | [reports](../e2e/tests/csp.spec.ts) |
 | Scrub personal data and hide IP addresses | published | [settings](../e2e/tests/projects.spec.ts), [rules](../internal/privacy) |
 | Project environments: show and hide | pending | |
-| Rate limits and event quotas | pending | |
+| Rate limits and event quotas | verified | [limits](../e2e/tests/limits.spec.ts) |
 | Usage statistics | published | [usage](../e2e/tests/trends.spec.ts) |
 | Chat webhook formats for alerts | published | [chat](../e2e/tests/chat.spec.ts), [formats](../internal/alerts/chat_test.go) |
 | Link stack frames to source code | pending | |
 | Archive old events to external storage | pending | |
 | Deploys, commits, repositories, release files, and archived releases | published | [deploys](../e2e/tests/deploys.spec.ts), [files](../e2e/tests/sourcemaps.spec.ts) |
-| Commits that belong to an issue | pending | |
+| Commits that belong to an issue | verified | [commits](../e2e/tests/commits.spec.ts), [CLI](../e2e/tests/deploys.spec.ts) |
 
 ## 3. People and access
 
