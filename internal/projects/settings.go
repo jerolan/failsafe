@@ -69,7 +69,18 @@ func validName(name string) bool {
 }
 
 func (s *Service) update(w http.ResponseWriter, r *http.Request, id int64) error {
-	var in struct{ Name, Slug, Platform *string }
+	type changes struct {
+		DataScrubber         *bool     `json:"dataScrubber,omitempty"`
+		DataScrubberDefaults *bool     `json:"dataScrubberDefaults,omitempty"`
+		SafeFields           *[]string `json:"safeFields,omitempty"`
+		SensitiveFields      *[]string `json:"sensitiveFields,omitempty"`
+		ScrubEmails          *bool     `json:"scrubEmails,omitempty"`
+		ScrubIPAddresses     *bool     `json:"scrubIPAddresses,omitempty"`
+	}
+	var in struct {
+		Name, Slug, Platform *string
+		changes
+	}
 	if err := httpapi.Read(w, r, &in); err != nil {
 		return err
 	}
@@ -82,9 +93,23 @@ func (s *Service) update(w http.ResponseWriter, r *http.Request, id int64) error
 	if in.Platform != nil && !slices.Contains(Platforms, *in.Platform) {
 		return httpapi.Invalid("platform", "Choose a platform from the list")
 	}
+	for key, fields := range map[string]*[]string{"safeFields": in.SafeFields, "sensitiveFields": in.SensitiveFields} {
+		if fields == nil {
+			continue
+		}
+		if len(*fields) > 32 {
+			return httpapi.Invalid(key, "Enter up to 32 fields")
+		}
+		for _, field := range *fields {
+			if !httpapi.IsText(field) || strings.TrimSpace(field) != field || len(field) == 0 || len(field) > 64 || strings.Contains(field, ",") {
+				return httpapi.Invalid(key, "Use field names of 1 to 64 bytes without commas or surrounding spaces")
+			}
+		}
+	}
 	var slug string
 	err := s.db.QueryRow(r.Context(), `update active_projects set name = coalesce(trim($2), name),
-		slug = coalesce($3, slug), platform = coalesce($4, platform) where id = $1 returning slug`, id, in.Name, in.Slug, in.Platform).Scan(&slug)
+		slug = coalesce($3, slug), platform = coalesce($4, platform), privacy = privacy || $5::jsonb
+		where id = $1 returning slug`, id, in.Name, in.Slug, in.Platform, in.changes).Scan(&slug)
 	var conflict *pgconn.PgError
 	if errors.As(err, &conflict) && conflict.Code == "23505" {
 		return httpapi.Invalid("slug", "This slug is already in use")

@@ -19,8 +19,8 @@ var (
 	errOther    = errors.New("unsupported browser report")
 )
 
-func (s *Service) security(r *http.Request, b *body, project int64) (upload, error) {
-	if project == 0 {
+func (s *Service) security(r *http.Request, b *body, project destination) (upload, error) {
+	if project.id == 0 {
 		return upload{}, errDenied
 	}
 	kind, _, _ := mime.ParseMediaType(r.Header.Get("Content-Type"))
@@ -55,7 +55,7 @@ func (s *Service) security(r *http.Request, b *body, project int64) (upload, err
 			refused++
 		}
 	}
-	s.outcomes.record(project, 0, refused, filtered)
+	s.outcomes.record(project.id, 0, refused, filtered)
 	return sent, nil
 }
 
