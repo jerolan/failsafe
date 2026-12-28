@@ -10,11 +10,13 @@ for (const version of ["1", "2", "4"] as const) {
     const cookie = await logIn(server, context);
     const shop = await createProject(server, { cookie });
     const token = await createToken(server, { cookie }, ["org:read", "project:read", "project:releases"]);
+    const problem = { event_id: newId(), message: "Cart expired", release: "shop@1.2" };
+    expect((await post(dsnFor(shop, server), `{}\n{"type":"event"}\n${JSON.stringify(problem)}\n`)).status).toBe(200);
     const cwd = await mkdtemp(join(built, "checkout-"));
     const git = (...args: string[]) => execFileSync("git", args, { cwd, encoding: "utf8" }).trim();
     git("init", "-q");
     git("remote", "add", "origin", "https://github.com/example/shop.git");
-    for (const message of ["Add checkout", "Validate delivery address", "Show order total"]) {
+    for (const message of ["Add checkout. Fixes SHOP-1", "Validate delivery address", "Show order total"]) {
       await writeFile(join(cwd, "cart.js"), message);
       git("add", ".");
       git("-c", "user.name=Sam", "-c", "user.email=sam@example.org", "commit", "-qm", message);
@@ -33,6 +35,10 @@ for (const version of ["1", "2", "4"] as const) {
       expect(await get()).toMatchObject({ commitCount: 3 });
       expect(JSON.stringify(await get("commits/"))).toContain("Validate delivery address");
     }
+    await page.goto(`${server.url}/issues?status=resolved`);
+    await page.getByRole("link", { name: "Cart expired" }).click();
+    await expect(page.getByText("Resolved in shop@1.3", { exact: true })).toBeVisible();
+    await expect(page.getByText("Add checkout. Fixes SHOP-1")).toBeVisible();
     const repo = (await get("commits/") as { repository: { name: string } }[])[0]!.repository.name;
     expect(await run(version === "4" ? "repo" : "repos", "list")).toContain(repo);
     await run("releases", "set-commits", release, "--commit", `${repo}@${git("rev-parse", "HEAD")}`);
