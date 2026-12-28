@@ -54,6 +54,16 @@ func Open(ctx context.Context, databaseURL string) (*pgxpool.Pool, error) {
 		pool.Close()
 		return nil, err
 	}
+	// Claim the upgrade once. A crash rolls back both the claim and the insert.
+	if _, err := pool.Exec(ctx, `
+		with claimed as (delete from environment_backfill returning pending)
+		insert into project_environments (project_id, name)
+		select distinct i.project_id, t.value from issue_tags t join issues i on i.id = t.issue_id
+		where exists (select from claimed) and t.key = 'environment' and t.value <> ''
+		order by 1, 2 on conflict do nothing`); err != nil {
+		pool.Close()
+		return nil, fmt.Errorf("backfill environments: %w", err)
+	}
 	return pool, nil
 }
 

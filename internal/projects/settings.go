@@ -46,6 +46,13 @@ func (s *Service) settings(mux *http.ServeMux, auth *identity.Service) {
 			auth.Public(mux, method+" /api/0/projects/{org}/{project}"+suffix+"/", scope, h)
 		}
 	}
+	register("GET", "/environments", identity.ReadProjects, s.environments)
+	if auth == nil {
+		// Browsers normalize names like . and .. in paths. Send the name in the body.
+		register("PUT", "/environments", identity.WriteProjects, s.setEnvironment)
+	} else {
+		register("PUT", "/environments/{environment}", identity.WriteProjects, s.setEnvironment)
+	}
 	register("PUT", "", identity.WriteProjects, s.update)
 	register("DELETE", "", identity.AdminProjects, s.remove)
 	register("GET", "/keys", identity.ReadProjects, s.keys)
