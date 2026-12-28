@@ -53,3 +53,10 @@ Automated proof: `cd e2e && npx playwright test projects`.
 4. Disable the settings and send another event. Verify the first event stays filtered.
 
 Automated proof: `cd e2e && npx playwright test projects.spec.ts alerts.spec.ts -g 'privacy|scrub'`.
+
+## Hide and show an environment
+
+1. Send events with `environment` set to `preview` and `production`. In Issues select the project and `preview`, and save the address.
+2. Open **Projects → Shop → Project settings → Environments**. Select **Hide preview**. Check for **Show preview**.
+3. Send another `preview` error through a second replica. Open Issues with only Shop selected. The Environment menu offers `production` and omits `preview`. The saved address still shows both preview errors.
+4. Send a `preview` error to another project. Check that All projects offers `preview` again. Select **Show preview** in Shop and check its filter again.
