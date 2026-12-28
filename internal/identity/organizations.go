@@ -87,32 +87,9 @@ func (s *Service) saveOrganization(w http.ResponseWriter, r *http.Request) error
 		if o.Name == "" || !httpapi.IsText(o.Name) || utf8.RuneCountInString(o.Name) > 100 {
 			return httpapi.Invalid("name", "Enter an organization name of up to 100 characters")
 		}
-		slug := o.Slug
-		if create {
-			slug = httpapi.Slug(o.Name)
-			if slug == "" {
-				slug = "organization"
-			}
-		}
-		if input.Slug != nil {
-			slug = *input.Slug
-		}
-		if slug != o.Slug {
-			if slug == "" || slug != httpapi.Slug(slug) || strings.Trim(slug, "0123456789") == "" {
-				return httpapi.Invalid("slug", "Use lowercase letters, numbers and single hyphens, with at least one letter")
-			}
-			// A stale tab still sends the old slug. Never let it address a different
-			// organization, even when the user belongs to both.
-			if _, err := tx.Exec(ctx, "delete from organization_aliases where slug = $1 and organization_id = $2", slug, o.ID); err != nil {
-				return err
-			}
-			var taken bool
-			if err := tx.QueryRow(ctx, `select exists (select from organizations where slug = $1 union all select from organization_aliases where slug = $1)`, slug).Scan(&taken); err != nil {
-				return err
-			}
-			if taken {
-				return httpapi.Invalid("slug", "This organization slug is in use")
-			}
+		slug, err := chooseOrganizationSlug(ctx, tx, o, input.Slug)
+		if err != nil {
+			return err
 		}
 		if create {
 			if err := tx.QueryRow(ctx, "insert into organizations (name, slug) values ($1, $2) returning id", o.Name, slug).Scan(&o.ID); err != nil {
@@ -131,7 +108,6 @@ func (s *Service) saveOrganization(w http.ResponseWriter, r *http.Request) error
 				return err
 			}
 		}
-		var err error
 		result, err = organizationDetail(ctx, tx, m.UserID, o.ID)
 		return err
 	})
@@ -142,6 +118,58 @@ func (s *Service) saveOrganization(w http.ResponseWriter, r *http.Request) error
 		return httpapi.Write(w, 201, result)
 	}
 	return httpapi.Write(w, 200, result)
+}
+
+func organizationBase(name string) string {
+	base := httpapi.Slug(name)
+	if base == "" {
+		return "organization"
+	}
+	// Organization IDs and slugs share the same public API path.
+	if strings.Trim(base, "0123456789") == "" {
+		const suffix = "-organization"
+		return base[:min(len(base), 48-len(suffix))] + suffix
+	}
+	return base
+}
+
+// The caller holds the organizations lock until the chosen slug is saved.
+func chooseOrganizationSlug(ctx context.Context, tx pgx.Tx, o Organization, requested *string) (string, error) {
+	if requested == nil && o.ID != 0 {
+		return o.Slug, nil
+	}
+	base := organizationBase(o.Name)
+	if requested != nil {
+		base = *requested
+		if base == "" || base != httpapi.Slug(base) || strings.Trim(base, "0123456789") == "" {
+			return "", httpapi.Invalid("slug", "Use lowercase letters, numbers and single hyphens, with at least one letter")
+		}
+		if base == o.Slug {
+			return base, nil
+		}
+		// A stale tab still sends the old slug. Never let it address a different
+		// organization, even when the user belongs to both.
+		if _, err := tx.Exec(ctx, "delete from organization_aliases where slug = $1 and organization_id = $2", base, o.ID); err != nil {
+			return "", err
+		}
+	}
+	for attempt := 1; ; attempt++ {
+		slug := base
+		if attempt > 1 {
+			suffix := "-" + strconv.Itoa(attempt)
+			slug = strings.TrimRight(base[:min(len(base), 48-len(suffix))], "-") + suffix
+		}
+		var taken bool
+		if err := tx.QueryRow(ctx, `select exists (select from organizations where slug = $1 union all select from organization_aliases where slug = $1)`, slug).Scan(&taken); err != nil {
+			return "", err
+		}
+		if !taken {
+			return slug, nil
+		}
+		if requested != nil {
+			return "", httpapi.Invalid("slug", "This organization slug is in use")
+		}
+	}
 }
 
 func organizationDetail(ctx context.Context, db queryer, user, id int64) (map[string]any, error) {

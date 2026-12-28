@@ -167,12 +167,9 @@ func (s *Service) postSetup(w http.ResponseWriter, r *http.Request) error {
 		return err
 	}
 	organization := strings.TrimSpace(input.Organization)
-	slug := httpapi.Slug(organization)
+	slug := organizationBase(organization)
 	if organization == "" || utf8.RuneCountInString(organization) > 100 {
 		return httpapi.Invalid("organization", "Enter an organization name of up to 100 characters")
-	}
-	if slug == "" {
-		slug = "organization"
 	}
 	email, err := validEmail(input.Email)
 	if err != nil {
