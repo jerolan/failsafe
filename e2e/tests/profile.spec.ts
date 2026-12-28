@@ -117,7 +117,12 @@ test("preferences follow the account to another browser", async ({ server, conte
   await expect(other.getByLabel("Stack trace order")).toHaveValue("1");
   const time = other.locator("time").first();
   const at = await time.getAttribute("datetime");
-  await expect(time).toHaveText(new Date(at!).toLocaleString("en-US", { timeZone: "Asia/Kathmandu", hour12: false }));
+  // Kathmandu is UTC+05:45 year-round. Compute the wall clock without Intl.
+  const local = new Date(Date.parse(at!) + 345 * 60_000);
+  const day = `${local.getUTCMonth() + 1}/${local.getUTCDate()}/${local.getUTCFullYear()}`;
+  const hour = local.getUTCHours();
+  const clock = local.toISOString().slice(11, 19);
+  await expect(time).toHaveText(`${day}, ${clock}`);
   await other.getByRole("button", { name: "End session" }).click();
   await expect.poll(() => member(server, cookie)).toBeNull();
   await other.getByLabel("Clock").selectOption("12");
@@ -125,7 +130,7 @@ test("preferences follow the account to another browser", async ({ server, conte
   await other.getByRole("button", { name: "Save profile" }).click();
   await expect(other.getByText("Profile saved")).toBeVisible();
   await expect(other.locator("html")).toHaveCSS("color-scheme", "light");
-  await expect(time).toHaveText(new Date(at!).toLocaleString("en-US", { timeZone: "Asia/Kathmandu", hour12: true }));
+  await expect(time).toHaveText(`${day}, ${hour % 12 || 12}${clock.slice(2)} ${hour < 12 ? "AM" : "PM"}`);
   await other.close();
 });
 

@@ -33,7 +33,10 @@ export function usePreferences() {
     if ((style === "day" || style === "hour") && !timezone && clock24Hours === null) {
       return date.toISOString().slice(0, style === "day" ? 10 : 16).replace("T", " ") + " UTC";
     }
-    const options = { timeZone: timezone || undefined, hour12: clock24Hours === null ? undefined : !clock24Hours };
+    const options: Intl.DateTimeFormatOptions = {
+      timeZone: timezone || undefined,
+      hourCycle: clock24Hours === null ? undefined : clock24Hours ? "h23" : "h12",
+    };
     if (style === "time") return date.toLocaleTimeString(undefined, options);
     return date.toLocaleString(undefined, options);
   }
