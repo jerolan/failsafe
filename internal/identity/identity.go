@@ -44,6 +44,7 @@ func New(db *pgxpool.Pool, publicURL string, creation bool) *Service {
 
 // Member is the person who makes a request, in their organization.
 type Member struct {
+	Options      preferences  `json:"options"`
 	UserID       int64        `json:"-"`
 	Email        string       `json:"email"`
 	Name         string       `json:"name"`
@@ -79,6 +80,9 @@ func (s *Service) SetupCode(ctx context.Context) (string, error) {
 
 // Register adds the routes that work without a session.
 func (s *Service) Register(mux httpapi.Registrar) {
+	mux.Handle("PUT /internal/reset-password", httpapi.Handler(s.changePassword))
+	mux.Handle("GET /internal/sessions", s.account(s.sessions))
+	mux.Handle("DELETE /internal/sessions/{id}", s.account(s.sessions))
 	mux.Handle("POST /internal/organizations", s.Require(httpapi.Handler(s.saveOrganization)))
 	mux.Handle("PUT /internal/organization", s.Require(httpapi.Handler(s.saveOrganization)))
 	mux.Handle("GET /internal/session", httpapi.Handler(s.getSession))
@@ -116,7 +120,7 @@ func (s *Service) member(r *http.Request) (*Member, error) {
 	}
 	var m Member
 	err = s.db.QueryRow(r.Context(), `
-		select u.id, u.email, u.name, coalesce(o.role,''), coalesce(o.id,0), coalesce(o.name,''), coalesce(o.slug,'')
+		select u.timezone, u.clock_24, u.theme, u.stack_order, u.id, u.email, u.name, coalesce(o.role,''), coalesce(o.id,0), coalesce(o.name,''), coalesce(o.slug,'')
 		from sessions s join users u on u.id = s.user_id
 		left join lateral (
 			select o.id, o.name, o.slug, m.role from members m join organizations o on o.id = m.organization_id
@@ -124,7 +128,7 @@ func (s *Service) member(r *http.Request) (*Member, error) {
 			order by m.created_at, o.id limit 1
 		) o on true
 		where s.token_hash = $1 and s.expires_at > now()`, hashToken(cookie.Value), slug).
-		Scan(&m.UserID, &m.Email, &m.Name, &m.Role, &m.Organization.ID, &m.Organization.Name, &m.Organization.Slug)
+		Scan(&m.Options.Timezone, &m.Options.Clock24Hours, &m.Options.PreferredTheme, &m.Options.StackOrder, &m.UserID, &m.Email, &m.Name, &m.Role, &m.Organization.ID, &m.Organization.Name, &m.Organization.Slug)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return nil, nil
 	}
@@ -175,7 +179,7 @@ func (s *Service) postSetup(w http.ResponseWriter, r *http.Request) error {
 	if err != nil {
 		return err
 	}
-	if length := utf8.RuneCountInString(input.Password); length < minPassword || length > maxPassword {
+	if !validPassword(input.Password) {
 		return httpapi.Invalid("password", "Use a password of 8 to 256 characters")
 	}
 
@@ -262,7 +266,14 @@ func (s *Service) postLogin(w http.ResponseWriter, r *http.Request) error {
 		return httpapi.Fail(http.StatusBadRequest, "The email or password is not correct")
 	}
 
-	token, err := createSession(r.Context(), s.db, userID)
+	// A password change may have committed while Argon2 was running.
+	token := NewToken()
+	tag, err := s.db.Exec(r.Context(), `insert into sessions(token_hash,user_id,expires_at)
+		select $1,id,now()+$2 from users where id=$3 and password_hash=$4 for update`,
+		hashToken(token), sessionLifetime, userID, hash)
+	if err == nil && tag.RowsAffected() == 0 {
+		return httpapi.Fail(http.StatusBadRequest, "The email or password is not correct")
+	}
 	if err != nil {
 		return err
 	}
@@ -297,7 +308,7 @@ func (s *Service) allow(ctx context.Context, key string, limit int, window time.
 
 // DeleteExpired removes old sessions and rate limits.
 func (s *Service) DeleteExpired(ctx context.Context, db schedule.DB) error {
-	_, err := db.Exec(ctx, "with s as (delete from sessions where expires_at <= now()) delete from rate_limits where resets_at <= now()")
+	_, err := db.Exec(ctx, "with links as (delete from password_links where expires_at <= now()), s as (delete from sessions where expires_at <= now()) delete from rate_limits where resets_at <= now()")
 	return err
 }
 

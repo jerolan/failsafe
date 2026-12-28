@@ -120,6 +120,10 @@ type tokenKey struct{}
 // an ID, the member is in that organization.
 func (s *Service) Public(mux httpapi.Registrar, route, scope string, next httpapi.Handler) {
 	handler := httpapi.Handler(func(w http.ResponseWriter, r *http.Request) error {
+		if (route == "GET /api/0/users/me/" || route == "GET /api/0/users/") && r.Header.Get("Authorization") == "" {
+			s.account(next).ServeHTTP(w, r)
+			return nil
+		}
 		// The database reads each token again, so a revoked token stops on all
 		// replicas.
 		kind, secret, _ := strings.Cut(r.Header.Get("Authorization"), " ")
@@ -164,7 +168,7 @@ func (s *Service) Public(mux httpapi.Registrar, route, scope string, next httpap
 		if scope != "" && !orgRead && !slices.Contains(granted, scope) && !higherProjectScope(granted, scope) && !higherEventScope(granted, scope) {
 			return httpapi.Fail(http.StatusForbidden, fmt.Sprintf("The API token does not have the scope %s", scope))
 		}
-		if id == nil && route != "GET /api/0/organizations/" && route != "POST /api/0/organizations/" && route != "GET /api/0/" && route != "GET /api/0/users/me/" {
+		if id == nil && route != "GET /api/0/organizations/" && route != "POST /api/0/organizations/" && route != "GET /api/0/" && route != "GET /api/0/users/me/" && route != "GET /api/0/users/" {
 			return httpapi.ErrNotFound
 		}
 		if id != nil {
@@ -196,16 +200,14 @@ func (s *Service) RegisterPublic(mux httpapi.Registrar) {
 			"version": "0", "user": publicUser(r), "auth": map[string]any{"scopes": r.Context().Value(tokenKey{})},
 		})
 	})
-	s.Public(mux, "GET /api/0/users/me/", "", func(w http.ResponseWriter, r *http.Request) error {
-		return httpapi.Write(w, http.StatusOK, publicUser(r))
-	})
+	s.registerProfile(mux)
 	s.Public(mux, "POST /api/0/organizations/", WriteOrganization, s.saveOrganization)
 	s.Public(mux, "PUT /api/0/organizations/{org}/", WriteOrganization, s.saveOrganization)
 	s.Public(mux, "GET /api/0/organizations/", ReadOrganization, s.listOrganizations)
 	s.Public(mux, "GET /api/0/organizations/{org}/", ReadOrganization, s.getOrganization)
 }
 
-func publicUser(r *http.Request) any {
+func publicUser(r *http.Request) map[string]any {
 	m := From(r.Context())
 	name := m.Name
 	if name == "" {
