@@ -137,6 +137,7 @@ func (s *Service) changePassword(w http.ResponseWriter, r *http.Request) error {
 					return err
 				}
 				if _, err := tx.Exec(ctx, `with revoked as (delete from api_tokens where user_id=$1),
+					social as (delete from login_identities where user_id=$1),
 					proofs as (delete from identity_mail where user_id=$1)
 					update users set email_confirmed=true,webauthn_handle=null where id=$1`, id); err != nil {
 					return err

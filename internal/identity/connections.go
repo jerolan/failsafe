@@ -27,7 +27,7 @@ func lockIdentity(ctx context.Context, tx pgx.Tx, issuer, subject string) error 
 }
 
 func (s *Service) identityUser(ctx context.Context, tx pgx.Tx, proof *identityProof) (int64, string, error) {
-	issuer := s.OpenID.Issuer
+	issuer := s.OpenID.key()
 	if err := lockIdentity(ctx, tx, issuer, proof.Subject); err != nil {
 		return 0, "", err
 	}
@@ -45,17 +45,20 @@ func (s *Service) identityUser(ctx context.Context, tx pgx.Tx, proof *identityPr
 		}
 		return id, hash, err
 	}
-	if !errors.Is(err, pgx.ErrNoRows) || !s.OpenID.Signup || !proof.Verified {
+	if !errors.Is(err, pgx.ErrNoRows) || !s.OpenID.Signup || (!proof.Verified && s.OpenID.social == "") {
 		return 0, "", err
 	}
 	address, err := validEmail(proof.Email)
 	if err != nil {
 		return 0, "", err
 	}
-	err = tx.QueryRow(ctx, `insert into users(email,password_hash,email_confirmed) values($1,'',true)
-		on conflict do nothing returning id`, address).Scan(&id)
+	err = tx.QueryRow(ctx, `insert into users(email,password_hash,email_confirmed,name) values($1,'',$2,$3)
+		on conflict do nothing returning id`, address, proof.Verified, proof.Name).Scan(&id)
 	if err == nil {
 		_, err = tx.Exec(ctx, `insert into login_identities(issuer,subject,user_id) values($1,$2,$3)`, issuer, proof.Subject, id)
+	}
+	if err == nil && !proof.Verified && s.Mailer != nil {
+		err = queueConfirmation(ctx, tx, id, address)
 	}
 	return id, "", err
 }
@@ -63,7 +66,7 @@ func (s *Service) identityUser(ctx context.Context, tx pgx.Tx, proof *identityPr
 func (s *Service) connectOIDC(ctx context.Context, session []byte, proof *identityProof) error {
 	subject := proof.Subject
 	return pgx.BeginFunc(ctx, s.db, func(tx pgx.Tx) error {
-		if err := lockIdentity(ctx, tx, s.OpenID.Issuer, subject); err != nil {
+		if err := lockIdentity(ctx, tx, s.OpenID.key(), subject); err != nil {
 			return err
 		}
 		if s.OpenID.id != 0 {
@@ -86,7 +89,7 @@ func (s *Service) connectOIDC(ctx context.Context, session []byte, proof *identi
 				select organization_id,$1,$2,user_id,id,$5,$6 from members where organization_id=$3 and user_id=$4 returning id`,
 				s.OpenID.id, subject, s.OpenID.org, id, proof.Name, proof.Email).Scan(&linked)
 		}
-		if _, err := tx.Exec(ctx, `insert into login_identities(issuer,subject,user_id) values($1,$2,$3)`, s.OpenID.Issuer, subject, id); err != nil {
+		if _, err := tx.Exec(ctx, `insert into login_identities(issuer,subject,user_id) values($1,$2,$3)`, s.OpenID.key(), subject, id); err != nil {
 			return err
 		}
 		return closeOtherLogins(ctx, tx, id, session)
@@ -101,9 +104,13 @@ func closeOtherLogins(ctx context.Context, tx pgx.Tx, id int64, session []byte) 
 
 // Called after deletion, under the user lock shared with key management.
 func (s *Service) requireLoginMethod(ctx context.Context, tx pgx.Tx, id int64) error {
+	issuers := []string{s.OpenID.Issuer}
+	for _, provider := range s.Social {
+		issuers = append(issuers, socialKey(provider.Name, provider.URL))
+	}
 	var ok bool
 	err := tx.QueryRow(ctx, `select password_hash<>'' or exists(select from authenticators where user_id=$1 and passkey)
-		or exists(select from login_identities where user_id=$1 and issuer=$2) from users where id=$1`, id, s.OpenID.Issuer).Scan(&ok)
+		or exists(select from login_identities where user_id=$1 and issuer=any($2)) from users where id=$1`, id, issuers).Scan(&ok)
 	if err == nil && !ok {
 		return httpapi.Fail(409, "Add a password or passkey before removing your last login method.")
 	}
@@ -122,7 +129,15 @@ func (s *Service) disconnectOIDC(w http.ResponseWriter, r *http.Request) error {
 		if err := recentLogin(ctx, tx, id, session); err != nil {
 			return err
 		}
-		tag, err := tx.Exec(ctx, `delete from login_identities where user_id=$1 and issuer=$2`, id, s.OpenID.Issuer)
+		issuer := s.OpenID.Issuer
+		if name := r.URL.Query().Get("social"); name != "" {
+			provider := s.socialProvider(name)
+			if provider == nil {
+				return httpapi.ErrNotFound
+			}
+			issuer = provider.OpenID.key()
+		}
+		tag, err := tx.Exec(ctx, `delete from login_identities where user_id=$1 and issuer=$2`, id, issuer)
 		if err != nil {
 			return err
 		}
