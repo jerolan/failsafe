@@ -3,6 +3,7 @@ package releases
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"log/slog"
@@ -50,6 +51,11 @@ type Release struct {
 	CreatedAt  time.Time  `json:"created_at"`
 	ReleasedAt *time.Time `json:"released_at"`
 	Projects   []Project  `json:"projects"`
+	Status     string     `json:"status"`
+	Commits    int        `json:"commitCount"`
+	Deploys    int        `json:"deployCount"`
+	LastDeploy json.RawMessage `json:"lastDeploy"`
+	LastCommit json.RawMessage `json:"lastCommit"`
 }
 
 // Project is a project of a release.
@@ -61,6 +67,15 @@ type Project struct {
 // Register adds the routes of the private API.
 func (s *Service) Register(mux *http.ServeMux) {
 	mux.Handle("GET /internal/releases", httpapi.Handler(s.list))
+	mux.Handle("GET /internal/repos", httpapi.Handler(s.repositories))
+	const path = "/internal/releases/{version}"
+	mux.Handle("GET "+path, httpapi.Handler(s.get))
+	mux.Handle("PUT "+path, httpapi.Handler(s.update))
+	mux.Handle("GET "+path+"/commits", httpapi.Handler(s.commits))
+	mux.Handle("GET "+path+"/deploys", httpapi.Handler(s.deploys))
+	mux.Handle("GET "+path+"/issues", httpapi.Handler(s.issues))
+	mux.Handle("GET "+path+"/files", httpapi.Handler(s.files))
+	mux.Handle("DELETE "+path+"/files/{file}", httpapi.Handler(s.deleteFile))
 }
 
 // RegisterPublic adds the routes of the Sentry API. sentry-cli 2 uses the paths
@@ -72,19 +87,28 @@ func (s *Service) RegisterPublic(mux *http.ServeMux, identities *identity.Servic
 		identities.Public(mux, "GET "+path+"{version}/", identity.ManageReleases, projects.RedirectMoved(s.db, s.get))
 		identities.Public(mux, "PUT "+path+"{version}/", identity.ManageReleases, s.update)
 		identities.Public(mux, "DELETE "+path+"{version}/", identity.ManageReleases, s.delete)
+		base := path + "{version}/"
+		identities.Public(mux, "GET "+base+"files/", identity.ManageReleases, s.files)
+		identities.Public(mux, "GET "+base+"files/{file}/", identity.ManageReleases, s.file)
+		identities.Public(mux, "DELETE "+base+"files/{file}/", identity.ManageReleases, s.deleteFile)
+		identities.Public(mux, "GET "+base+"commits/", identity.ManageReleases, s.commits)
 	}
-	// sentry-cli looks for repositories before it sends commits.
-	identities.Public(mux, "GET /api/0/organizations/{org}/repos/", identity.ReadOrganization, func(w http.ResponseWriter, _ *http.Request) error {
-		return httpapi.Write(w, http.StatusOK, []string{})
-	})
+	const org = "/api/0/organizations/{org}/"
+	const release = org + "releases/{version}/"
+	identities.Public(mux, "POST "+release+"commits/", identity.ManageReleases, s.setCommits)
+	identities.Public(mux, "GET "+release+"deploys/", identity.ManageReleases, s.deploys)
+	identities.Public(mux, "POST "+release+"deploys/", identity.ManageReleases, s.deploy)
+	identities.Public(mux, "GET "+org+"repos/", identity.ReadOrganization, s.repositories)
+	identities.Public(mux, "POST "+org+"repos/", identity.WriteOrganization, s.repository)
 }
 
 // public is a release in the Sentry API.
 func public(release Release) any {
 	return map[string]any{
 		"id": release.ID, "version": release.Version, "shortVersion": release.Version, "ref": release.Ref, "url": nil,
-		"status": "open", "dateCreated": release.CreatedAt, "dateReleased": release.ReleasedAt, "projects": release.Projects,
-		"repository": nil, "data": map[string]any{}, "commitCount": 0, "deployCount": 0,
+		"status": release.Status, "dateCreated": release.CreatedAt, "dateReleased": release.ReleasedAt, "projects": release.Projects,
+		"repository": nil, "data": map[string]any{}, "commitCount": release.Commits, "deployCount": release.Deploys,
+		"lastDeploy": release.LastDeploy, "lastCommit": release.LastCommit,
 	}
 }
 
@@ -92,7 +116,11 @@ const selectReleases = `
 	select r.id, r.version, r.ref, r.created_at, r.released_at, (
 		select coalesce(json_agg(json_build_object('name', p.name, 'slug', p.slug) order by lower(p.name), p.id), '[]')
 		from release_projects rp join active_projects p on p.id = rp.project_id where rp.release_id = r.id
-	)
+	), r.status,
+	(select count(*) from release_commits where release_id = r.id),
+	(select count(*) from deploys where release_id = r.id),
+	(` + deployQuery + ` where d.release_id = r.id order by finished_at desc, d.id desc limit 1),
+	(` + commitQuery + ` where c.release_id = r.id and position = 0)
 	from releases r where r.organization_id = $1 and exists (
 		select from release_projects rp join active_projects p on p.id = rp.project_id where rp.release_id = r.id
 	) `
@@ -132,13 +160,15 @@ func (s *Service) get(w http.ResponseWriter, r *http.Request) error {
 	return httpapi.Write(w, http.StatusOK, public(release))
 }
 
-// input is what a build can say about a release. Commits are not stored.
+// input is what a build can say about a release.
 type input struct {
 	Version  string
 	Projects []string
 	Ref      *string
 	Released *time.Time `json:"dateReleased"`
 	Status   string
+	Commits  []commit
+	Refs     []ref
 }
 
 func read(w http.ResponseWriter, r *http.Request) (input, error) {
@@ -151,10 +181,10 @@ func read(w http.ResponseWriter, r *http.Request) (input, error) {
 		return in, httpapi.Invalid("ref", "The ref must have up to 255 characters")
 	case in.Released != nil && (in.Released.UTC().Year() < 1970 || in.Released.UTC().Year() > 9999):
 		return in, httpapi.Invalid("dateReleased", "The release date is not possible")
-	case in.Status != "" && in.Status != "open":
-		return in, httpapi.Invalid("status", "Failsafe cannot archive releases. Delete the release instead")
+	case in.Status != "" && in.Status != "open" && in.Status != "archived":
+		return in, httpapi.Invalid("status", "Choose open or archived")
 	}
-	return in, nil
+	return in, in.prepare(identity.From(r.Context()).Organization.ID)
 }
 
 // ValidVersion tells whether a release can have the version.
@@ -189,7 +219,10 @@ func (s *Service) create(w http.ResponseWriter, r *http.Request) error {
 		return err
 	}
 	err = pgx.BeginFunc(r.Context(), s.db, func(tx pgx.Tx) error {
-		_, err := ensure(r.Context(), tx, organizationID, in, append(ids, more...))
+		id, err := ensure(r.Context(), tx, organizationID, in, append(ids, more...))
+		if err == nil {
+			err = in.save(r.Context(), tx, organizationID, id)
+		}
 		return err
 	})
 	if err != nil {
@@ -206,11 +239,11 @@ func Ensure(ctx context.Context, tx pgx.Tx, organizationID int64, version string
 
 func ensure(ctx context.Context, tx pgx.Tx, organizationID int64, in input, projects []int64) (id int64, err error) {
 	err = tx.QueryRow(ctx, `
-		insert into releases as r (organization_id, version, ref, released_at) values ($1, $2, $3, $4)
+		insert into releases as r (organization_id, version, ref, released_at, status) values ($1, $2, $3, $4, coalesce(nullif($5,''), 'open'))
 		on conflict (organization_id, version) do update set
 			ref = coalesce(r.ref, excluded.ref), released_at = coalesce(r.released_at, excluded.released_at),
-			used_on = excluded.used_on
-		returning id`, organizationID, in.Version, in.Ref, in.Released).Scan(&id)
+			status = coalesce(nullif($5, ''), r.status), used_on = excluded.used_on
+		returning id`, organizationID, in.Version, in.Ref, in.Released, in.Status).Scan(&id)
 	if err != nil {
 		return 0, err
 	}
@@ -219,11 +252,15 @@ func ensure(ctx context.Context, tx pgx.Tx, organizationID int64, in input, proj
 
 // update changes only what the request contains.
 func (s *Service) update(w http.ResponseWriter, r *http.Request) error {
-	release, err := s.find(r)
+	in, err := read(w, r)
 	if err != nil {
 		return err
 	}
-	in, err := read(w, r)
+	return s.apply(w, r, in)
+}
+
+func (s *Service) apply(w http.ResponseWriter, r *http.Request, in input) error {
+	release, err := s.find(r)
 	if err != nil {
 		return err
 	}
@@ -232,12 +269,15 @@ func (s *Service) update(w http.ResponseWriter, r *http.Request) error {
 		return err
 	}
 	err = pgx.BeginFunc(r.Context(), s.db, func(tx pgx.Tx) error {
-		tag, err := tx.Exec(r.Context(), "update releases set ref = coalesce($2, ref), released_at = coalesce($3, released_at), used_on = (now() at time zone 'utc')::date where id = $1", release.ID, in.Ref, in.Released)
+		tag, err := tx.Exec(r.Context(), "update releases set status = coalesce(nullif($4, ''), status), ref = coalesce($2, ref), released_at = coalesce($3, released_at), used_on = (now() at time zone 'utc')::date where id = $1", release.ID, in.Ref, in.Released, in.Status)
 		if err != nil {
 			return err
 		}
 		if tag.RowsAffected() == 0 { // Another request deleted it.
 			return httpapi.ErrNotFound
+		}
+		if err := in.save(r.Context(), tx, identity.From(r.Context()).Organization.ID, release.ID); err != nil {
+			return err
 		}
 		return addProjects(r.Context(), tx, release.ID, ids)
 	})
@@ -318,6 +358,16 @@ func (s *Service) page(r *http.Request, filter []int64, after, before string, si
 	query, args := selectReleases, []any{identity.From(r.Context()).Organization.ID}
 	if filter != nil {
 		query, args = query+"and "+inProjects, append(args, filter)
+	}
+	switch r.URL.Query().Get("status") {
+	case "", "open":
+		if !r.URL.Query().Has("status") || r.URL.Query().Get("status") != "" {
+			query += "and r.status = 'open' "
+		}
+	case "archived":
+		query += "and r.status = 'archived' "
+	default:
+		return page{}, httpapi.Invalid("status", "Choose open or archived")
 	}
 	order := "desc"
 	if cursor := after + before; cursor != "" {

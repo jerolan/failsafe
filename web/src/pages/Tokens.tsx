@@ -9,6 +9,7 @@ import { useTitle } from "../title";
 
 const scopes = {
   "event:read": "Read issues and events",
+  "org:write": "Create repositories",
   "org:read": "Read the organization",
   "event:write": "Change and merge issues",
   "event:admin": "Change and delete issues",

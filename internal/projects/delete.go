@@ -106,6 +106,14 @@ func deleteBatch(ctx context.Context, tx pgx.Tx) error {
 	if err != nil || tag.RowsAffected() > 0 {
 		return err
 	}
+	// Commits are capped per release. Deploys and heads may accumulate
+	// across builds, so drain them before the release cascade.
+	for _, table := range []string{"deploys", "release_heads", "release_commits"} {
+		tag, err := tx.Exec(ctx, `delete from `+table+` where ctid in (select ctid from `+table+` where release_id = $1 limit 256)`, release)
+		if err != nil || tag.RowsAffected() > 0 {
+			return err
+		}
+	}
 	rows, err := tx.Query(ctx, `delete from source_names where ctid in (select ctid from source_names where release_id = $1 limit 128) returning file_id`, release)
 	if err != nil {
 		return err
