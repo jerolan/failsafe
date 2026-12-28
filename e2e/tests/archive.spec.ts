@@ -1,4 +1,5 @@
-import { chmod, mkdir, mkdtemp, readFile, readdir, rm, writeFile } from "node:fs/promises";
+import { execFileSync } from "node:child_process";
+import { chmod, constants, mkdir, mkdtemp, open, readFile, readdir, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { envelope, newId, post } from "../corpus.ts";
 import { createProject, createToken, type Database, docker, dsnFor, expect, listIssues, logIn, Server, setUp, test, until } from "../harness.ts";
@@ -188,10 +189,36 @@ test("archived feedback, tags and event JSON follow a merge and split, then disa
     await page.reload();
     await page.getByText("Fingerprints", { exact: true }).click();
     await page.locator("details").filter({ hasText: "Fingerprints" }).getByRole("checkbox").first().check();
+    // Stop between the tag batch and finishSplit. A FIFO then holds a real
+    // archive read open while both issues receive a newer event.
+    await database.sql(`create function pause_batch() returns trigger language plpgsql as $$ begin
+      perform pg_sleep(2); return new; end $$;
+      create trigger pause_batch before update of after_time on issue_moves for each row execute function pause_batch()`);
+    const key = (await readdir(archive))[0]!;
+    const file = `${archive}/${key}`;
+    await docker("cp", `${reader.container}:/archive/${key}`, `${file}.saved`);
+    const bytes = await readFile(`${file}.saved`);
+    await rm(`${file}.saved`);
     await page.getByRole("button", { name: "Unmerge" }).click();
+    await until("tag batch", async () => await database.sql("select exists(select from pg_stat_activity where datname=current_database() and wait_event='PgSleep')") === "t");
+    await page.goto("about:blank");
+    await rm(file);
+    execFileSync("mkfifo", ["-m", "644", file]);
     await expect.poll(() => database.sql("select count(*) from issues where event_count=1")).toBe("2");
+    const pipe = await until("split reading storage", () => open(file, constants.O_WRONLY | constants.O_NONBLOCK));
+    try {
+      for (const name of names) {
+        const event = envelope(newId(), `New ${name}`).replace(/}\n$/, `,"fingerprint":["${name}"]}\n`);
+        expect((await post(dsnFor(project, reader), event)).status).toBe(200);
+      }
+    } finally {
+      await rm(file);
+      await writeFile(file, bytes, { mode: 0o644 });
+      await pipe.writeFile(bytes);
+      await pipe.close();
+    }
     await expect.poll(() => database.sql("select count(*) from issue_moves")).toBe("0");
-    for (const name of names) expect((await listIssues(reader, { cookie }, `query=kind:${name}`)).map(i => i.title)).toEqual([name]);
+    for (const name of names) expect((await listIssues(reader, { cookie }, `query=kind:${name}`)).map(i => i.title)).toEqual([`New ${name}`]);
     await page.goto(`${reader.url}/issues`);
     await all.check();
     await page.getByRole("button", { name: "Delete", exact: true }).click();
@@ -240,7 +267,11 @@ test("interrupted upload, failed verification and a large archived day on 512 MB
     await rm(`${archive}/${key}`);
     await writeFile(`${archive}/${key}`, "damaged");
     await chmod(`${archive}/${key}`, 0o644);
-    await until("refused damaged upload", async () => (await writer.logs()).includes("archive checksum mismatch"));
+    await until("refused damaged upload", async () => {
+      const logs = await writer.logs();
+      if (logs.includes("archive checksum mismatch")) return true;
+      throw new Error(`${(await readdir(archive)).length} objects; ${logs.split("\n").filter(line => line.includes("archive events"))}`);
+    });
     expect(await live(database)).toBe("0");
     expect(await database.sql("select sum(octet_length(data)) from events")).toBe(before);
     await writer.kill();
@@ -275,5 +306,40 @@ test("interrupted upload, failed verification and a large archived day on 512 MB
   } finally {
     if (active) await docker("rm", "-f", active.container);
     await rm(archive, { force: true, recursive: true });
+  }
+});
+
+test("a reader delays only publication; the replacement retains new columns and inherited constraints", async ({ server, database }) => {
+  const archive = await mkdtemp(`${tmpdir()}/failsafe-e2e-`);
+  try {
+    await chmod(archive, 0o777);
+    const session = await setUp(server);
+    const project = await createProject(server, session);
+    const send = () => post(dsnFor(project, server), envelope(newId()));
+    expect((await send()).status).toBe(200);
+    await age(database);
+    await database.sql(`alter table events add column "future value" text; update events set "future value"='keep me'`);
+    const day = await database.sql("select tableoid::regclass from events limit 1");
+    const shape = () => database.sql(`select contype,pg_get_constraintdef(oid),conparentid<>0 from pg_constraint where conrelid='${day}'::regclass order by 1,2;
+      select indisprimary,indisunique,indkey,i.inhparent::regclass from pg_index x left join pg_inherits i on i.inhrelid=x.indexrelid where indrelid='${day}'::regclass order by 1,2,3`);
+    const ordinary = await shape();
+    const hold = database.sql("begin; lock table only events in access share mode; select pg_sleep(3); commit");
+    await until("reader", async () => await database.sql("select exists(select from pg_stat_activity where datname=current_database() and wait_event='PgSleep')") === "t");
+    const writer = await Server.launch(database, { env, archive });
+    const keys = await until("uploaded", async () => {
+      const files = await readdir(archive);
+      return files.length === 1 && files;
+    });
+    await until("waiting for the reader", async () => await database.sql("select exists(select from pg_locks where relation='events'::regclass and mode='AccessExclusiveLock' and not granted)") === "t");
+    for (let i = 0; i < 5; i++) expect((await send()).status).toBe(200);
+    await hold;
+    await until("published without another upload", async () => await live(database) === "1", 10000);
+    expect(await readdir(archive)).toEqual(keys);
+    expect(await database.sql(`select "future value" from ${day}`)).toBe("keep me");
+    expect(await shape()).toBe(ordinary);
+    expect(await database.sql("select count(*) from events")).toBe("6");
+    expect(await writer.logs()).not.toContain('work="archive events"');
+  } finally {
+    await rm(archive, { recursive: true, force: true });
   }
 });
