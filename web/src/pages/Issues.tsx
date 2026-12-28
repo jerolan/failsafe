@@ -99,7 +99,11 @@ export function Issues() {
 }
 
 function Filters({ params, projects, onChange }: { params: URLSearchParams; projects: Record<string, string>; onChange: (changes: Record<string, string>) => void }) {
-  const environments = useQuery({ queryKey: ["environments"], queryFn: ({ signal }) => api<string[]>("/environments", { signal }) });
+  const project = params.get("project") ?? "";
+  const environments = useQuery({
+    queryKey: ["environments", project],
+    queryFn: ({ signal }) => api<string[]>(`/environments?project=${encodeURIComponent(project)}`, { signal }),
+  });
   const dates = params.has("start") || params.has("end");
   const [custom, setCustom] = useState(dates);
   const query = params.get("query") ?? "";

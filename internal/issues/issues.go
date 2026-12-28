@@ -357,9 +357,14 @@ func (s *Service) page(r *http.Request, after, before string) (Page, error) {
 
 // environments returns the names that events of the organization had.
 func (s *Service) environments(w http.ResponseWriter, r *http.Request) error {
+	project := r.URL.Query().Get("project")
+	if !httpapi.IsText(project) {
+		return httpapi.Write(w, http.StatusOK, []string{})
+	}
 	rows, err := s.db.Query(r.Context(), `
-		select distinct t.value from issue_tags t join issues i on i.id = t.issue_id join active_projects p on p.id = i.project_id
-		where t.key = 'environment' and i.event_count > 0 and p.organization_id = $1 order by 1 limit 1000`, identity.From(r.Context()).Organization.ID)
+		select distinct e.name from project_environments e join active_projects p on p.id = e.project_id
+		where not e.is_hidden and p.organization_id = $1 and ($2 = '' or p.slug = $2)
+		order by 1 limit 1000`, identity.From(r.Context()).Organization.ID, project)
 	if err != nil {
 		return err
 	}

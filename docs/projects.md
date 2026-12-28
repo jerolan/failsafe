@@ -58,3 +58,11 @@ A browser that supports `report-to` can batch reports and send them later. Older
 Open **Issues** and select a blocked resource. The Content Security Policy section shows the browser fields as text. Reports with the same effective directive and blocked host share an issue across paths and HTTP(S) schemes. Nondefault ports stay distinct. Local script violations distinguish unsafe inline code from evaluation when the policy identifies them.
 
 POST JSON to `/api/{project}/security/?sentry_key={publicKey}` as `application/csp-report`, `application/reports+json` or `application/json`. Send at most 100 reports and 4 MiB after decompression. Each report and its converted event must fit in 1 MiB. A successful response can include skipped reports: other report types are ignored, and invalid or oversized items with identifiable boundaries do not prevent their neighbors from arriving. Browser extensions, localhost and selected injection sources are filtered. See [Usage](usage.md).
+
+## Environments
+
+Open **Project settings → Environments**. Owners and admins can **Hide** or **Show** each name reported by an SDK. Hiding removes the name from the issue filter for that project. With all projects selected, the name stays available if another project shows it. Saved links still work. Failsafe keeps receiving events and evaluating alert rules. New events never undo your choice.
+
+GET `environments/` under the project URL with `project:read`, or GET `/api/0/organizations/{organization}/environments/` with `org:read`. Both accept `visibility=visible` (default), `hidden` or `all`. A shared name can appear in both organization lists, once in each. Unnamed environments are omitted.
+
+With `project:write`, PUT `{"isHidden":true}` or `{"isHidden":false}` to `environments/{name}/`. URL-encode the name. The public path `none` is reserved for the unnamed environment. Use settings to change a literal `none`.

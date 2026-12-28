@@ -1063,3 +1063,14 @@ small .regression {
 .issue-commits summary {
   cursor: pointer;
 }
+
+.environment-row {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto auto;
+  align-items: center;
+  gap: 1rem;
+  border-top: 1px solid var(--line);
+  padding-block: 0.75rem;
+  overflow-wrap: anywhere;
+}
+.environment-row span { color: var(--muted); }

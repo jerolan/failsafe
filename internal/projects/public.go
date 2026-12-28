@@ -17,6 +17,7 @@ import (
 // RegisterPublic adds the routes of the Sentry API.
 func (s *Service) RegisterPublic(mux *http.ServeMux, identities *identity.Service) {
 	s.settings(mux, identities)
+	identities.Public(mux, "GET /api/0/organizations/{org}/environments/", identity.ReadOrganization, s.organizationEnvironments)
 	identities.Public(mux, "GET /api/0/organizations/{org}/projects/", identity.ReadProjects, s.listPublic)
 	identities.Public(mux, "GET /api/0/projects/{org}/{project}/", identity.ReadProjects, RedirectMoved(s.db, s.getPublic))
 }
