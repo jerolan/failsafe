@@ -17,10 +17,12 @@ import (
 	"github.com/jerolan/failsafe/internal/schedule"
 )
 
-// Zstandard frames never start with FS01. The reference includes everything
-// needed to authenticate a single read, even on a busy database connection.
+// Archived tells a reference from a stored body: Zstandard frames never start
+// with FS01.
 func Archived(data []byte) bool { return bytes.HasPrefix(data, []byte("FS01")) }
 
+// Resolve opens an archived body. The reference has everything needed to
+// check a single read, even on a busy database connection.
 func Resolve(ctx context.Context, data, originals []byte) ([]byte, []byte, error) {
 	if !Archived(data) {
 		return data, originals, nil
