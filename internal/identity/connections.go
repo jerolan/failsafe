@@ -52,8 +52,13 @@ func (s *Service) identityUser(ctx context.Context, tx pgx.Tx, proof *identityPr
 	if err != nil {
 		return 0, "", err
 	}
+	// Generic OpenID historically leaves the editable name blank.
+	name := ""
+	if s.OpenID.social != "" {
+		name = proof.Name
+	}
 	err = tx.QueryRow(ctx, `insert into users(email,password_hash,email_confirmed,name) values($1,'',$2,$3)
-		on conflict do nothing returning id`, address, proof.Verified, proof.Name).Scan(&id)
+		on conflict do nothing returning id`, address, proof.Verified, name).Scan(&id)
 	if err == nil {
 		_, err = tx.Exec(ctx, `insert into login_identities(issuer,subject,user_id) values($1,$2,$3)`, issuer, proof.Subject, id)
 	}

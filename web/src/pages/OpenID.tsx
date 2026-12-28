@@ -11,7 +11,7 @@ export function OpenID({ member, invitation, generic, social }: { social?: Socia
       location.replace("/profile?oidc=disconnected");
       return;
     }
-    const { url } = await api<{ url: string }>("/oidc/start", { method: "POST", body: { connect: !!member, social: provider } });
+    const { url } = await api<{ url: string }>("/oidc/start", { method: "POST", body: { connect: !!member, social: provider || undefined } });
     if (invitation) sessionStorage.setItem("oidcInvitation", invitation);
     else sessionStorage.removeItem("oidcInvitation");
     location.assign(url);
