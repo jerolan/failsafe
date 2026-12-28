@@ -63,7 +63,7 @@ function Directory({ kind }: { kind: "users" | "organizations" }) {
       <button>Search</button>
     </form>
     {list.isPending ? <Loading /> : list.isError ? <ErrorMessage error={list.error} onRetry={() => list.refetch()} /> : <>
-      <p role="status">{list.data.items.length ? `Page ${pages.length + 1} · ${list.data.items.length} ${kind}` : "No results"}</p>
+      <p role="status">{list.data.items.length ? `Page ${pages.length + 1} · ${list.data.items.length} ${list.data.items.length === 1 ? kind.slice(0, -1) : kind}` : "No results"}</p>
       <ul className="cards members">{list.data.items.map(item => "email" in item ? <User key={item.id} user={item} /> :
         <li key={item.id}><Link to={`/operator/organizations/${item.id}`}>{item.name} ({item.slug})</Link></li>)}</ul>
       {pages.length > 0 && <button onClick={() => page(pages.slice(0, -1))}>Previous</button>}

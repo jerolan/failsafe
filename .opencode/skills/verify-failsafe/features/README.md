@@ -10,6 +10,7 @@ One file for each feature that a person or an SDK can use. A file explains how t
 | Manage teams and project access | [teams.md](teams.md) |
 | Edit a profile, end sessions and recover a password | [profile.md](profile.md) |
 | Create, rename and switch organizations | [organizations.md](organizations.md) |
+| Manage users and organizations as an operator | [operators.md](operators.md) |
 | Create projects and get a DSN | [projects.md](projects.md) |
 | Send error events | [ingestion.md](ingestion.md) |
 | Group events into issues | [issues.md](issues.md) |
@@ -19,6 +20,7 @@ One file for each feature that a person or an SDK can use. A file explains how t
 | Read trends and usage | [usage.md](usage.md) |
 | Read user feedback | [feedback.md](feedback.md) |
 | Create API tokens and releases | [releases.md](releases.md) |
+| Call the API with a token | [api.md](api.md) |
 | Upload source maps and see the source code | [source-maps.md](source-maps.md) |
 | Send alerts by email or to a webhook | [alerts.md](alerts.md) |
 | Archive event bodies | [archive.md](archive.md) |
