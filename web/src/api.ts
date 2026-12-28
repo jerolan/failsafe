@@ -14,14 +14,14 @@ export class ApiError extends Error {
   }
 }
 
-export async function api<T = void>(path: string, options: { method?: string; body?: unknown; signal?: AbortSignal } = {}): Promise<T> {
+export async function api<T = void>(path: string, options: { organization?: string; method?: string; body?: unknown; signal?: AbortSignal } = {}): Promise<T> {
   let response: Response;
   try {
     response = await fetch(path.startsWith("/api/0/") || path.startsWith("/_allauth/") ? path : `/internal${path}`, {
       method: options.method ?? "GET",
       headers: {
         ...(options.body === undefined ? {} : { "Content-Type": "application/json" }),
-        ...(organizationSlug ? { "X-Organization": organizationSlug } : {}),
+        ...((options.organization || organizationSlug) ? { "X-Organization": options.organization || organizationSlug! } : {}),
       },
       body: options.body === undefined ? undefined : JSON.stringify(options.body),
       signal: options.signal,
@@ -42,6 +42,7 @@ export interface Session {
   setup_required: boolean;
   keyOrigin: string;
   organizations: Member["organization"][];
+  owned: (Member["organization"] & { sole: boolean; pending: string | null })[];
   canCreate: boolean;
   destination?: string;
   member: Member | null;

@@ -2,13 +2,13 @@ import { EmailStatus } from "./Registration";
 import { MFA } from "./MFA";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useRef, useState } from "react";
-import { api, type Member } from "../api";
+import { api, type Member, type Session } from "../api";
 import { Field, useForm } from "../components/forms";
 import { ErrorMessage } from "../components/feedback";
 import { ExactTime } from "../preferences";
 import { useTitle } from "../title";
 
-export function Profile({ member }: { member: Member }) {
+export function Profile({ member, owned }: { member: Member; owned: Session["owned"] }) {
   useTitle("Profile");
   const client = useQueryClient();
   const [saved, setSaved] = useState(false);
@@ -46,6 +46,7 @@ export function Profile({ member }: { member: Member }) {
     <PasswordForm />
     <MFA email={member.email} />
     <Sessions email={member.email} />
+    <CloseAccount owned={owned} email={member.email} />
   </div>;
 }
 
@@ -136,4 +137,22 @@ function Addresses({ member }: { member: Member }) {
     {change.error && <ErrorMessage error={change.error} />}
     {message && <p role="status">{message}</p>}
   </section>;
+}
+
+function CloseAccount({ owned, email }: { owned: Session["owned"]; email: string }) {
+  const form = useForm(async values => {
+    const organizations = owned.filter(o => values[`delete-${o.slug}`] === "on").map(o => o.slug);
+    await api("/api/0/users/me/", { method: "DELETE", body: { email: values.email, organizations } });
+    window.location.assign("/login");
+  });
+  return <form className="deletion" onSubmit={form.onSubmit}>
+    <h2>Close account</h2>
+    <p>This permanently removes your login and API tokens. Comments and issue history keep your display name. Sign in within three hours of closing your account.</p>
+    {owned.length > 0 && <p>Choose which organizations to delete. If you are the only owner, select the organization or appoint another owner first. Access stops now and data is deleted after 24 hours.</p>}
+    {owned.map(o => o.pending ? <p key={o.slug}>{o.name} is already scheduled for deletion.</p> :
+      <label key={o.slug}><input type="checkbox" name={`delete-${o.slug}`} /> Delete {o.name} {o.sole && "(you are the only owner)"}</label>)}
+    <Field name="email" type="email" label={`Type ${email} to confirm`} required autoComplete="off" error={form.errorFor("email")} />
+    {form.formError && <ErrorMessage error={form.formError} />}
+    <button className="danger" disabled={form.busy}>Close account</button>
+  </form>;
 }

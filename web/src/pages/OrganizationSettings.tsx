@@ -8,6 +8,7 @@ export function OrganizationSettings({ session }: { session: Session }) {
   useTitle("Organization");
   const member = session.member!;
   const org = member.organization;
+  const pending = session.owned.filter(o => o.pending).map(o => <Deletion key={o.slug} organization={o} />);
   if (!org.slug) return (
     <main className="narrow">
       <h1>No organization yet</h1>
@@ -15,6 +16,7 @@ export function OrganizationSettings({ session }: { session: Session }) {
       <a href="/profile">Profile</a>
       <p>Ask an organization owner to invite {member.email}. Open the invitation link while logged in to join.</p>
       <EmailStatus member={member} />
+      {pending}
       {session.canCreate && <OrganizationForm />}
       <button className="link" onClick={async () => {
         await api("/logout", { method: "POST" });
@@ -25,9 +27,11 @@ export function OrganizationSettings({ session }: { session: Session }) {
   return (
     <div className="narrow">
       <h1>Organization</h1>
+      {pending}
       <p>{org.name} · {member.role}</p>
       {member.scopes.includes("org:write") && <OrganizationForm legacy={member.legacyDebugIDs} open={member.openMembership} organization={org} />}
       {session.canCreate && <OrganizationForm />}
+    {member.role === "owner" && <Deletion organization={org} />}
     </div>
   );
 }
@@ -53,4 +57,21 @@ function OrganizationForm({ organization, open, legacy }: { legacy?: boolean; op
       <button className="primary" disabled={form.busy}>{organization ? "Save changes" : "Create organization"}</button>
     </form>
   );
+}
+
+function Deletion({ organization }: { organization: { name: string; slug: string; pending?: string | null } }) {
+  const { name, slug, pending } = organization;
+  const form = useForm(async values => {
+    await api("/organization", { organization: slug, method: "DELETE", body: { name: pending ? name : values.name, cancelDeletion: !!pending } });
+    window.location.assign(pending ? `/organizations/${slug}/organization` : "/organization");
+  });
+  return <form className="deletion" onSubmit={form.onSubmit}>
+    <h2>{pending ? `${name} is scheduled for deletion` : "Delete organization"}</h2>
+    {pending ? <p>Access and alerts are paused. Cancel before {new Date(pending).toLocaleString()} to keep this organization. Events sent while paused are lost.</p> : <>
+      <p>Everyone loses access immediately. Events and alerts stop. Owners have 24 hours to cancel before Failsafe removes all projects and data.</p>
+      <Field name="name" label={`Type ${name} to confirm`} required autoComplete="off" error={form.errorFor("name")} />
+    </>}
+    {form.formError && <ErrorMessage error={form.formError} />}
+    <button className={pending ? "primary" : "danger"} disabled={form.busy}>{pending ? "Cancel deletion" : "Delete organization"}</button>
+  </form>;
 }
