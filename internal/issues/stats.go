@@ -42,25 +42,28 @@ func (s *Service) trends(r *http.Request, issues []Issue) error {
 		byID[ids[i]] = points
 		issues[i].Stats = series{period: points}
 	}
+	// Filtering on day would require a heap visit for every match, even
+	// on vacuumed partitions: only issue_id and received_at are covered
+	// by the issue index. Seek the time range in each partition instead.
 	rows, err := s.db.Query(r.Context(), `with owners as (
 		select id, id as source from unnest($1::bigint[]) id
 		union all select destination, source from issue_moves where destination=any($1) and not split
 	)
-	select o.id, floor(extract(epoch from (e.received_at-$2::timestamptz))/$3::integer)::int, count(*)
+	select o.id, date_bin($3::integer * interval '1 second', e.received_at, $2::timestamptz), count(*)
 	from owners o join events e on e.issue_id=o.source
-	where e.day >= $4 and e.received_at >= $2 and e.received_at < $5
-	group by 1,2`, ids, start, int(step/time.Second), start, start.Add(time.Duration(n)*step))
+	where e.received_at >= $2 and e.received_at < $4
+	group by 1,2`, ids, start, int(step/time.Second), start.Add(time.Duration(n)*step))
 	if err != nil {
 		return err
 	}
 	defer rows.Close()
 	for rows.Next() {
 		var id, count int64
-		var index int
-		if err := rows.Scan(&id, &index, &count); err != nil {
+		var at time.Time
+		if err := rows.Scan(&id, &at, &count); err != nil {
 			return err
 		}
-		byID[id][index][1] = count
+		byID[id][at.Sub(start)/step][1] = count
 	}
 	return rows.Err()
 }
@@ -79,18 +82,20 @@ func (s *Service) usage(w http.ResponseWriter, r *http.Request) error {
 		return err
 	}
 	start := time.Now().UTC().Truncate(step).Add(-time.Duration(n-1) * step)
-	rows, err := s.db.Query(r.Context(), `with visible as (
-		select id,name,slug from active_projects where organization_id=$1
-	), accepted as (
-		select project_id,count(*) as total from events join visible on visible.id=project_id
-		where day >= $2 and received_at >= $3 group by project_id
-	), outcomes as (
-		select project_id,sum(discarded) as discarded,sum(refused) as refused
-		from ingestion_outcomes join visible on visible.id=project_id where bucket >= $3 group by project_id
-	)
-	select name,slug,coalesce(total,0),coalesce(discarded,0)::bigint,coalesce(refused,0)::bigint
-	from visible left join accepted a on a.project_id=visible.id left join outcomes o on o.project_id=visible.id
-	order by 3 desc,slug`, identity.From(r.Context()).Organization.ID, start, start)
+	// Whole UTC days can use the primary key alone. Only the first,
+	// partial day needs the receipt time from the heap.
+	partial := 0
+	if !start.Equal(start.Truncate(24 * time.Hour)) {
+		partial = 1
+	}
+	rows, err := s.db.Query(r.Context(), `select p.name, p.slug,
+		(select count(*) from events where project_id=p.id and day >= $2::date + $4::integer) +
+		(select count(*) from events where $4=1 and project_id=p.id and day=$2 and received_at >= $3),
+		coalesce(o.discarded,0)::bigint, coalesce(o.refused,0)::bigint
+	from active_projects p cross join lateral (
+		select sum(discarded) as discarded, sum(refused) as refused
+		from ingestion_outcomes where project_id=p.id and bucket >= $3
+	) o where p.organization_id=$1 order by 3 desc,p.slug`, identity.From(r.Context()).Organization.ID, start, start, partial)
 	if err != nil {
 		return err
 	}

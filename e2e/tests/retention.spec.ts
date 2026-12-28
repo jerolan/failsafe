@@ -275,3 +275,28 @@ test("releases go when no event, build, or issue uses them", async ({ server, da
   await until("the cleanup ends", async () => (await versions()).length === 4);
   expect(await versions()).toEqual(["built again", "first", "new", "used"]);
 });
+
+test("usage and trends include the first UTC bucket and exclude the preceding one", async ({ server, database }) => {
+  const session = await setUp(server);
+  const dsn = dsnFor(await createProject(server, session), server);
+  for (let i = 0; i < 5; i++) await post(dsn, envelope("Payment delayed"));
+  // Place existing deliveries on both sides of each period boundary.
+  await database.sql(`do $$ declare d date; begin
+    for d in select current_date - n from generate_series(1,14) n loop
+      execute format('create table if not exists events_%s partition of events for values from (%L) to (%L)', to_char(d, 'YYYYMMDD'), d, d + 1);
+    end loop;
+  end $$;
+  with times as (select event_id, (array[now(), date_trunc('hour',now()) - interval '23 hours',
+    date_trunc('hour',now()) - interval '23 hours 1 microsecond', current_date - interval '13 days',
+    current_date - interval '13 days 1 microsecond'])[(row_number() over(order by event_id))::int] as t from events)
+  update events e set day=t::date,received_at=t from times where times.event_id=e.event_id`);
+  const get = async (path: string) => (await fetch(`${server.url}/internal/${path}`, { headers: { cookie: session.cookie } })).json();
+  for (const [period, count] of [["24h", 2], ["14d", 4]] as const) {
+    const [project] = await get(`usage?statsPeriod=${period}`);
+    expect(project.accepted).toBe(count);
+    const { issues } = await get(`issues?statsPeriod=${period}`);
+    const points = issues[0].stats[period] as [number, number][];
+    expect(points[0]![1]).toBe(1);
+    expect(points.reduce((total, [, value]) => total + value, 0)).toBe(count);
+  }
+});
