@@ -8,12 +8,12 @@ import { Field, useForm } from "../components/forms";
 import { platforms } from "../platforms";
 import { useTitle } from "../title";
 
-export function ProjectSettings({ keys = false, canEdit }: { keys?: boolean; canEdit: boolean }) {
+export function ProjectSettings({ keys = false, environments = false, canEdit }: { keys?: boolean; environments?: boolean; canEdit: boolean }) {
   const location = useLocation();
   const slug = useParams().slug!;
   const path = `/projects/${encodeURIComponent(slug)}`;
   const project = useQuery({ queryKey: ["projects", slug], queryFn: ({ signal }) => api<Project>(path, { signal }) });
-  useTitle(`${keys ? "Client Keys (DSN)" : "General"} · ${project.data?.name ?? "Project settings"}`);
+  useTitle(`${environments ? "Environments" : keys ? "Client Keys (DSN)" : "General"} · ${project.data?.name ?? "Project settings"}`);
   if (project.isPending) return <Loading />;
   if (project.isError) return <ErrorMessage error={project.error} onRetry={() => project.refetch()} />;
   if (project.data.slug !== slug) {
@@ -28,10 +28,13 @@ export function ProjectSettings({ keys = false, canEdit }: { keys?: boolean; can
         <nav aria-label="Project settings" className="project-tabs">
           <NavLink end to={`${path}/settings`}>General</NavLink>
           <NavLink to={`${path}/settings/keys`}>Client Keys (DSN)</NavLink>
+          <NavLink to={`${path}/settings/environments`}>Environments</NavLink>
         </nav>
       </header>
       {!canEdit && <p className="notice">These settings are read-only. Ask an owner or admin to make changes.</p>}
-      {keys ? (
+      {environments ? (
+        <Environments key={slug} path={`${path}/environments`} canEdit={canEdit} />
+      ) : keys ? (
         <Keys key={slug} path={`${path}/keys`} canEdit={canEdit} />
       ) : canEdit ? (
         <General key={slug} project={project.data} path={path} />
@@ -191,5 +194,45 @@ function Keys({ path, canEdit }: { path: string; canEdit: boolean }) {
         </section>
       ))}
     </>
+  );
+}
+
+interface Environment {
+  id: number;
+  name: string;
+  isHidden: boolean;
+}
+
+function Environments({ path, canEdit }: { path: string; canEdit: boolean }) {
+  const client = useQueryClient();
+  const list = useQuery({
+    queryKey: ["environments", path],
+    queryFn: ({ signal }) => api<Environment[]>(`${path}?visibility=all`, { signal }),
+  });
+  const change = useMutation({
+    mutationFn: ({ name, isHidden }: Environment) =>
+      api(path, { method: "PUT", body: { name, isHidden: !isHidden } }),
+    onSuccess: () => client.invalidateQueries({ queryKey: ["environments"] }),
+  });
+  return (
+    <section>
+      <h2>Environments</h2>
+      <p>Hide an environment to remove it from this project’s filters. Existing links still work and events keep arriving.</p>
+      {list.isPending && <Loading />}
+      {list.isError && <ErrorMessage error={list.error} onRetry={() => list.refetch()} />}
+      {change.error && <ErrorMessage error={change.error} />}
+      {list.data?.length === 0 && <p role="status">No events have reported an environment yet.</p>}
+      {list.data?.map(item => (
+        <div className="environment-row" key={item.id}>
+          <strong>{item.name}</strong>
+          <span role="status">{item.isHidden ? "Hidden" : "Visible"}</span>
+          {canEdit && (
+            <button aria-label={`${item.isHidden ? "Show" : "Hide"} ${item.name}`} disabled={change.isPending} onClick={() => change.mutate(item)}>
+              {item.isHidden ? "Show" : "Hide"}
+            </button>
+          )}
+        </div>
+      ))}
+    </section>
   );
 }

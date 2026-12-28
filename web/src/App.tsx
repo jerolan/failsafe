@@ -66,6 +66,7 @@ export function App() {
         <Route path="/projects/:slug" element={<ProjectPage />} />
         <Route path="/projects/:slug/settings" element={<ProjectSettings canEdit={canEditProjects} />} />
         <Route path="/projects/:slug/settings/keys" element={<ProjectSettings canEdit={canEditProjects} keys />} />
+        <Route path="/projects/:slug/settings/environments" element={<ProjectSettings canEdit={canEditProjects} environments />} />
         <Route path="/alerts" element={<Alerts />} />
         <Route path="/alerts/:rule" element={<AlertRulePage />} />
         <Route path="/releases" element={<Releases />} />
