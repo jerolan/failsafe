@@ -240,11 +240,15 @@ func (s *Service) create(w http.ResponseWriter, r *http.Request) error {
 		if err != nil {
 			return err
 		}
-		// Attaching another project does not authorize changing shared metadata.
+		// As in Sentry, only a member of all its projects changes a version. An
+		// upload or an event still adds a project.
 		tag, err := tx.Exec(ctx, `update releases set ref=coalesce(ref,$2), released_at=coalesce(released_at,$3),
 			status=coalesce(nullif($4,''),status) where id=$1`+allProjects(ctx), id, in.Ref, in.Released, in.Status)
-		if err != nil || tag.RowsAffected() == 0 {
+		if err != nil {
 			return err
+		}
+		if tag.RowsAffected() == 0 {
+			return httpapi.Invalid("projects", "This version also belongs to a project that you cannot access. Upload its files without creating the release, or ask a manager for access")
 		}
 		return in.save(ctx, tx, organizationID, id)
 	})

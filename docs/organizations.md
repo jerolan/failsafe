@@ -60,7 +60,7 @@ Filter `organizations/{org}/projects/` with `?query=team:mobile` or `?query=!tea
 
 Use `team:read` for team lists and details, `team:write` for edits and membership, and `team:admin` for deletion. Each higher scope includes the preceding ones. Member and project lists require `member:read` and `project:read` respectively. Project creation and grants require `project:write`. Set `openMembership` on the organization with `org:write`.
 
-Releases can span teams. Creating a release with an existing version adds your projects. You see only your projects and their deployments. Commits and metadata belong to the version. To change them or delete a release, you need access to every active project on it. If you attach a project without that access, Failsafe ignores metadata and commits in the creation request.
+Releases can span teams. Creating a release with an existing version adds your projects. You see only your projects and their deployments. Commits and metadata belong to the version. To create it again, change it, or delete it, you need access to every active project on it. Without that access, `sentry-cli releases new` fails, but events and `sentry-cli sourcemaps upload --release` still work and add your project to the version.
 
 Each project keeps its own uploaded files, even when several projects use the same version, path or debug ID. A new upload replaces only the bindings of its target projects. The upgrade assigns old release files to the projects already on that version. Attaching a project later gives it no old files.
 

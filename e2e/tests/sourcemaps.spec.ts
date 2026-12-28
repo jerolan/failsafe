@@ -528,7 +528,7 @@ for (const debug of [true, false]) test(`independent uploads by project: ${debug
   }
 });
 
-test("independent uploads: attach an existing private version without inheriting legacy files", async ({ database, page }) => {
+test("independent uploads: a version of a hidden project accepts files, but no change of its data", async ({ database, page }) => {
   const old = await Server.start(database, { image: process.env.FAILSAFE_PUBLISHED_IMAGE ?? "ghcr.io/jerolan/failsafe:main" });
   const { session, token, project } = await prepare(old);
   const worker = await createProject(old, session, "", "Worker");
@@ -538,10 +538,14 @@ test("independent uploads: attach an existing private version without inheriting
   await run("2", old, token, "sourcemaps", "upload", "--release", "common", folder);
   await database.sql("update organizations set open_membership=false; update members set role='member'; delete from team_projects where project_id=1");
   const response = await api(server, token, "releases/", { method: "POST", body: JSON.stringify({ version: "common", projects: ["worker"], ref: "worker-only" }) });
-  expect(response.status).toBe(201);
-  expect((await response.json()).ref).not.toBe("worker-only");
-  expect(await (await api(server, token, "releases/common/files/")).json()).toEqual([]);
+  expect(response.status).toBe(400);
+  expect(JSON.stringify(await response.json())).not.toContain("shop");
+  const inProject = await fetch(server.url + "/api/0/projects/acme/worker/releases/", { method: "POST", headers: { authorization: `Bearer ${token}` }, body: JSON.stringify({ version: "common" }) });
+  expect(inProject.status).toBe(400);
+  expect((await api(server, token, "releases/common/")).status).toBe(404);
+  // An event of the project adds it to the version, but gives it no files.
   expect((await fail(page, folder, server, session, worker, { release: "common" })).frames[0]!.file).toContain("app.min.js");
+  expect(await (await api(server, token, "releases/common/files/")).json()).toEqual([]);
   for (const method of ["PUT", "DELETE"]) {
     expect((await api(server, token, "releases/common/", { method, body: JSON.stringify({ ref: "other" }) })).status).toBe(404);
   }
