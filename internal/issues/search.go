@@ -42,8 +42,9 @@ var orders = map[string]order{
 
 // search is a query that grows with each filter.
 type search struct {
-	where strings.Builder
-	args  []any
+	where  strings.Builder
+	args   []any
+	member int64
 }
 
 // and adds a condition. Each %s in it is one of the arguments.
@@ -86,6 +87,9 @@ func (s *search) filter(q url.Values, now time.Time) error {
 	if err := s.days(q.Get("start"), q.Get("end")); err != nil {
 		return err
 	}
+	if value := q.Get("assigned"); value != "" {
+		s.assignment(events.TagText(value))
+	}
 	for _, word := range split(q.Get("query")) {
 		s.word(word)
 	}
@@ -118,9 +122,38 @@ func (s *search) days(start, end string) error {
 
 const hasTag = "i.id in (select issue_id from issue_tags where key = %s and value = %s)"
 
+func (s *search) assignment(value string) {
+	switch value {
+	case "none":
+		s.and("not exists (select from issue_assignments a where a.issue_id=i.id)")
+	case "me":
+		s.and("i.id in (select issue_id from issue_assignments where member_id=%s)", s.member)
+	case "my_teams":
+		s.and("i.id in (select issue_id from issue_assignments join team_members tm using(team_id) where tm.member_id=%s)", s.member)
+	default:
+		if slug, ok := strings.CutPrefix(value, "#"); ok {
+			s.and("i.id in (select issue_id from issue_assignments a join teams t on t.id=a.team_id where t.organization_id=$1 and t.slug=%s)", slug)
+		} else {
+			s.and("i.id in (select issue_id from issue_assignments a join members m on m.id=a.member_id join users u on u.id=m.user_id where m.organization_id=$1 and lower(u.email)=%s)", strings.ToLower(value))
+		}
+	}
+}
+
 // word keeps the issues that have the text. A word such as release:1.0 is also
 // a tag, but text from an error can have a colon too.
 func (s *search) word(w word) {
+	if w.key == "assigned" && w.value != "" {
+		s.assignment(w.value)
+		return
+	}
+	if w.key == "is" && (w.value == "unassigned" || w.value == "assigned") {
+		if w.value == "assigned" {
+			s.and("exists (select from issue_assignments a where a.issue_id=i.id)")
+		} else {
+			s.assignment("none")
+		}
+		return
+	}
 	text := strings.ToLower(strings.Join(strings.Fields(w.text), " "))
 	if text == "" {
 		return

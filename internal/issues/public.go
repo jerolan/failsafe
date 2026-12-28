@@ -39,7 +39,7 @@ func (s *Service) RegisterPublic(mux httpapi.Registrar, auth *identity.Service) 
 func (s *Service) group(r *http.Request, i Issue) map[string]any {
 	link := fmt.Sprintf("%s/organizations/%s/issues/%d", s.publicURL, identity.From(r.Context()).Organization.Slug, i.ID)
 	return map[string]any{"id": fmt.Sprint(i.ID), "permalink": link, "shortId": i.ShortID, "title": i.Title, "culprit": i.Culprit,
-		"level": i.Level, "status": i.Status, "statusDetails": i.publicFix, "firstSeen": i.FirstSeen, "lastSeen": i.LastSeen, "count": fmt.Sprint(i.EventCount), "numComments": i.NumComments,
+		"assignedTo": i.AssignedTo, "level": i.Level, "status": i.Status, "statusDetails": i.publicFix, "firstSeen": i.FirstSeen, "lastSeen": i.LastSeen, "count": fmt.Sprint(i.EventCount), "numComments": i.NumComments,
 		"project": map[string]any{"id": fmt.Sprint(i.Project.ID), "name": i.Project.Name, "slug": i.Project.Slug}}
 }
 

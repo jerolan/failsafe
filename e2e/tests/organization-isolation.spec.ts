@@ -70,6 +70,7 @@ function decisions() {
     add(base.startsWith(project) ? "PUT" : "PUT DELETE", base, { query: "?id={issue}", body: change });
   }
   add("PATCH", "/internal/issues");
+  add("GET", "/internal/assignees", { query: "?id={issue}" });
   add("GET", "/internal/issues", { query: "?project={slug}", empty: "issues" });
   add("GET", "/internal/environments", { query: "?project={slug}", empty: "array" });
   add("GET", "/internal/feedback", { query: "?before={feedback}", empty: "items" });

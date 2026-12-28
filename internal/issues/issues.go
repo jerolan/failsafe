@@ -50,6 +50,7 @@ type Issue struct {
 	Stats       series     `json:"stats,omitempty"`
 	Details     Resolution `json:"statusDetails"`
 	NumComments int64      `json:"numComments"`
+	AssignedTo  *assignee  `json:"assignedTo"`
 	publicFix   Resolution
 }
 
@@ -68,6 +69,7 @@ func (s *Service) Register(mux httpapi.Registrar) {
 	mux.Handle("POST /internal/issues/{issue}/comments", identity.Scoped(identity.WriteEvents, s.changeComment))
 	mux.Handle("PUT /internal/issues/{issue}/comments/{comment}", identity.Scoped(identity.WriteEvents, s.changeComment))
 	mux.Handle("DELETE /internal/issues/{issue}/comments/{comment}", identity.Scoped(identity.WriteEvents, s.changeComment))
+	mux.Handle("GET /internal/assignees", httpapi.Handler(s.assignees))
 	mux.Handle("GET /internal/issues", httpapi.Handler(s.list))
 	mux.Handle("GET /internal/usage", httpapi.Handler(s.usage))
 	mux.Handle("PUT /internal/issues", identity.Scoped(identity.WriteEvents, s.bulk))
@@ -93,7 +95,7 @@ func selectIssues(ctx context.Context) string {
 			select r.version from release_projects rp join releases r on r.id=rp.release_id
 			where rp.project_id=f.project_id and r.created_at>f.created_at
 			order by r.created_at,r.id limit 1),'') else coalesce(f.version,'') end,
-		(select count(*) from issue_comments where issue_id=i.id)
+		(select count(*) from issue_comments where issue_id=i.id), ` + assignedTo + `
 	from issues i join issue_numbers n on n.issue_id = i.id join ` + identity.Projects(ctx) + ` p on p.id = i.project_id
 	left join issue_resolutions f on f.issue_id=i.id
 	where p.organization_id = $1 and i.event_count > 0 `
@@ -102,7 +104,7 @@ func selectIssues(ctx context.Context) string {
 func scan(row pgx.CollectableRow) (i Issue, err error) {
 	var number int64
 	var kind, version string
-	err = row.Scan(&i.ID, &number, &i.Title, &i.Culprit, &i.Level, &i.Status, &i.Project.ID, &i.Project.Name, &i.Project.Slug, &i.EventCount, &i.FirstSeen, &i.LastSeen, &i.RegressedAt, &i.Moving, &kind, &version, &i.NumComments)
+	err = row.Scan(&i.ID, &number, &i.Title, &i.Culprit, &i.Level, &i.Status, &i.Project.ID, &i.Project.Name, &i.Project.Slug, &i.EventCount, &i.FirstSeen, &i.LastSeen, &i.RegressedAt, &i.Moving, &kind, &version, &i.NumComments, &i.AssignedTo)
 	// Sentry exposes a known release in the API. The issue page retains
 	// the original choice even when that release is the semver anchor.
 	if kind != "" {
@@ -158,10 +160,15 @@ func (s *Service) get(w http.ResponseWriter, r *http.Request) error {
 	if err != nil {
 		return err
 	}
+	history, err := s.assignments(r.Context(), issue.ID)
+	if err != nil {
+		return err
+	}
 	return httpapi.Write(w, http.StatusOK, struct {
 		Issue
-		Fixes []fix `json:"fixes,omitempty"`
-	}{items[0], fixes})
+		Fixes   []fix              `json:"fixes,omitempty"`
+		History []assignmentChange `json:"assignments"`
+	}{items[0], fixes, history})
 }
 
 // maxChanges is how many issues one request can change.
@@ -343,7 +350,7 @@ func (s *Service) page(r *http.Request, after, before string) (Page, error) {
 	if !ok {
 		return Page{}, httpapi.Invalid("sort", "The sort order must be last_seen, first_seen, or events")
 	}
-	find := search{args: []any{identity.From(r.Context()).Organization.ID}}
+	find := search{member: identity.From(r.Context()).ID, args: []any{identity.From(r.Context()).Organization.ID}}
 	err := find.filter(q, time.Now())
 	direction := "desc"
 	switch {

@@ -100,26 +100,34 @@ func (s *Service) routeOnce(ctx context.Context, ids []int64, project int64, cha
 	})
 }
 
-func (s *Service) bulk(w http.ResponseWriter, r *http.Request) error {
-	ctx := r.Context()
+func issueIDs(r *http.Request) ([]int64, error) {
 	values := r.URL.Query()["id"]
 	if id := r.PathValue("issue"); id != "" {
 		values = []string{id}
 	}
 	if len(values) == 0 || len(values) > maxChanges {
-		return httpapi.Invalid("id", "Select issues by ID")
+		return nil, httpapi.Invalid("id", "Select issues by ID")
 	}
 	var ids []int64
 	for _, text := range values {
 		id, err := strconv.ParseInt(text, 10, 64)
 		if err != nil || id < 1 {
-			return httpapi.Invalid("id", "Invalid issue ID")
+			return nil, httpapi.Invalid("id", "Invalid issue ID")
 		}
 		ids = append(ids, id)
 	}
 	slices.Sort(ids)
-	ids = slices.Compact(ids)
+	return slices.Compact(ids), nil
+}
+
+func (s *Service) bulk(w http.ResponseWriter, r *http.Request) error {
+	ctx := r.Context()
+	ids, err := issueIDs(r)
+	if err != nil {
+		return err
+	}
 	var input struct {
+		Assign  json.RawMessage `json:"assignedTo"`
 		Merge   json.RawMessage `json:"merge"`
 		Status  string          `json:"status"`
 		Details Resolution      `json:"statusDetails"`
@@ -127,6 +135,12 @@ func (s *Service) bulk(w http.ResponseWriter, r *http.Request) error {
 	if r.Method == "PUT" {
 		if err := httpapi.Read(w, r, &input); err != nil {
 			return err
+		}
+		if len(input.Assign) > 0 {
+			if len(input.Merge) > 0 || input.Status != "" || input.Details != (Resolution{}) {
+				return httpapi.Invalid("assignedTo", "Change the assignment separately from the status or merge")
+			}
+			return s.assign(w, r, ids, input.Assign)
 		}
 		if input.Status == "resolvedInNextRelease" {
 			input.Status = "resolved"
@@ -150,7 +164,7 @@ func (s *Service) bulk(w http.ResponseWriter, r *http.Request) error {
 		return httpapi.Write(w, 200, map[string]string{"status": input.Status})
 	}
 	var result any
-	err := s.route(r, ids, func(tx pgx.Tx, selected []Issue) error {
+	err = s.route(r, ids, func(tx pgx.Tx, selected []Issue) error {
 		if r.Method == "DELETE" {
 			result = map[string]string{"status": "resolved"}
 			return retire(ctx, tx, ids, nil)
@@ -183,6 +197,9 @@ func retire(ctx context.Context, tx pgx.Tx, ids []int64, parent *int64) error {
 		}
 	} else {
 		for _, query := range []string{
+			`insert into issue_assignments(issue_id,member_id,team_id)
+			 select $2,member_id,team_id from issue_assignments where issue_id=any($1) order by issue_id limit 1 on conflict do nothing`,
+			`update assignment_activity set issue_id=$2 where issue_id=any($1)`,
 			`update issue_hashes set issue_id=$2 where issue_id=any($1)`,
 			`insert into alert_issues (issue_id, rule_id, alert_id)
 			 select $2, rule_id, min(alert_id) from alert_issues where issue_id=any($1) group by rule_id on conflict do nothing`,

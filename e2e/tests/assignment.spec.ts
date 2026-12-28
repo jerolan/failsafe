@@ -90,3 +90,35 @@ test("membership, team grants and merge serialize with assignments on another re
   expect(await current()).toMatchObject({ email: "owner@example.com" });
   expect((await listIssues(server, session, "query=assigned:me")).map(i => i.id)).toEqual([ids[1]]);
 });
+
+test("the picker and bulk writer require access to every project", async ({ server, database }) => {
+  const session = await setUp(server);
+  const ids = await seed(server, session);
+  const other = await createProject(server, session, "", "Other");
+  await post(dsnFor(other, server), envelope(newId(), "Refund"));
+  const all = (await listIssues(server, session)).map(i => i.id);
+  expect(all).toHaveLength(3);
+  await database.sql(`insert into teams(organization_id,slug) values(1,'billing');
+    insert into team_projects select 2,id from projects where slug='shop';
+    insert into users(email,password_hash) select 'billing@example.com',password_hash from users limit 1;
+    insert into members(organization_id,user_id,role) values(1,2,'manager');
+    delete from team_members where member_id=2; insert into team_members values(2,2)`);
+  const choices = async (selected: number[]) => (await (await fetch(server.url + "/internal/assignees?id=" + selected.join("&id="), { headers: { cookie: session.cookie } })).json());
+  const change = (assignedTo: string) => fetch(server.url + "/internal/issues?id=" + all.join("&id="), {
+    method: "PUT", headers: { cookie: session.cookie }, body: JSON.stringify({ assignedTo }),
+  });
+  expect(await choices(all)).toHaveLength(4);
+  expect((await change("team:billing")).status).toBe(200);
+  await database.sql("update organizations set open_membership=false");
+  expect(await choices(all)).toMatchObject([{ slug: "acme" }, { email: "owner@example.com" }]);
+  expect(await choices(ids)).toHaveLength(4);
+  expect((await change("user:2")).status).toBe(400);
+  expect((await change("team:2")).status).toBe(400);
+  expect(await listIssues(server, session, "query=assigned:%23billing")).toHaveLength(3);
+  await database.sql("update users set suspended=true where id=2");
+  expect(await choices(ids)).toHaveLength(3);
+  expect((await change("user:1")).status).toBe(200);
+  expect((await change("user:1")).status).toBe(200);
+  const detail = await fetch(`${server.url}/internal/issues/${ids[0]}`, { headers: { cookie: session.cookie } });
+  expect((await detail.json()).assignments).toMatchObject([{ assignee: "owner@example.com" }, { assignee: "#billing" }]);
+});
