@@ -1122,3 +1122,11 @@ small .regression {
 .operator [aria-current], .operator dt { font-weight: bold; }
 .operator dd { margin: 0; }
 .operator form { max-width: 32rem; }
+
+select[aria-label="Assign to"] {
+  max-width: min(100%, 20rem);
+}
+
+.issue-header :is([role="status"], li) {
+  overflow-wrap: anywhere;
+}

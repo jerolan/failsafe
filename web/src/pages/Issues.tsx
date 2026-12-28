@@ -1,3 +1,4 @@
+import { Assignment, assignment } from "../components/Assignment";
 import { useOutletContext } from "react-router";
 import type { Member } from "../api";
 import { CreateProjectLink } from "../components/CreateProjectLink";
@@ -17,7 +18,7 @@ const statuses = { "": "Unresolved", resolved: "Resolved", ignored: "Ignored", a
 const periods = { "": "Any time", "1h": "Last hour", "24h": "Last 24 hours", "7d": "Last 7 days", "14d": "Last 14 days", "30d": "Last 30 days", "90d": "Last 90 days" };
 const sorts = { "": "Last seen", first_seen: "First seen", events: "Events" };
 const changes = { unresolved: "Reopened", resolved: "Resolved", ignored: "Ignored" };
-const filters = ["query", "project", "environment", "status", "period", "start", "end"];
+const filters = ["assigned", "query", "project", "environment", "status", "period", "start", "end"];
 
 export function Issues() {
   const actor = useOutletContext<Member>();
@@ -145,6 +146,7 @@ function Filters({ params, projects, onChange }: { params: URLSearchParams; proj
       {choice("Project", "project", { "": "All projects", ...projects })}
       {choice("Environment", "environment", { "": "All environments", ...Object.fromEntries((environments.data ?? []).map((name) => [name, name])) })}
       {choice("Status", "status", statuses)}
+      {choice("Assignee", "assigned", { "": "Anyone", me: "Me", my_teams: "My teams", none: "Unassigned" })}
       <Choice
         label="Time"
         value={custom ? "custom" : (params.get("period") ?? "")}
@@ -216,6 +218,7 @@ function Table({ page, loading, params, onChanged, notify }: { notify: (message:
             onChanged(status, count);
           }}
         />
+        {selected.length > 0 && <Assignment ids={selected} done={() => { setChecked(new Set()); notify("Assignment updated"); }} />}
         <IssueMoves ids={selected} sameProject={sameProject} done={(message) => { setChecked(new Set()); notify(message); }} />
         {selected.length > 0 && <span>{selected.length} selected</span>}
       </div>
@@ -254,6 +257,7 @@ function Table({ page, loading, params, onChanged, notify }: { notify: (message:
                       {issue.regressed_at && <span className="regression">Regression</span>}{" "}
                       {[issue.shortId, issue.numComments > 0 && (issue.numComments === 1 ? "1 comment" : `${issue.numComments} comments`), issue.moving && "Moving events", issue.level, issue.status !== "unresolved" && issue.status, issue.culprit].filter(Boolean).join(" · ")}
                     </small>
+                    <small role="img" aria-label={assignment(issue.assignedTo)}>{assignment(issue.assignedTo)}</small>
                     <Trend stats={issue.stats} />
                   </div>
                 </div>

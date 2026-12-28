@@ -1,3 +1,4 @@
+import { Assignment, assignment } from "../components/Assignment";
 import { useState } from "react";
 import { Period, Trend } from "../components/Trend";
 import { EventFeedback, Feedback } from "./Feedback";
@@ -65,7 +66,17 @@ export function IssuePage() {
         </p>
         <div className="actions">
           <StatusButtons ids={[issue.data.id]} current={status} />
+          <Assignment key={issue.data.id} ids={[issue.data.id]} commits={event.data?.commits} />
+          <span role="status">{assignment(issue.data.assignedTo)}</span>
         </div>
+        {!!issue.data.assignments?.length && (
+          <details>
+            <summary>Assignment history</summary>
+            <ul>{issue.data.assignments.map(({ actor, assignee, at }, index) => (
+              <li key={index}>{actor} {assignee ? `assigned to ${assignee}` : "unassigned"} · <Time at={at} /></li>
+            ))}</ul>
+          </details>
+        )}
         <HistoryLinks path={path} />
         <Period value={period} change={setPeriod} />
         <Trend stats={issue.data.stats} />

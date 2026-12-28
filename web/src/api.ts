@@ -79,6 +79,7 @@ export const projectsQuery = queryOptions({ queryKey: ["projects"], queryFn: ({ 
 export type Status = "unresolved" | "resolved" | "ignored";
 
 export interface IssueCommit {
+  authorEmail?: string;
   id: string;
   message: string;
   authorName: string;
@@ -86,7 +87,11 @@ export interface IssueCommit {
   match?: string;
 }
 
+export type Assignee = { type: "team"; id: string; slug: string } | { type: "user"; id: string; email: string };
+
 export interface Issue {
+  assignedTo: Assignee | null;
+  assignments?: { actor: string; assignee: string; at: string }[];
   fixes?: IssueCommit[];
   stats: Partial<Record<"24h" | "14d", [number, number][]>>;
   numComments: number;
