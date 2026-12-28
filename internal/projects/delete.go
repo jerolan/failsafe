@@ -71,6 +71,7 @@ func deleteBatch(ctx context.Context, tx pgx.Tx) error {
 		return err
 	}
 	for _, query := range []string{
+		`delete from feedback where id in (select id from feedback where project_id=$1 limit 512)`,
 		`delete from alert_deliveries where id in (select d.id from alert_deliveries d join alerts a on a.id = d.alert_id
 			join alert_rules r on r.id = a.rule_id where r.project_id = $1 limit 256)`,
 		`delete from alert_issues where (issue_id, rule_id) in (select a.issue_id, a.rule_id from alert_issues a

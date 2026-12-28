@@ -4,6 +4,8 @@ import { createProject, createToken, dsnFor, expect, listIssues, logIn, owner, s
 import { cases, type Observation, observe, releases, type Resolved, searches, sourceMaps } from "../reference/cases.ts";
 
 /** Failsafe differs from GlitchTip here on purpose. */
+// GlitchTip ignores a repeated dialog submission and looks up the issue only at receipt.
+// Failsafe replaces the answer and resolves late events on read (feedback.spec.ts).
 const decisions: Record<string, Partial<Observation> & { why: string }> = {
   "envelope without a final slash": { status: 200, issues: ["Case 2 | error | 1"], why: "GlitchTip fails with an internal error" },
   "event of 4 MB": { status: 413, issues: [], why: "Sentry has a limit of 1 MB for an event" },

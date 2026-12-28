@@ -42,6 +42,7 @@ func New(db *pgxpool.Pool, store *events.Store, maps *sourcemaps.Service) *Servi
 
 // Register adds the public routes.
 func (s *Service) Register(mux *http.ServeMux) {
+	mux.Handle("/api/embed/error-page/{$}", httpapi.Handler(s.dialog))
 	for path, receive := range map[string]receiver{"envelope": s.envelope, "store": s.legacy} {
 		for _, end := range []string{"", "/{$}"} {
 			mux.Handle("/api/{project}/"+path+end, s.handle(receive))
@@ -56,7 +57,7 @@ const uploadTime = 5 * time.Minute
 type upload struct {
 	project int64
 	id      string
-	events  [][]byte
+	events  []item
 }
 
 // receiver reads a request. The project is 0 if its address and its headers
@@ -219,7 +220,7 @@ func (s *Service) legacy(_ *http.Request, b *body, project int64) (upload, error
 		return upload{}, errDenied
 	}
 	event, err := b.take(rest, maxEvent)
-	return upload{project: project, events: [][]byte{event}}, err
+	return upload{project: project, events: []item{{"event", event}}}, err
 }
 
 // save stores the events and returns the ID for the answer.
@@ -227,7 +228,27 @@ func (s *Service) save(ctx context.Context, sent upload) (string, error) {
 	id := sent.id
 	var invalid error
 	for _, event := range sent.events {
-		added, err := s.add(ctx, sent.project, event, sent.id)
+		if event.kind != "event" {
+			report, err := parseReport(event, sent.id)
+			if err != nil {
+				// An unrelated malformed report must not cause an SDK to retry a stored error.
+				if len(sent.events) == 1 {
+					return "", err
+				}
+				continue
+			}
+			if err := s.saveReport(ctx, sent.project, report, false); err != nil {
+				// A rejected answer must not discard later errors. A storage
+				// failure still asks the SDK to retry the entire envelope.
+				var refusal *httpapi.Error
+				if !errors.As(err, &refusal) || refusal.Status >= 500 {
+					return "", err
+				}
+				invalid = err
+			}
+			continue
+		}
+		added, err := s.add(ctx, sent.project, event.data, sent.id)
 		if errors.Is(err, errEvent) {
 			// The other events can still be good.
 			invalid = err

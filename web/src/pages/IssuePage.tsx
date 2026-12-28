@@ -1,5 +1,6 @@
 import { useState } from "react";
 import { Period, Trend } from "../components/Trend";
+import { EventFeedback, Feedback } from "./Feedback";
 import { Comments } from "../components/Comments";
 import { Fingerprints } from "../components/IssueMoves";
 import { useQuery } from "@tanstack/react-query";
@@ -70,6 +71,7 @@ export function IssuePage() {
         <Trend stats={issue.data.stats} />
         {issue.data.moving ? <p role="status">Moving events and tags. Refresh to see the updated history.</p> : <Fingerprints key={path} path={path} />}
       </header>
+      {event.data?.report && <EventFeedback report={event.data.report} />}
       {event.data ? (
         <>
           <div className="event-bar">
@@ -93,6 +95,7 @@ export function IssuePage() {
       ) : (
         <Loading />
       )}
+      {!event.isPending && <Feedback issue={issue.data.id} current={event.data?.report?.id} />}
       <Comments key={issue.data.id} issue={issue.data.id} />
     </>
   );

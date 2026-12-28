@@ -1,4 +1,5 @@
 import { Usage } from "./pages/Usage";
+import { FeedbackPage } from "./pages/Feedback";
 import { useQuery } from "@tanstack/react-query";
 import { Navigate, Route, Routes, useLocation } from "react-router";
 import { api, type Session } from "./api";
@@ -69,6 +70,7 @@ export function App() {
         <Route path="/alerts/:rule" element={<AlertRulePage />} />
         <Route path="/releases" element={<Releases />} />
         <Route path="/usage" element={<Usage />} />
+        <Route path="/feedback" element={<FeedbackPage />} />
         <Route path="/tokens" element={<Tokens />} />
         <Route path="*" element={<NotFound />} />
       </Route>

@@ -41,11 +41,16 @@ func readHeader(b *body) (header, error) {
 	return result, nil
 }
 
-// readEvents returns the events and discards the other items. It reads until
+type item struct {
+	kind string
+	data []byte
+}
+
+// readEvents keeps errors and feedback. It reads until
 // the end or until the first item that has no readable header, because nothing
 // shows where the next item starts. An incomplete event is empty.
-func readEvents(b *body) ([][]byte, error) {
-	var events [][]byte
+func readEvents(b *body) ([]item, error) {
+	var events []item
 	left := maxEvent
 	reportBytes := firstRead
 	for {
@@ -73,11 +78,12 @@ func readEvents(b *body) ([][]byte, error) {
 		if fields.Length != nil {
 			length = *fields.Length
 		}
+		keep := fields.Type == "event" || fields.Type == "user_report" || fields.Type == "feedback"
 		complete := fields.Length == nil || length >= 0
 		var event []byte
 		if complete {
 			switch {
-			case fields.Type == "event":
+			case keep:
 				event, err = b.take(length, left)
 			case fields.Type == "client_report" && reportBytes > 0 && length <= reportBytes:
 				// A report must fit in the existing read buffer. Drain an
@@ -99,8 +105,12 @@ func readEvents(b *body) ([][]byte, error) {
 			}
 			complete = err == nil
 		}
-		if fields.Type == "event" {
-			events = append(events, event)
+		if keep {
+			// Empty items otherwise cost no bytes against the request budget.
+			if len(events) >= 1024 && fields.Type != "event" {
+				return nil, errTooLarge
+			}
+			events = append(events, item{fields.Type, event})
 			left -= len(event)
 		}
 		if !complete {

@@ -18,6 +18,7 @@ func (s *Service) RegisterPublic(mux *http.ServeMux, auth *identity.Service) {
 	}
 	for _, base := range []string{"issues/{issue}/", "organizations/{org}/issues/{issue}/"} {
 		get(base, s.publicIssue)
+		get(base+"user-reports/", s.feedback)
 		for _, suffix := range []string{"notes/", "comments/"} {
 			path := "/api/0/" + base + suffix
 			auth.Public(mux, "GET "+path, identity.ReadEvents, s.comments)
@@ -52,7 +53,13 @@ func (s *Service) publicIssue(w http.ResponseWriter, r *http.Request) error {
 		return httpapi.Write(w, 200, map[string]any{"organizationSlug": identity.From(r.Context()).Organization.Slug,
 			"projectSlug": i.Project.Slug, "groupId": fmt.Sprint(i.ID), "group": group(i), "shortId": i.ShortID})
 	}
-	return httpapi.Write(w, 200, group(i))
+	var count int64
+	if err := s.db.QueryRow(r.Context(), `select count(*) from feedback f where `+onIssue, i.Project.ID, i.ID).Scan(&count); err != nil {
+		return err
+	}
+	result := group(i)
+	result["userReportCount"] = count
+	return httpapi.Write(w, 200, result)
 }
 
 func (s *Service) publicList(w http.ResponseWriter, r *http.Request) error {

@@ -41,7 +41,11 @@ func TestParseEnvelope(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			if fmt.Sprintf("%q", got) != fmt.Sprintf("%q", test.events) {
+			var data [][]byte
+			for _, event := range got {
+				data = append(data, event.data)
+			}
+			if fmt.Sprintf("%q", data) != fmt.Sprintf("%q", test.events) {
 				t.Errorf("events = %q, want %q", got, test.events)
 			}
 			if _, err := b.Peek(1); err != io.EOF {
@@ -98,7 +102,7 @@ func FuzzParseEnvelope(f *testing.F) {
 		}
 		total := 0
 		for _, event := range got {
-			total += len(event)
+			total += len(event.data)
 		}
 		if total > len(body) {
 			t.Fatalf("events have %d bytes, but the body has %d", total, len(body))
@@ -125,7 +129,7 @@ func TestClientReports(t *testing.T) {
 		for _, length := range []string{"", fmt.Sprintf(`,"length":%d`, len(tc.data))} {
 			b := textBody([]byte("{\"type\":\"client_report\"" + length + "}\n" + tc.data + "\n{\"type\":\"event\"}\n{}"))
 			events, err := readEvents(b)
-			if err != nil || len(events) != 1 || string(events[0]) != "{}" || b.discarded != tc.want {
+			if err != nil || len(events) != 1 || string(events[0].data) != "{}" || b.discarded != tc.want {
 				t.Fatalf("%d bytes, %q: events=%q, err=%v, discarded=%d, want %d", len(tc.data), length, events, err, b.discarded, tc.want)
 			}
 		}
@@ -141,4 +145,17 @@ func TestDiscardLimitAcrossReports(t *testing.T) {
 	if _, err := readEvents(b); err != nil || b.discarded != maxDiscarded {
 		t.Fatalf("discarded=%d, err=%v", b.discarded, err)
 	}
+}
+
+func FuzzReport(f *testing.F) {
+	f.Add(`{"event_id":"0123456789abcdef0123456789abcdef","comments":"Help"}`)
+	f.Add(`{"contexts":{"feedback":{"message":"Help"}}}`)
+	f.Fuzz(func(t *testing.T, data string) {
+		for _, kind := range []string{"user_report", "feedback"} {
+			r, err := parseReport(item{kind, []byte(data)}, "0123456789abcdef0123456789abcdef")
+			if err == nil && (r.Text == "" || len([]rune(r.Text)) > 4096 || r.legacy && r.event == nil) {
+				t.Fatalf("invalid %s accepted", kind)
+			}
+		}
+	})
 }

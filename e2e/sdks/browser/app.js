@@ -6,6 +6,7 @@ const name = query.get("case");
 // Only the DSN points to Failsafe.
 Sentry.init({
   dsn: query.get("dsn"),
+  ...(name === "feedback" && { integrations: [Sentry.feedbackIntegration({ enableScreenshot: false })] }),
   release: "web@3.2.0",
   environment: "production",
   ...(name === "telemetry" && {
@@ -20,6 +21,14 @@ function readCart(cart) {
 }
 
 const cases = {
+  feedback() {
+    const eventId = Sentry.captureException(new Error("Payment confirmation failed"));
+    document.querySelector("button").onclick = () => Sentry.showReportDialog({
+      eventId, title: query.get("title") || "We could not confirm your payment",
+      user: { name: "Ana Reyes", email: "ana@example.com" },
+    });
+    Sentry.captureFeedback({ message: "The order summary is hard to read on my phone.", name: "Sam Lee" });
+  },
   crash() {
     setTimeout(() => readCart({}), 0);
   },

@@ -55,6 +55,8 @@ type Project struct {
 
 // Register adds the routes of the private API.
 func (s *Service) Register(mux *http.ServeMux) {
+	mux.Handle("GET /internal/feedback", httpapi.Handler(s.feedback))
+	mux.Handle("GET /internal/issues/{issue}/feedback", httpapi.Handler(s.feedback))
 	mux.Handle("GET /internal/issues/{issue}/comments", httpapi.Handler(s.comments))
 	mux.Handle("POST /internal/issues/{issue}/comments", httpapi.Handler(s.changeComment))
 	mux.Handle("PUT /internal/issues/{issue}/comments/{comment}", httpapi.Handler(s.changeComment))
@@ -242,16 +244,24 @@ func (s *Service) event(w http.ResponseWriter, r *http.Request) error {
 	if strings.HasSuffix(strings.TrimSuffix(r.Pattern, "{$}"), "/json/") || strings.HasSuffix(r.Pattern, "/json") {
 		return httpapi.Write(w, 200, eventJSON(issue, position, detail))
 	}
+	report, err := s.eventReport(r, issue, position.ID)
+	if err != nil {
+		return err
+	}
 	if strings.HasPrefix(r.URL.Path, "/api/") {
 		result := publicEvent(issue, position.ID, position.ReceivedAt, detail)
 		result["previousEventID"], result["nextEventID"] = position.Previous, position.Next
 		result["userReport"] = nil
+		if report != nil {
+			result["userReport"] = report.public()
+		}
 		return httpapi.Write(w, 200, result)
 	}
 	return httpapi.Write(w, http.StatusOK, struct {
 		events.Position
 		events.Detail
-	}{position, detail})
+		Report *feedback `json:"report"`
+	}{position, detail, report})
 }
 
 // Page is one part of the list. The cursors are empty at its ends.
