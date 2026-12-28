@@ -53,6 +53,7 @@ Keep the password. You need the same value the next time you run `docker compose
 ### Create the first user
 
 On an empty database, Failsafe logs an address that ends in `/setup#<code>`. Open it to create the first user. The code works one time.
+See [Profile and password recovery](docs/profile.md) to change preferences or recover an account without SMTP.
 
 ### Rotate a DSN
 

@@ -6,6 +6,7 @@ One file for each feature that a person or an SDK can use. A file explains how t
 | --- | --- |
 | Start, migrate, and stop | [startup.md](startup.md) |
 | Set up, log in, and log out | [access.md](access.md) |
+| Edit a profile, end sessions and recover a password | [profile.md](profile.md) |
 | Create, rename and switch organizations | [organizations.md](organizations.md) |
 | Create projects and get a DSN | [projects.md](projects.md) |
 | Send error events | [ingestion.md](ingestion.md) |
