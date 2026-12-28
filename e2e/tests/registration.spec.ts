@@ -1,4 +1,4 @@
-import { docker, expect, owner, Server, setUp, test, until } from "../harness.ts";
+import { docker, expect, logIn, owner, Server, setUp, test, until } from "../harness.ts";
 import { queuedWrites } from "../queued-writes.ts";
 import { Smtp } from "../smtp.ts";
 
@@ -60,6 +60,7 @@ test("SMTP links distinguish a copy, rotate, and confirm once across replicas", 
       await until("message arrives", async () => smtp.mails.length > index);
       const url = new URL(smtp.mails[index]!.mail.text!.match(/https?:\/\/\S+/)![0]);
       expect(url.origin + url.pathname).toBe(`http://localhost:8000/${path}`);
+      await page.goto("about:blank");
       await page.goto(a.url + url.pathname + url.hash);
       await expect(page.getByRole("heading", { level: 1 })).toBeVisible();
       return url.hash.slice(1);
@@ -134,4 +135,35 @@ test("only the final address supplied by a configured proxy gets its own registr
     expect((await post(proxy, "register", { email: "invalid" }, "", `192.0.2.${i}, 203.0.113.1`)).status).toBe(i === 10 ? 429 : 400);
   }
   expect((await post(proxy, "register", { email: "invalid" }, "", "203.0.113.2")).status).toBe(400);
+});
+
+test("only joining through the SMTP message confirms a new member", async ({ database, context, page, browser }) => {
+  const smtp = await Smtp.start();
+  try {
+    const server = await Server.start(database, smtp.options());
+    await logIn(server, context);
+    await page.goto(server.url + "/organizations/acme/members");
+    for (const [index, email] of ["copy@example.org", "mailed@example.org"].entries()) {
+      await page.getByLabel("Invitation email").fill(email);
+      await page.getByRole("button", { name: "Invite member" }).click();
+      await expect(page.getByRole("status").filter({ hasText: email })).toBeVisible();
+      const copy = await page.getByLabel("Invitation link", { exact: true }).innerText();
+      await until("invitation arrives", async () => smtp.mails.length > index);
+      const message = smtp.mails[index]!;
+      expect(message.to).toEqual([email]);
+      const mailed = message.mail.text!.match(/https?:\/\/\S+/)![0];
+      expect(mailed).not.toBe(copy);
+      const url = new URL(index ? mailed : copy);
+      const guest = await browser.newPage({ viewport: { width: 360, height: 760 } });
+      try {
+        await guest.goto(server.url + url.pathname + url.hash);
+        await guest.getByLabel("Invited email").fill(email);
+        await guest.getByLabel("New password").fill(user.password);
+        await guest.getByRole("button", { name: "Create account and join" }).click();
+        await expect(guest).toHaveURL(/organizations\/acme\/issues/);
+        await guest.goto(server.url + "/organizations/acme/profile");
+        await expect(guest.getByText(index ? /Email confirmed\./ : /Email unconfirmed\./)).toBeVisible();
+      } finally { await guest.close(); }
+    }
+  } finally { await smtp.stop(); }
 });
