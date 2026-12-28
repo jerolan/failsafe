@@ -49,24 +49,28 @@ func (s *Service) deliverOne(ctx context.Context) error {
 	token := NewToken()
 	hash := hashToken(token)
 	var address, org string
-	var invite bool
+	var invite, recovery bool
 	err := s.db.QueryRow(ctx, `with job as (
-		select m.id, m.invitation_id is not null as invite, coalesce(o.name,'') as org
+		select m.id, m.email='' as recovery, coalesce(nullif(m.email,''),u.email) as recipient, m.invitation_id is not null as invite, coalesce(o.name,'') as org
 		from identity_mail m left join users u on u.id=m.user_id
+		left join password_links l on l.user_id=m.user_id and l.token_hash=m.copy_hash and l.expires_at>now()
 		left join invitations i on i.id=m.invitation_id and i.token_hash=m.copy_hash
 		left join organizations o on o.id=i.organization_id
 		where m.next_attempt_at<=now() and m.expires_at>now() and
-		((not u.suspended and not u.email_confirmed and u.email=m.email) or i.id is not null)
+		((m.email='' and l.user_id is not null and not u.suspended) or (not u.suspended and not u.email_confirmed and u.email=m.email) or i.id is not null)
 		order by m.next_attempt_at limit 1 for update of m skip locked)
 		update identity_mail m set token_hash=$1, attempts=attempts+1,
 		next_attempt_at=now()+interval '1 minute' * (1 << least(attempts,6))
-		from job where m.id=job.id returning m.email,job.invite,job.org`, hash).Scan(&address, &invite, &org)
+		from job where m.id=job.id returning job.recipient,job.invite,job.org,job.recovery`, hash).Scan(&address, &invite, &org, &recovery)
 	if err != nil {
 		return err
 	}
 	path, subject, list := "/confirm-email#", "Confirm your email on Failsafe", "confirmation"
 	note := "This link expires in 48 hours. If you did not request it, ignore this message."
-	if invite {
+	if recovery {
+		path, subject, list = "/reset-password#", "Reset your Failsafe password", "recovery"
+		note = "This link expires one hour after the request. If you did not request it, ignore this message."
+	} else if invite {
 		path, subject, list = "/accept#", "Join "+org+" on Failsafe", "invitations"
 		note = "This link expires in 30 days. Accepting confirms your email address."
 	}

@@ -65,9 +65,14 @@ func (s *Service) changePassword(w http.ResponseWriter, r *http.Request) error {
 	}
 	invalid := httpapi.Fail(400, "This link is invalid or expired. Ask for another link")
 	var old, email, name string
+	var mailed bool
 	if member == nil {
-		err := s.db.QueryRow(ctx, `select u.id, u.email, u.name from password_links l join users u on u.id=l.user_id
-			where not u.suspended and l.token_hash=$1 and l.expires_at>now()`, hashToken(input.Token)).Scan(&id, &email, &name)
+		err := s.db.QueryRow(ctx, `with proof as (
+			select user_id,false as mailed from password_links where token_hash=$1 and expires_at>now()
+			union all
+			select m.user_id,true from identity_mail m join password_links l on l.user_id=m.user_id and l.token_hash=m.copy_hash
+			where m.email='' and m.token_hash=$1 and l.expires_at>now())
+			select u.id,u.email,u.name,p.mailed from proof p join users u on u.id=p.user_id where not u.suspended`, hashToken(input.Token)).Scan(&id, &email, &name, &mailed)
 		if errors.Is(err, pgx.ErrNoRows) {
 			return invalid
 		}
@@ -101,18 +106,41 @@ func (s *Service) changePassword(w http.ResponseWriter, r *http.Request) error {
 	err = pgx.BeginFunc(ctx, s.db, func(tx pgx.Tx) error {
 		// Serialize with logins and link issuance. Recheck the credential after waiting.
 		var current string
-		if err := tx.QueryRow(ctx, "select password_hash from users where id=$1 and not suspended for update", id).Scan(&current); errors.Is(err, pgx.ErrNoRows) {
+		var confirmed bool
+		if err := tx.QueryRow(ctx, "select password_hash,email_confirmed from users where id=$1 and not suspended for update", id).Scan(&current, &confirmed); errors.Is(err, pgx.ErrNoRows) {
 			return invalid
 		} else if err != nil {
 			return err
 		}
 		if member == nil {
-			tag, err := tx.Exec(ctx, "delete from password_links where user_id=$1 and token_hash=$2 and expires_at>clock_timestamp()", id, hashToken(input.Token))
+			digest := hashToken(input.Token)
+			if mailed {
+				err := tx.QueryRow(ctx, `delete from identity_mail where user_id=$1 and email='' and token_hash=$2
+					and expires_at>clock_timestamp() returning copy_hash`, id, digest).Scan(&digest)
+				if errors.Is(err, pgx.ErrNoRows) {
+					return invalid
+				}
+				if err != nil {
+					return err
+				}
+			}
+			tag, err := tx.Exec(ctx, "delete from password_links where user_id=$1 and token_hash=$2 and expires_at>clock_timestamp()", id, digest)
 			if err != nil {
 				return err
 			}
 			if tag.RowsAffected() == 0 {
 				return invalid
+			}
+			// Before mailbox proof every credential could belong to a squatter.
+			if mailed && !confirmed {
+				if err := removeFactors(ctx, tx, id); err != nil {
+					return err
+				}
+				if _, err := tx.Exec(ctx, `with revoked as (delete from api_tokens where user_id=$1),
+					proofs as (delete from identity_mail where user_id=$1)
+					update users set email_confirmed=true,webauthn_handle=null where id=$1`, id); err != nil {
+					return err
+				}
 			}
 			user := strconv.FormatInt(id, 10)
 			if _, err := tx.Exec(ctx, "delete from rate_limits where key in ($1,$2)", "mfa:short:"+user, "mfa:hour:"+user); err != nil {
@@ -128,7 +156,7 @@ func (s *Service) changePassword(w http.ResponseWriter, r *http.Request) error {
 				return httpapi.Fail(409, "This session has ended. Log in again")
 			}
 		}
-		_, err := tx.Exec(ctx, `with links as (delete from password_links where user_id=$1),
+		_, err := tx.Exec(ctx, `with pending as (delete from pending_logins where user_id=$1),
 			ended as (delete from sessions where user_id=$1) update users set password_hash=$2 where id=$1`, id, hash)
 		if err == nil && member != nil {
 			token, err = createSession(ctx, tx, id)

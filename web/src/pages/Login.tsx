@@ -7,8 +7,14 @@ import { Field, useForm } from "../components/forms";
 import { Logo } from "../components/Logo";
 import { useTitle } from "../title";
 
-export function Login({ keyOrigin, registration }: { keyOrigin: string; registration?: boolean }) {
+export function Login({ keyOrigin, registration, mail }: { mail?: boolean; keyOrigin: string; registration?: boolean }) {
   useTitle("Log in");
+  const [recover, setRecover] = useState(false);
+  const [sent, setSent] = useState(false);
+  const recovery = useForm(async body => {
+    await api("/recover", { method: "POST", body });
+    setSent(true);
+  });
   const client = useQueryClient();
   const [pending, setPending] = useState<{ keys: boolean }>();
   const device = useKeyPrompt();
@@ -23,6 +29,17 @@ export function Login({ keyOrigin, registration }: { keyOrigin: string; registra
     if (result?.mfa) return setPending(result);
     await client.invalidateQueries({ queryKey: ["session"] });
   });
+  if (recover) return <main className="narrow">
+    <Logo />
+    <h1>Forgot password?</h1>
+    {sent ? <p role="status">If the address belongs to an active account, check your inbox. Use the latest link within an hour. Wait ten minutes before requesting another.</p> :
+      <form onSubmit={recovery.onSubmit}>
+        <Field label="Email" name="email" type="email" autoComplete="email" required autoFocus />
+        {recovery.formError && <ErrorMessage error={recovery.formError} />}
+        <button className="primary" disabled={recovery.busy}>Send reset link</button>
+      </form>}
+    <a href="/login">Back to login</a>
+  </main>;
   return (
     <main className="narrow">
       <Logo />
@@ -44,6 +61,8 @@ export function Login({ keyOrigin, registration }: { keyOrigin: string; registra
         {device.active && <button type="button" onClick={device.cancel}>Cancel</button>}
         {keyLogin.formError && <ErrorMessage error={keyLogin.formError} />}
       </form>)}
+      {!pending && (mail ? <button onClick={() => setRecover(true)}>Forgot password?</button> :
+        <p>Forgot your password? Ask the server operator to verify your identity and run the <code>password-link</code> command in the Failsafe container.</p>)}
       {registration && !pending && <a href="/register">Register</a>}
     </main>
   );
