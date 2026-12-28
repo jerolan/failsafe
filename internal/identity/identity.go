@@ -20,6 +20,7 @@ import (
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
 
+	"github.com/jerolan/failsafe/internal/config"
 	"github.com/jerolan/failsafe/internal/email"
 	"github.com/jerolan/failsafe/internal/httpapi"
 	"github.com/jerolan/failsafe/internal/schedule"
@@ -38,6 +39,7 @@ const (
 // Service manages users and their sessions.
 type Service struct {
 	OpenID OpenID
+	Social []config.SocialProvider
 	AllowPrivateProviders bool
 	TrustedProxy netip.Prefix
 	System   SystemInfo
@@ -62,6 +64,7 @@ type Member struct {
 	Account string `json:"account,omitempty"`
 	Onboarding bool `json:"onboarding,omitempty"`
 	Scoped bool `json:"scoped,omitempty"`
+	Social []socialMethod `json:"social,omitempty"`
 	OpenID string `json:"openID,omitempty"`
 	Connected bool `json:"connected,omitempty"`
 	Passwordless bool `json:"passwordless,omitempty"`
@@ -220,6 +223,22 @@ func (s *Service) getSession(w http.ResponseWriter, r *http.Request) error {
 		}
 	}
 	result := map[string]any{"member": member, "setup_required": code != "", "keyOrigin": s.keyOrigin(), "registration": s.System.Signup && code == "", "mail": s.Mailer != nil}
+	if code == "" && len(s.Social) > 0 {
+		var linked []string
+		if member != nil {
+			if err := s.db.QueryRow(r.Context(), `select array(select issuer from login_identities where user_id=$1)`, member.UserID).Scan(&linked); err != nil {
+				return err
+			}
+		}
+		var methods []socialMethod
+		for _, provider := range s.Social {
+			methods = append(methods, socialMethod{provider.Name, slices.Contains(linked, socialKey(provider.Name, provider.URL))})
+		}
+		result["social"] = methods
+		if member != nil {
+			member.Social = methods
+		}
+	}
 	if code == "" && s.OpenID.Issuer != "" {
 		result["openID"] = true
 	}

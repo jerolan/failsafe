@@ -42,3 +42,7 @@ Use the Dex fixture in `e2e/tests/oidc.spec.ts` with the real image. Sign in thr
 ## Close account
 
 With a disposable account, check **Close account** lists sole ownerships and refuses an unchecked sole ownership. Keep a second active operator. Select the disposable organization, type the primary email and close the account. Check login fails and a shared organization still shows both authors’ comments. Try closing the last operator and check the error.
+
+## Social login
+
+Run `SOCIAL_EVIDENCE=1 npx playwright test social.spec.ts` from `e2e/` against the disposable image. The fixture starts real Gitea and a local HTTPS provider server. Check `../.tmp/evidence/` for Login, Profile and failure views at 1200 px light and 360 px dark. Confirm all eight buttons fit, connect and disconnect from the confirmed profile, then sign in twice with each provider. Check Microsoft, Gitea and Nextcloud addresses remain unconfirmed. With GitLab unavailable, check Google and password login still work. Keep provider credentials and callbacks out of screenshots.

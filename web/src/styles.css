@@ -1170,6 +1170,12 @@ select[aria-label="Assign to"] {
   overflow-wrap: anywhere;
 }
 
+.login-methods {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 12rem), 1fr));
+  gap: 8px;
+}
+
 .profile .openid p { margin: 0; }
 
 .deletion {

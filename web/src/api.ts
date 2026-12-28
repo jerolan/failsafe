@@ -36,7 +36,10 @@ export async function api<T = void>(path: string, options: { organization?: stri
   return body as T;
 }
 
+export interface SocialMethod { name: string; connected: boolean }
+
 export interface Session {
+  social?: SocialMethod[];
   openID?: boolean;
   registration: boolean;
   mail: boolean;
@@ -50,6 +53,7 @@ export interface Session {
 }
 
 export interface Member {
+  social?: SocialMethod[];
   scoped?: boolean;
   provider?: string;
   account?: string;

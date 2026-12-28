@@ -23,6 +23,7 @@ type OpenID struct {
 	Signup bool
 	id, org int64
 	slug string
+	social string
 }
 
 const flowCookie = "failsafe_oidc"
@@ -75,10 +76,20 @@ func (s *Service) callback() string {
 	if s.OpenID.id != 0 {
 		path += "/" + strconv.FormatInt(s.OpenID.id, 10)
 	}
+	if s.OpenID.social != "" {
+		path += "/" + strings.ToLower(s.OpenID.social)
+	}
 	return path
 }
 
 func (s *Service) discover(ctx context.Context) (*oidc.Provider, oauth2.Config, error) {
+	if client, ok := s.oauthClient(); ok {
+		return nil, client, nil
+	}
+	if s.OpenID.social == "Microsoft" {
+		// Multi-tenant metadata contains a template; verify the expanded issuer and key in microsoftVerifier.
+		ctx = oidc.InsecureIssuerURLContext(ctx, s.OpenID.Issuer)
+	}
 	p, err := oidc.NewProvider(ctx, s.OpenID.Issuer)
 	if err != nil {
 		return nil, oauth2.Config{}, err
@@ -96,7 +107,7 @@ func (s *Service) discover(ctx context.Context) (*oidc.Provider, oauth2.Config, 
 		}
 	}
 	scopes := []string{oidc.ScopeOpenID, "email"}
-	if s.OpenID.id != 0 {
+	if s.OpenID.id != 0 || s.OpenID.social != "" {
 		scopes = append(scopes, "profile")
 	}
 	return p, oauth2.Config{ClientID: s.OpenID.ClientID, ClientSecret: s.OpenID.Secret,
@@ -108,13 +119,19 @@ func (s *Service) providerHash() []byte {
 	if s.OpenID.id != 0 {
 		return hashToken("organization\x00" + s.callback() + "\x00" + s.OpenID.Issuer + "\x00" + s.OpenID.ClientID)
 	}
-	return hashToken(s.OpenID.Issuer + "\x00" + s.OpenID.ClientID + "\x00" + s.publicURL)
+	return hashToken(s.OpenID.key() + "\x00" + s.OpenID.ClientID + "\x00" + s.publicURL)
 }
 
 func (s *Service) startOIDC(w http.ResponseWriter, r *http.Request) error {
-	var input struct{ Connect bool; Provider int64 }
+	var input struct{ Connect bool; Provider int64; Social string }
 	if err := httpapi.Read(w, r, &input); err != nil {
 		return err
+	}
+	if input.Social != "" {
+		s = s.socialProvider(input.Social)
+		if s == nil || input.Provider != 0 {
+			return httpapi.ErrNotFound
+		}
 	}
 	if input.Provider != 0 {
 		var err error
@@ -153,7 +170,11 @@ func (s *Service) startOIDC(w http.ResponseWriter, r *http.Request) error {
 	}
 	_, client, err := s.discover(ctx)
 	if err != nil {
-		return httpapi.Fail(503, "OpenID Connect is unavailable. Try another login method.")
+		name := s.OpenID.social
+		if name == "" {
+			name = "OpenID Connect"
+		}
+		return httpapi.Fail(503, name+" is unavailable. Try another login method.")
 	}
 	state, browser, nonce, verifier := NewToken(), NewToken(), NewToken(), oauth2.GenerateVerifier()
 	_, err = s.db.Exec(ctx, `insert into oidc_flows(state_hash,browser_hash,session_hash,provider_hash,nonce,verifier)
@@ -184,17 +205,31 @@ func (s *Service) verifyCode(ctx context.Context, code, verifier, nonce string) 
 	if err != nil {
 		return nil, err
 	}
+	if provider == nil {
+		return s.oauthProof(ctx, token)
+	}
 	raw, _ := token.Extra("id_token").(string)
 	check := provider.VerifierContext(ctx, &oidc.Config{ClientID: client.ClientID, SupportedSigningAlgs: []string{oidc.RS256, oidc.ES256, oidc.PS256}})
+	issuer := s.OpenID.Issuer
+	if s.OpenID.social == "Microsoft" {
+		check, issuer, err = microsoftVerifier(ctx, provider, raw, client.ClientID, issuer)
+		if err != nil {
+			return nil, err
+		}
+	}
 	id, err := check.Verify(ctx, raw)
-	if err != nil || id.Issuer != s.OpenID.Issuer || id.Nonce != nonce || id.Subject == "" || len(id.Subject) > 255 || id.IssuedAt.Before(time.Now().Add(-5*time.Minute)) || id.IssuedAt.After(time.Now().Add(time.Minute)) {
+	if err != nil || id.Issuer != issuer || id.Nonce != nonce || id.Subject == "" || len(id.Subject) > 255 || id.IssuedAt.Before(time.Now().Add(-5*time.Minute)) || id.IssuedAt.After(time.Now().Add(time.Minute)) {
 		return nil, errors.New("invalid ID token")
 	}
 	proof := identityProof{Subject: id.Subject}
 	if err := id.Claims(&proof); err != nil || (proof.Party != "" || len(id.Audience) > 1) && proof.Party != client.ClientID {
 		return nil, errors.New("invalid claims")
 	}
-	if s.OpenID.id != 0 {
+	if s.OpenID.social == "Microsoft" {
+		proof.Subject = issuer + ":" + id.Subject
+		proof.Verified = false
+	}
+	if s.OpenID.id != 0 || s.OpenID.social != "" {
 		proof.Name, proof.Email = displayClaims(proof.Name, proof.Email)
 	}
 	return &proof, nil
@@ -206,7 +241,9 @@ func (s *Service) finishOIDC(w http.ResponseWriter, r *http.Request) error {
 		http.Redirect(w, r, "/login?oidc=failed", http.StatusSeeOther)
 		return nil
 	}
-	if raw := r.PathValue("provider"); raw != "" {
+	if social := s.socialProvider(r.PathValue("provider")); social != nil {
+		s = social
+	} else if raw := r.PathValue("provider"); raw != "" {
 		id, err := strconv.ParseInt(raw, 10, 64)
 		if err != nil {
 			return failed()

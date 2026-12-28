@@ -117,6 +117,7 @@ func serve() error {
 
 	identities := identity.New(pool, cfg.URL, cfg.MFAKey, cfg.EnableOrganizationCreation)
 	identities.AllowPrivateProviders = cfg.AllowPrivateProviders
+	identities.Social = cfg.Social
 	identities.OpenID = identity.OpenID{Issuer: cfg.Issuer, ClientID: cfg.ClientID, Secret: cfg.ClientSecret, Signup: cfg.SocialRegistration}
 	kind := "off"
 	if age > 0 {

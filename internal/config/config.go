@@ -8,11 +8,18 @@ import (
 	"net/mail"
 	"net/netip"
 	"net/url"
+	"regexp"
 	"strconv"
 	"strings"
 
 	"github.com/jerolan/failsafe/internal/email"
 )
+
+type SocialProvider struct {
+	Name, URL, ClientID, Secret string
+}
+
+var tenantID = regexp.MustCompile(`^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$`)
 
 // Config holds valid settings.
 type Config struct {
@@ -30,6 +37,7 @@ type Config struct {
 	EnableRegistration bool
 	Issuer, ClientID, ClientSecret string
 	SocialRegistration bool
+	Social []SocialProvider
 	TrustedProxy netip.Prefix
 	// Email is nil if the operator does not configure an SMTP server.
 	Email *email.Server
@@ -126,6 +134,43 @@ func Load(getenv func(string) string) (Config, error) {
 		if cfg.ClientID == "" || cfg.ClientSecret == "" || cfg.URLIsDefault {
 			invalid("OpenID Connect", "Set FAILSAFE_URL, OIDC_CLIENT_ID and OIDC_CLIENT_SECRET")
 		}
+	}
+	for _, name := range []string{"GitHub", "GitLab", "Google", "Microsoft", "Gitea", "Nextcloud", "Okta", "DigitalOcean"} {
+		prefix := strings.ToUpper(name) + "_"
+		p := SocialProvider{Name: name, ClientID: getenv(prefix + "CLIENT_ID"), Secret: getenv(prefix + "CLIENT_SECRET")}
+		switch name {
+		case "GitLab", "Gitea", "Nextcloud", "Okta":
+			p.URL = getenv(prefix + "URL")
+		case "Microsoft":
+			p.URL = strings.ToLower(getenv("MICROSOFT_TENANT"))
+		}
+		if p.ClientID == "" && p.Secret == "" && p.URL == "" {
+			continue
+		}
+		if strings.TrimSpace(p.ClientID) == "" || strings.TrimSpace(p.Secret) == "" || cfg.URLIsDefault {
+			invalid(name, "Set FAILSAFE_URL, "+prefix+"CLIENT_ID and "+prefix+"CLIENT_SECRET")
+		}
+		switch name {
+		case "GitHub":
+			p.URL = "https://github.com"
+		case "DigitalOcean":
+			p.URL = "https://cloud.digitalocean.com"
+		case "Google":
+			p.URL = "https://accounts.google.com"
+		case "Microsoft":
+			if p.URL != "common" && p.URL != "organizations" && p.URL != "consumers" && !tenantID.MatchString(p.URL) {
+				invalid("MICROSOFT_TENANT", "Use a tenant GUID, common, organizations or consumers")
+			}
+			p.URL = "https://login.microsoftonline.com/" + p.URL + "/v2.0"
+		default:
+			p.URL = strings.TrimRight(p.URL, "/")
+			u, err := url.Parse(p.URL)
+			if err != nil || u.Hostname() == "" || u.User != nil || strings.ContainsAny(p.URL, "?#") || len(p.URL) > 1024 ||
+				(u.Scheme != "https" && !(u.Scheme == "http" && strings.HasPrefix(cfg.URL, "http://"))) {
+				invalid(prefix+"URL", "Set the server URL without credentials, query or fragment; use HTTPS with HTTPS Failsafe")
+			}
+		}
+		cfg.Social = append(cfg.Social, p)
 	}
 	if value := getenv("TRUSTED_PROXY_CIDR"); value != "" {
 		prefix, err := netip.ParsePrefix(value)
