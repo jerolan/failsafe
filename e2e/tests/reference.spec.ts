@@ -4,6 +4,8 @@ import { createProject, createToken, dsnFor, expect, listIssues, logIn, owner, s
 import { cases, type Observation, observe, releases, type Resolved, searches, sourceMaps } from "../reference/cases.ts";
 
 /** Failsafe differs from GlitchTip here on purpose. */
+// Profile updates merge validated options. Only sessions can write. Operators can issue
+// single-use links without email and users can revoke active sessions (profile.spec.ts).
 // GlitchTip accepts only name. Like Sentry, owners can change the slug too;
 // old organization addresses redirect (organizations.spec.ts).
 // Archived events retain navigation and tags through PostgreSQL indexes. Each
