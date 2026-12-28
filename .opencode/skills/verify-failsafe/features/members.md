@@ -6,7 +6,7 @@
 4. Keep the manager's Members tab open. As the owner, change the manager to **member**. In the other browser attempt a management action and check that it fails. Reload and verify only **Leave organization** remains.
 5. As the owner, choose **Remove member** and confirm. The other browser must lose access on reload. Repeat with the member leaving voluntarily.
 
-`e2e/tests/members.spec.ts` supplies the extra accounts until invitations are available.
+To get another member, follow **Invite by link**. Automated proof: `cd e2e && npx playwright test members invitations`.
 
 ## Invite by link
 
