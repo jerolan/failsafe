@@ -423,7 +423,7 @@ func (s *Service) store(ctx context.Context, to target, file *chunkReader) error
 				batch.Queue(`
 					insert into source_names (file_id, organization_id, is_map, release_id, dist, name, map_name) values ($1, $2, $3, $4, $5, $6, $7)
 					on conflict (release_id, dist, name) where release_id is not null
-					do update set file_id = excluded.file_id, is_map = excluded.is_map, map_name = excluded.map_name`,
+					do update set uploaded_at = now(), file_id = excluded.file_id, is_map = excluded.is_map, map_name = excluded.map_name`,
 					n.file, to.organizationID, n.isMap, releaseID, n.dist, n.name, n.mapName)
 				continue
 			}
@@ -440,16 +440,17 @@ func (s *Service) store(ctx context.Context, to target, file *chunkReader) error
 // save stores the content once and returns its ID.
 func (s *Service) save(ctx context.Context, organizationID int64, content []byte) (int64, error) {
 	sum := sha256.Sum256(content)
+	legacy := sha1.Sum(content)
 	var id int64
 	// Most files of a new version are equal to the last version.
-	err := s.db.QueryRow(ctx, "update source_files set used_on = current_date where organization_id = $1 and checksum = $2 returning id", organizationID, sum[:]).Scan(&id)
+	err := s.db.QueryRow(ctx, "update source_files set used_on = current_date, sha1 = $3 where organization_id = $1 and checksum = $2 returning id", organizationID, sum[:], legacy[:]).Scan(&id)
 	if !errors.Is(err, pgx.ErrNoRows) {
 		return id, err
 	}
 	err = s.db.QueryRow(ctx, `
-		insert into source_files (organization_id, checksum, size, data) values ($1, $2, $3, $4)
+		insert into source_files (organization_id, checksum, size, data, sha1) values ($1, $2, $3, $4, $5)
 		on conflict (organization_id, checksum) do update set used_on = current_date returning id`,
-		organizationID, sum[:], len(content), s.encoder.EncodeAll(content, nil)).Scan(&id)
+		organizationID, sum[:], len(content), s.encoder.EncodeAll(content, nil), legacy[:]).Scan(&id)
 	return id, err
 }
 

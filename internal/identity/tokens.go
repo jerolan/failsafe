@@ -30,7 +30,9 @@ const (
 	ManageReleases   = "project:releases"
 )
 
-var scopes = []string{ReadOrganization, ReadProjects, ManageReleases, WriteProjects, AdminProjects, ReadEvents, WriteEvents, AdminEvents}
+const WriteOrganization = "org:write"
+
+var scopes = []string{ReadOrganization, WriteOrganization, ReadProjects, ManageReleases, WriteProjects, AdminProjects, ReadEvents, WriteEvents, AdminEvents}
 
 // Token lets a program use the public API for its user.
 type Token struct {

@@ -228,6 +228,7 @@ test("a release links to its issues", async ({ server, page, context }) => {
   await call(server, token, "projects/acme/shop/releases/", "POST", { version: "shop@1.0" });
   await page.goto(`${server.url}/releases`);
   await page.getByRole("link", { name: "shop@1.0" }).click();
+  await page.getByRole("link", { name: "All issues" }).click();
   await expect(page.getByRole("searchbox")).toHaveValue('release:"shop@1.0"');
 });
 
