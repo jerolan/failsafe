@@ -104,7 +104,9 @@ test("S3 archive signs writes, reads and deletes", async ({ database, server }) 
     await docker("run", "-d", "--name", name, "--label", `failsafe-e2e=${run}`, "--network", run,
       "--network-alias", "objects.test", "--network-alias", "cold.objects.test", "-e", "MINIO_DOMAIN=objects.test",
       "-e", "MINIO_ROOT_USER=operator", "-e", `MINIO_ROOT_PASSWORD=${secret}`, "--user", `${process.getuid!()}:${process.getgid!()}`,
-      "-v", `${dir}:/data`, process.env.ARCHIVE_MINIO_IMAGE!, "server", "/data");
+      "-v", `${dir}:/data`, "--entrypoint", "minio", process.env.ARCHIVE_MINIO_IMAGE!, "server", "/data").catch(() => {
+        throw new Error("Cannot start the MinIO test container");
+      });
     const session = await setUp(server);
     const project = await createProject(server, session);
     const id = newId();
@@ -204,7 +206,9 @@ test("archived feedback, tags and event JSON follow a merge and split, then disa
 
 test("interrupted upload, failed verification and a large archived day on 512 MB", { tag: "@alone" }, async ({ database, server }) => {
   test.setTimeout(180_000);
-  const archive = await mkdtemp(`${tmpdir()}/failsafe-e2e-`);
+  // Use a RAM-backed mount for repeated crash runs on Linux CI.
+  const archive = await mkdtemp(`${process.platform === "linux" ? "/dev/shm" : tmpdir()}/failsafe-e2e-`);
+  let active: Server | undefined;
   try {
     await chmod(archive, 0o777);
     const session = await setUp(server);
@@ -221,13 +225,18 @@ test("interrupted upload, failed verification and a large archived day on 512 MB
       update issues set event_count=4096; analyze events`);
     const before = await database.sql("select sum(octet_length(data)) from events");
     const writer = await Server.launch(database, { env, archive, memory: "512m" });
+    active = writer;
     await until("first upload", async () => (await readdir(archive)).length > 0);
     await writer.kill();
     expect(await live(database)).toBe("0");
     expect(await database.sql("select sum(octet_length(data)) from events")).toBe(before);
     const old = new Set(await readdir(archive));
     await docker("start", writer.container);
-    const key = await until("new upload", async () => (await readdir(archive)).find(key => !old.has(key)));
+    const key = await until("new upload", async () => {
+      const next = (await readdir(archive)).find(key => !old.has(key));
+      if (next) return next;
+      throw new Error((await writer.logs()).split("\n").filter(line => line.includes("archive events")).join("\n"));
+    });
     await rm(`${archive}/${key}`);
     await writeFile(`${archive}/${key}`, "damaged");
     await chmod(`${archive}/${key}`, 0o644);
@@ -264,6 +273,7 @@ test("interrupted upload, failed verification and a large archived day on 512 MB
     console.log("Archived bytes, first detail ms, container before and after:", before, elapsed, startMemory, await memory());
     expect(await database.sql("select count(*) from events")).toBe("4096");
   } finally {
+    if (active) await docker("rm", "-f", active.container);
     await rm(archive, { force: true, recursive: true });
   }
 });

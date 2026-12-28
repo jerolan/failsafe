@@ -108,11 +108,20 @@ func object(ctx context.Context, method, name string, body []byte) ([]byte, erro
 			return nil, err
 		}
 	}
+	return nil, nil
+}
+
+// File contents are synced on write. Persist directory entries as a batch
+// before publishing references or forgetting the keys of deleted objects.
+func syncDirectory() error {
+	if storage.dir == "" {
+		return nil
+	}
 	d, err := os.Open(storage.dir)
 	if err != nil {
-		return nil, err
+		return err
 	}
-	return nil, errors.Join(d.Sync(), d.Close())
+	return errors.Join(d.Sync(), d.Close())
 }
 
 var client = http.Client{

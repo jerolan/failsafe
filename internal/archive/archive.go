@@ -136,6 +136,9 @@ func publish(ctx context.Context, db schedule.DB, day time.Time) error {
 			written++
 		}
 	}
+	if err := syncDirectory(); err != nil {
+		return err
+	}
 	// Verify in a separate pass, after the last PUT. Only keys and hashes
 	// cross the wire here. End each statement before making any GETs.
 	var verified int64
@@ -235,6 +238,9 @@ func collect(ctx context.Context, db schedule.DB) error {
 			if _, err := object(ctx, "DELETE", hex.EncodeToString(id[:]), nil); err != nil {
 				return err
 			}
+		}
+		if err := syncDirectory(); err != nil {
+			return err
 		}
 		if _, err := db.Exec(ctx, "delete from archive_objects where object_id=any($1)", ids); err != nil {
 			return err
