@@ -2,7 +2,7 @@ import { AxeBuilder } from "@axe-core/playwright";
 import { readFile } from "node:fs/promises";
 import type { Page } from "@playwright/test";
 import { newId, post } from "../corpus.ts";
-import { createProject, createToken, dsnFor, expect, listIssues, logIn, owner, test } from "../harness.ts";
+import { createProject, createToken, dsnFor, expect, listIssues, logIn, owner, Server, test } from "../harness.ts";
 import { runSdk } from "../sdks.ts";
 
 const looks = [
@@ -68,7 +68,7 @@ test("axe finds no accessibility problem on any screen", async ({ server, page, 
   for (const route of [...routes, "/alerts/new", "/nowhere"]) {
     const path = route.replace(/:(\w+)/g, (_, name: string) => values[name] ?? `missing-${name}`);
     expect(path).not.toContain("missing-");
-    await visit(path, route);
+    await visit(`/organizations/acme${path}`, route);
   }
   await context.clearCookies();
   await page.goto(`${server.url}/login`);
@@ -77,5 +77,22 @@ test("axe finds no accessibility problem on any screen", async ({ server, page, 
   await page.getByLabel("Password").press("Enter");
   await expect(page.getByRole("alert")).toBeVisible();
   found.push(...await check(page, "/login"));
+  expect(found).toEqual([]);
+});
+
+test("organization creation and switching work in both looks", async ({ database, context, page }) => {
+  const server = await Server.start(database, { env: { ENABLE_ORGANIZATION_CREATION: "true" } });
+  await logIn(server, context);
+  await database.sql("delete from members");
+  await page.goto(server.url);
+  await expect(page.getByRole("heading", { name: "No organization yet" })).toBeVisible();
+  const found = await check(page, "no memberships");
+  for (const name of ["Beta", "Gamma"]) {
+    await page.getByLabel("New organization name").fill(name);
+    await page.getByRole("button", { name: "Create organization" }).click();
+    await page.getByRole("link", { name: "Organization", exact: true }).click();
+  }
+  await expect(page.getByLabel("Switch organization")).toHaveValue("gamma");
+  found.push(...await check(page, "organization settings and switcher"));
   expect(found).toEqual([]);
 });

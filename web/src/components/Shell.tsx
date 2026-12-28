@@ -3,7 +3,7 @@ import { NavLink, Outlet } from "react-router";
 import { api, type Member } from "../api";
 import { Logo } from "./Logo";
 
-export function Shell({ member }: { member: Member }) {
+export function Shell({ member, organizations }: { member: Member; organizations: Member["organization"][] }) {
   const client = useQueryClient();
   const logout = useMutation({
     mutationFn: () => api("/logout", { method: "POST" }),
@@ -20,7 +20,12 @@ export function Shell({ member }: { member: Member }) {
       <header className="sidebar">
         <div className="brand">
           <Logo />
-          <span>{member.organization.name}</span>
+          {organizations.length > 1 ? (
+            <select aria-label="Switch organization" value={member.organization.slug}
+              onChange={(event) => window.location.assign(`/organizations/${event.target.value}/issues`)}>
+              {organizations.map(({ slug, name }) => <option key={slug} value={slug}>{name} ({slug})</option>)}
+            </select>
+          ) : <span>{member.organization.name}</span>}
         </div>
         <nav aria-label="Main">
           <NavLink to="/issues">Issues</NavLink>
@@ -29,6 +34,7 @@ export function Shell({ member }: { member: Member }) {
           <NavLink to="/alerts">Alerts</NavLink>
           <NavLink to="/releases">Releases</NavLink>
           <NavLink to="/usage">Usage</NavLink>
+          <NavLink to="/organization">Organization</NavLink>
           <NavLink to="/tokens">API tokens</NavLink>
         </nav>
         <div className="account">

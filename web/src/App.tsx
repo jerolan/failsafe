@@ -1,8 +1,10 @@
 import { Usage } from "./pages/Usage";
 import { FeedbackPage } from "./pages/Feedback";
 import { useQuery } from "@tanstack/react-query";
+import { useEffect } from "react";
 import { Navigate, Route, Routes, useLocation } from "react-router";
-import { api, type Session } from "./api";
+import { OrganizationSettings } from "./pages/OrganizationSettings";
+import { api, organizationSlug, type Session } from "./api";
 import { ErrorMessage, Loading } from "./components/feedback";
 import { Shell } from "./components/Shell";
 import { AlertRulePage } from "./pages/AlertRulePage";
@@ -21,14 +23,21 @@ import { Setup } from "./pages/Setup";
 import { Tokens } from "./pages/Tokens";
 
 export function App() {
-  const session = useQuery({ queryKey: ["session"], queryFn: ({ signal }) => api<Session>("/session", { signal }), staleTime: 60_000 });
   const location = useLocation();
+  const from = (location.state as { from?: string } | null)?.from;
+  const path = location.pathname === "/login" || location.pathname === "/setup" ? from ?? "/" : location.pathname + location.search + location.hash;
+  const session = useQuery({
+    queryKey: ["session"],
+    queryFn: ({ signal }) => api<Session>(`/session?from=${encodeURIComponent(path.split(/[?#]/)[0]!)}`, { signal }),
+    staleTime: 60_000,
+  });
 
   if (session.isPending) return <Loading />;
   if (session.isError) {
     return (
       <main className="narrow">
         <ErrorMessage error={session.error} onRetry={() => session.refetch()} />
+        {organizationSlug && <a href="/">Open my organizations</a>}
       </main>
     );
   }
@@ -41,7 +50,7 @@ export function App() {
     );
   }
   if (!session.data.member) {
-    const from = location.pathname + location.search;
+    const from = path;
     return (
       <Routes>
         <Route path="/login" element={<Login />} />
@@ -49,12 +58,18 @@ export function App() {
       </Routes>
     );
   }
+  const member = session.data.member;
+  if (!member.organization.slug) return <OrganizationSettings session={session.data} />;
+  if (organizationSlug !== member.organization.slug) {
+    const slug = session.data.destination || member.organization.slug;
+    return <Redirect address={`/organizations/${slug}${path === "/" ? "/issues" : path}`} />;
+  }
   const canEditProjects = ["admin", "owner"].includes(session.data.member.role);
   return (
     <Routes>
       <Route path="/login" element={<Navigate to={(location.state as { from?: string } | null)?.from ?? "/"} replace />} />
       <Route path="/setup" element={<Navigate to="/" replace />} />
-      <Route element={<Shell member={session.data.member} />}>
+      <Route element={<Shell member={member} organizations={session.data.organizations} />}>
         <Route index element={<Navigate to="/issues" replace />} />
         <Route path="/issues" element={<Issues />} />
         <Route path="/issues/:issue" element={<IssuePage />} />
@@ -73,9 +88,15 @@ export function App() {
         <Route path="/releases" element={<Releases />} />
         <Route path="/usage" element={<Usage canEdit={canEditProjects} />} />
         <Route path="/feedback" element={<FeedbackPage />} />
+        <Route path="/organization" element={<OrganizationSettings session={session.data} />} />
         <Route path="/tokens" element={<Tokens />} />
         <Route path="*" element={<NotFound />} />
       </Route>
     </Routes>
   );
+}
+
+function Redirect({ address }: { address: string }) {
+  useEffect(() => window.location.replace(address), [address]);
+  return <Loading />;
 }
