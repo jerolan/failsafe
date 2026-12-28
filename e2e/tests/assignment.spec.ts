@@ -122,3 +122,48 @@ test("the picker and bulk writer require access to every project", async ({ serv
   const detail = await fetch(`${server.url}/internal/issues/${ids[0]}`, { headers: { cookie: session.cookie } });
   expect((await detail.json()).assignments).toMatchObject([{ assignee: "owner@example.com" }, { assignee: "#billing" }]);
 });
+
+test("a token changes assignment and resolution atomically for one issue and in bulk", async ({ server }) => {
+  const session = await setUp(server);
+  const ids = await seed(server, session);
+  const token = await createToken(server, session, ["event:write", "project:releases"]);
+  const headers = { authorization: `Bearer ${token}` };
+  const org = server.url + "/api/0/organizations/acme/";
+  expect((await fetch(org + "releases/", { headers, method: "POST", body: JSON.stringify({ version: "v1", projects: ["shop"] }) })).status).toBe(201);
+  const put = (path: string, body: object) => fetch(org + "issues/" + path, { headers, method: "PUT", body: JSON.stringify(body) });
+  const read = async () => (await (await fetch(org + "issues/?status=all", { headers })).json());
+  const one = `${ids[0]}/`;
+  const bulk = "?id=" + ids.join("&id=");
+  const resolved = { status: "resolved", statusDetails: { inRelease: "v1" } };
+  const user = { type: "user", email: "owner@example.com" };
+  const team = { type: "team", slug: "acme" };
+  const first = await put(one, { status: "ignored", assignedTo: "user:1" });
+  expect(first.status).toBe(200);
+  expect(await first.json()).toMatchObject({ status: "ignored", assignedTo: user });
+  for (const path of [one, bulk]) {
+    expect((await put(path, { ...resolved, assignedTo: "user:999" })).status).toBe(400);
+    expect((await put(path, { status: "resolved", statusDetails: { inRelease: "missing" }, assignedTo: "team:1" })).status).toBe(400);
+    expect((await put(path, { status: "wrong", assignedTo: null })).status).toBe(400);
+    expect(await read()).toMatchObject([{ status: "ignored", assignedTo: user }, { status: "unresolved", assignedTo: null }]);
+  }
+  expect(await (await put(bulk, { ...resolved, assignedTo: "team:1" })).json()).toMatchObject({ ...resolved, assignedTo: team });
+  expect(await read()).toMatchObject(ids.map(() => ({ ...resolved, assignedTo: team })));
+  expect(await (await put(one, { status: "unresolved", assignedTo: null })).json()).toMatchObject({ status: "unresolved", assignedTo: null });
+  expect(await (await put(one, { ...resolved, assignedTo: "user:1" })).json()).toMatchObject({ ...resolved, assignedTo: user });
+  expect(await (await put(bulk, { status: "ignored", assignedTo: null })).json()).toMatchObject({ status: "ignored", assignedTo: null });
+  expect(await read()).toMatchObject(ids.map(() => ({ status: "ignored", assignedTo: null })));
+  expect(await (await put(bulk, { merge: true, assignedTo: "user:1" })).json()).toMatchObject({ merge: ids[1], assignedTo: user });
+  expect(await read()).toMatchObject([{ id: String(ids[1]), assignedTo: user }]);
+});
+
+test("a numeric team slug inherited from an organization wins over a team ID", async ({ server, database }) => {
+  const session = await setUp(server);
+  const ids = await seed(server, session);
+  await database.sql("update teams set slug='2' where slug='acme'; insert into teams(organization_id,slug) values(1,'other')");
+  const token = await createToken(server, session, ["event:write"]);
+  const assign = async (assignedTo: string) => (await fetch(`${server.url}/api/0/issues/${ids[0]}/`, {
+    method: "PUT", headers: { authorization: `Bearer ${token}` }, body: JSON.stringify({ assignedTo }),
+  })).json();
+  expect(await assign("team:2")).toMatchObject({ assignedTo: { id: "1", slug: "2" } });
+  expect(await assign("team:other")).toMatchObject({ assignedTo: { id: "2", slug: "other" } });
+});
