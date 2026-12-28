@@ -2,6 +2,8 @@ import { createProject, createToken, type Database, docker, dsnFor, expect, logI
 import { newId, post } from "../corpus.ts";
 import { queuedWrites } from "../queued-writes.ts";
 
+// The last version before operators.
+const beforeOperators = "ghcr.io/jerolan/failsafe:772562e55b93e4c514cce97261ec348006c3fe69";
 const other = { ...owner, email: "second@example.org" };
 const request = (s: Server, cookie: string, path: string, body?: object, method = body ? "POST" : "GET") =>
   fetch(s.url + "/internal/" + path, { headers: { cookie }, method, body: JSON.stringify(body) });
@@ -103,7 +105,7 @@ test("operators share owner locking without acquiring project access", async ({ 
 });
 
 test("published setup survives changed identity and multiple owners during rollout", async ({ database }) => {
-  const old = await Server.start(database, { image: process.env.FAILSAFE_PUBLISHED_IMAGE ?? "ghcr.io/jerolan/failsafe:main" });
+  const old = await Server.start(database, { image: beforeOperators });
   const { cookie } = await setUp(old);
   const b = await colleague(database, old);
   await database.sql("update users set email='changed@example.org' where id=1");
@@ -138,14 +140,14 @@ test("phone operator confirms suspension and restores a user", async ({ server, 
 });
 
 test("a setup completed by the published replica after migration still grants operator", async ({ database }) => {
-  const old = await Server.start(database, { image: process.env.FAILSAFE_PUBLISHED_IMAGE ?? "ghcr.io/jerolan/failsafe:main" });
+  const old = await Server.start(database, { image: beforeOperators });
   const current = await Server.start(database);
   const { cookie } = await setUp(old);
   expect((await request(current, cookie, "operator/system")).status).toBe(200);
 });
 
 test("ambiguous imported setup requires explicit recovery", async ({ database }) => {
-  const old = await Server.start(database, { image: process.env.FAILSAFE_PUBLISHED_IMAGE ?? "ghcr.io/jerolan/failsafe:main" });
+  const old = await Server.start(database, { image: beforeOperators });
   const { cookie } = await setUp(old);
   await colleague(database, old);
   await database.sql("update users set created_at=(select created_at from organizations)");
