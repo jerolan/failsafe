@@ -1,18 +1,26 @@
 import { useState } from "react";
 import { useQueryClient } from "@tanstack/react-query";
+import { keyProblem, useKeyPrompt } from "../keys";
 import { api } from "../api";
 import { ErrorMessage } from "../components/feedback";
 import { Field, useForm } from "../components/forms";
 import { Logo } from "../components/Logo";
 import { useTitle } from "../title";
 
-export function Login() {
+export function Login({ keyOrigin }: { keyOrigin: string }) {
   useTitle("Log in");
   const client = useQueryClient();
-  const [pending, setPending] = useState(false);
+  const [pending, setPending] = useState<{ keys: boolean }>();
+  const device = useKeyPrompt();
+  const problem = keyProblem(keyOrigin);
+  const keyLogin = useForm(async () => {
+    const credential = await device.prompt(pending ? "second" : "login");
+    await api(pending ? "/_allauth/browser/v1/auth/2fa/authenticate" : "/passkey", { method: "POST", body: { credential } });
+    await client.invalidateQueries({ queryKey: ["session"] });
+  });
   const form = useForm(async (values) => {
-    const result = await api<{ mfa: boolean } | undefined>(pending ? "/_allauth/browser/v1/auth/2fa/authenticate" : "/login", { method: "POST", body: values });
-    if (result?.mfa) return setPending(true);
+    const result = await api<{ mfa: boolean; keys: boolean } | undefined>(pending ? "/_allauth/browser/v1/auth/2fa/authenticate" : "/login", { method: "POST", body: values });
+    if (result?.mfa) return setPending(result);
     await client.invalidateQueries({ queryKey: ["session"] });
   });
   return (
@@ -26,11 +34,16 @@ export function Login() {
         <Field label="Password" name="password" type="password" autoComplete="current-password" required />
         </>}
         {form.formError && <ErrorMessage error={form.formError} />}
-        <button className="primary" disabled={form.busy}>
+        <button className="primary" disabled={form.busy || keyLogin.busy}>
           {pending ? "Verify" : "Log in"}
         </button>
         {pending && <a href="/login">Start again</a>}
       </form>
+      {(!pending || pending.keys) && (problem ? <p>{problem}</p> : <form onSubmit={keyLogin.onSubmit}>
+        <button disabled={keyLogin.busy || form.busy}>{pending ? "Use a security key" : "Log in with a passkey"}</button>
+        {device.active && <button type="button" onClick={device.cancel}>Cancel</button>}
+        {keyLogin.formError && <ErrorMessage error={keyLogin.formError} />}
+      </form>)}
     </main>
   );
 }

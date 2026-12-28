@@ -38,6 +38,7 @@ export async function api<T = void>(path: string, options: { method?: string; bo
 
 export interface Session {
   setup_required: boolean;
+  keyOrigin: string;
   organizations: Member["organization"][];
   canCreate: boolean;
   destination?: string;

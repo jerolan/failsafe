@@ -55,3 +55,24 @@ docker compose exec -T failsafe /failsafe remove-mfa owner@example.com
 ```
 
 For a standalone container, use the operator procedure above with `remove-mfa` in place of `password-link`. This removes that user's factors, recovery codes, pending logins, password links and sessions. The password now suffices. If compromised, restrict access and reset it immediately. Ask the owner to enroll again.
+
+## Security keys and passkeys
+
+Open **Profile** and enter a name such as `Laptop` or `Spare USB key` (up to 60 characters). Choose how to use the device:
+
+- **Add security key**: enter your password first, choose **Use a security key**, then touch your key. This method also works with keys without a PIN or biometric sensor.
+- **Add passkey**: confirm with your PIN, fingerprint or face. The device must support a discoverable credential and the browser must confirm that it saved one. Choose **Log in with a passkey** to skip the password. Your device must verify you each time. A passkey can also serve as a second factor after your password.
+
+Use a current browser that supports WebAuthn JSON options. If you cancel the prompt, try again or use another method. Each prompt expires within two minutes. After a password, key failures and wrong codes share the same limits. Passwordless prompts are limited to 60 per minute per connecting IP address. A reverse proxy shares that allowance across the clients that use its connection address.
+
+Register a spare device. Failsafe gives you ten recovery codes when you add your first method. Adding another method leaves those codes in place. To replace them, use **New recovery codes**. A password followed by a recovery code still works if all your devices are lost. Password reset alone does not remove keys. The operator's `remove-mfa` command removes all keys, the authenticator app and the recovery codes.
+
+Use **Rename** or **Remove** beside a key. Adding, renaming and removing keys require a login within three hours and end all other sessions. Removing the final method also deletes the recovery codes. Remove the credential from your device or password manager separately. Failsafe accepts ten enrollment attempts per account per day.
+
+### Address and deployment
+
+Set `FAILSAFE_URL` to the exact public HTTPS origin, including a non-default port, on every replica. Only `http://localhost` with the configured port works without TLS. Use a DNS name, not an IP address. Behind a proxy, terminate TLS at the public origin. Failsafe ignores `Host` and forwarding headers when choosing the WebAuthn origin and relying party ID.
+
+The relying party ID is the configured hostname. A port change on the same host changes the accepted origin. A hostname change makes existing keys unusable at the new host. Before moving, make sure users have another sign-in method or recovery codes. Have them register new keys on the new host and remove the old entries. Finish upgrading all replicas before allowing key registration: previous versions cannot verify keys or manage mixed methods safely.
+
+Keys work without `FAILSAFE_MFA_KEY`. Failsafe stores public credentials and signature counters in PostgreSQL. When both counters are zero, the device does not supply a counter. Otherwise, a counter that stays the same or goes backwards can indicate a copied key or out-of-order responses. Failsafe rejects that assertion. Retry, or use another method and replace a suspect key.

@@ -103,6 +103,8 @@ const noObject = [
   "GET /internal/teams", "POST /internal/teams", `GET ${org}/teams`, `POST ${org}/teams`,
   // Account and user-scoped credentials (tokens belong to a user across organizations).
   "GET /internal/session", "POST /internal/login", "POST /internal/logout", "POST /internal/setup",
+  "POST /internal/keys/start", "POST /internal/keys", "PUT /internal/keys/{key}", "DELETE /internal/keys/{key}",
+  "POST /internal/login/key", "POST /internal/passkey/start", "POST /internal/passkey",
   "POST /internal/mfa/setup", "POST /_allauth/browser/v1/auth/2fa/authenticate",
   "GET /_allauth/browser/v1/account/authenticators", "POST /_allauth/browser/v1/account/authenticators/totp",
   "DELETE /_allauth/browser/v1/account/authenticators/totp", "POST /_allauth/browser/v1/account/authenticators/recovery-codes",

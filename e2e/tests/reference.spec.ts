@@ -4,6 +4,8 @@ import { createProject, createToken, dsnFor, expect, listIssues, logIn, owner, s
 import { cases, type Observation, observe, releases, type Resolved, searches, sourceMaps } from "../reference/cases.ts";
 
 /** Failsafe differs from GlitchTip here on purpose. */
+// GlitchTip enables passkeys. We require verification for every passwordless assertion,
+// plus explicit confirmation of discoverability at enrollment (keys.spec.ts).
 // Team grants use Sentry project:write, and removing a grant also requires
 // access to that team. Managers can close membership; members may still leave.
 // There are no team endpoint recordings in this corpus (teams.spec.ts).

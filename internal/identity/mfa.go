@@ -3,12 +3,14 @@ package identity
 import (
 	"context"
 	"encoding/base32"
+	"encoding/base64"
 	"errors"
 	"net/http"
 	"strconv"
 	"strings"
 	"time"
 
+	"github.com/go-webauthn/webauthn/protocol"
 	"github.com/jackc/pgx/v5"
 
 	"github.com/jerolan/failsafe/internal/httpapi"
@@ -30,7 +32,23 @@ func (s *Service) mfaStatus(w http.ResponseWriter, r *http.Request) error {
 		_, err := s.cipher.Open(nil, nil, encrypted, binding(id))
 		available = err == nil
 	}
-	return httpapi.Write(w, 200, map[string]any{"enabled": encrypted != nil, "available": available, "remaining": remaining})
+	rows, err := s.db.Query(r.Context(), `select credential_id,device_name,passkey from authenticators
+		where user_id=$1 and kind='webauthn' order by device_name,credential_id`, id)
+	if err != nil {
+		return err
+	}
+	keys, err := pgx.CollectRows(rows, func(row pgx.CollectableRow) (map[string]any, error) {
+		var key []byte
+		var name string
+		var passkey bool
+		err := row.Scan(&key, &name, &passkey)
+		return map[string]any{"id": base64.RawURLEncoding.EncodeToString(key), "name": name, "passkey": passkey}, err
+	})
+	if err != nil {
+		return err
+	}
+	return httpapi.Write(w, 200, map[string]any{"enabled": encrypted != nil, "available": available,
+		"remaining": remaining, "keys": keys, "keyOrigin": s.keyOrigin()})
 }
 
 func (s *Service) manageMFA(w http.ResponseWriter, r *http.Request) error {
@@ -38,9 +56,10 @@ func (s *Service) manageMFA(w http.ResponseWriter, r *http.Request) error {
 	id := From(ctx).UserID
 	cookie, _ := r.Cookie(sessionCookie)
 	session := hashToken(cookie.Value)
-	var input struct{ Code string }
-	if r.Method == http.MethodPost {
-		if err := httpapi.ReadUpTo(1024, w, r, &input); err != nil {
+	var input factorInput
+	var creation *protocol.CredentialCreation
+	if r.Method != http.MethodDelete {
+		if err := httpapi.ReadUpTo(64<<10, w, r, &input); err != nil {
 			return err
 		}
 	}
@@ -54,26 +73,53 @@ func (s *Service) manageMFA(w http.ResponseWriter, r *http.Request) error {
 		}
 		var setup []byte
 		var enabled bool
+		var count int
 		var step int64
 		err := tx.QueryRow(ctx, `select mfa_setup, exists(select from authenticators where user_id=$1 and kind='totp'),
-			floor(extract(epoch from clock_timestamp())/30)::bigint from sessions where user_id=$1 and token_hash=$2
-			and expires_at>clock_timestamp() and created_at>clock_timestamp()-interval '3 hours' for update`, id, session).Scan(&setup, &enabled, &step)
+			(select count(*) from authenticators where user_id=$1), floor(extract(epoch from clock_timestamp())/30)::bigint from sessions where user_id=$1 and token_hash=$2
+			and expires_at>clock_timestamp() and created_at>clock_timestamp()-interval '3 hours' for update`, id, session).Scan(&setup, &enabled, &count, &step)
 		if errors.Is(err, pgx.ErrNoRows) {
 			return httpapi.Fail(403, "Log out and sign in again to change MFA. A login lasts three hours for security changes")
 		}
 		if err != nil {
 			return err
 		}
+		if r.URL.Path == keysPath || r.URL.Path == authenticators+"/totp" && r.Method == http.MethodPost && setup != nil {
+			ok, err := allow(ctx, tx, "enroll:"+strconv.FormatInt(id, 10), 10, 24*time.Hour)
+			if err != nil {
+				return err
+			}
+			if !ok {
+				return httpapi.Fail(429, "Too many enrollment attempts. Try again tomorrow")
+			}
+		}
 		switch {
+		case r.URL.Path == keysPath+"/start":
+			creation, err = s.startRegistration(ctx, tx, id, session, input.Passkey)
+			return err
+		case r.URL.Path == keysPath:
+			err := s.registerKey(ctx, tx, id, session, input)
+			var invalid *httpapi.Error
+			if errors.As(err, &invalid) {
+				rejected = invalid
+				return nil
+			}
+			if err != nil {
+				return err
+			}
+		case r.PathValue("key") != "":
+			if err := editKey(r, tx, id, input); err != nil {
+				return err
+			}
 		case r.Method == http.MethodDelete:
 			if !enabled {
 				return httpapi.ErrNotFound
 			}
-			if err := removeFactors(ctx, tx, id); err != nil {
+			if _, err := tx.Exec(ctx, "delete from authenticators where user_id=$1 and kind='totp'", id); err != nil {
 				return err
 			}
 		case r.URL.Path == authenticators+"/recovery-codes":
-			if !enabled {
+			if count == 0 {
 				return httpapi.Fail(409, "Set up an authenticator first")
 			}
 		case enabled:
@@ -90,13 +136,6 @@ func (s *Service) manageMFA(w http.ResponseWriter, r *http.Request) error {
 			if setup == nil {
 				return httpapi.Fail(409, "Start authenticator setup again")
 			}
-			ok, err := allow(ctx, tx, "enroll:"+strconv.FormatInt(id, 10), 10, 24*time.Hour)
-			if err != nil {
-				return err
-			}
-			if !ok {
-				return httpapi.Fail(429, "Too many enrollment attempts. Try again tomorrow")
-			}
 			used, err := s.checkApp(id, setup, cleanCode(input.Code), step, nil)
 			if err != nil {
 				return err
@@ -110,7 +149,12 @@ func (s *Service) manageMFA(w http.ResponseWriter, r *http.Request) error {
 				return err
 			}
 		}
-		if r.Method != http.MethodDelete {
+		if r.Method == http.MethodDelete && count == 1 {
+			if _, err := tx.Exec(ctx, "delete from recovery_codes where user_id=$1", id); err != nil {
+				return err
+			}
+		}
+		if count == 0 || r.URL.Path == authenticators+"/recovery-codes" {
 			codes, err = replaceCodes(ctx, tx, id)
 			if err != nil {
 				return err
@@ -130,12 +174,18 @@ func (s *Service) manageMFA(w http.ResponseWriter, r *http.Request) error {
 	if rejected != nil {
 		return rejected
 	}
+	if creation != nil {
+		return httpapi.Write(w, 200, creation)
+	}
 	if secret != "" {
 		return httpapi.Write(w, 200, map[string]string{"secret": secret})
 	}
 	s.setCookie(w, token, int(sessionLifetime.Seconds()))
 	if codes != nil {
 		return httpapi.Write(w, 200, map[string]any{"codes": codes})
+	}
+	if r.URL.Path == keysPath {
+		return httpapi.Write(w, 200, struct{}{})
 	}
 	w.WriteHeader(204)
 	return nil
