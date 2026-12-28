@@ -92,6 +92,9 @@ func deleteBatch(ctx context.Context, tx pgx.Tx) error {
 			return err
 		}
 	}
+	if removed, err := removeSources(ctx, tx, "project_sources", "project_id", id); err != nil || removed {
+		return err
+	}
 	// Serialize with builds that add another project to the same release.
 	var release int64
 	err = tx.QueryRow(ctx, `select r.id from releases r join release_projects rp on rp.release_id = r.id
@@ -116,23 +119,29 @@ func deleteBatch(ctx context.Context, tx pgx.Tx) error {
 			return err
 		}
 	}
-	rows, err := tx.Query(ctx, `delete from source_names where ctid in (select ctid from source_names where release_id = $1 limit 128) returning file_id`, release)
-	if err != nil {
+	if removed, err := removeSources(ctx, tx, "source_names", "release_id", release); err != nil || removed {
 		return err
+	}
+	_, err = tx.Exec(ctx, `delete from releases where id = $1`, release)
+	return err
+}
+
+func removeSources(ctx context.Context, tx pgx.Tx, table, column string, id int64) (bool, error) {
+	rows, err := tx.Query(ctx, `delete from `+table+` where ctid in (select ctid from `+table+` where `+column+` = $1 limit 128) returning file_id`, id)
+	if err != nil {
+		return false, err
 	}
 	files, err := pgx.CollectRows(rows, pgx.RowTo[int64])
 	if err != nil {
-		return err
+		return false, err
 	}
 	if len(files) > 0 {
 		// An upload can be about to use an equal file. The next statement sees
 		// its names only if it starts after that upload ends.
 		if _, err := tx.Exec(ctx, `select from source_files where id = any($1) order by id for update`, files); err != nil {
-			return err
+			return false, err
 		}
-		_, err = tx.Exec(ctx, `delete from source_files f where id = any($1) and not exists (select from source_names where file_id = f.id)`, files)
-	} else {
-		_, err = tx.Exec(ctx, `delete from releases where id = $1`, release)
+		_, err = tx.Exec(ctx, `delete from source_files f where id = any($1) and not exists (select from project_sources where file_id=f.id) and not exists (select from source_names where file_id = f.id)`, files)
 	}
-	return err
+	return len(files) > 0, err
 }

@@ -263,19 +263,16 @@ func ensure(ctx context.Context, tx pgx.Tx, organizationID int64, in input, proj
 	if err != nil {
 		return 0, err
 	}
-	// A caller cannot attach a visible project to a hidden release to read its files.
-	if m := identity.From(ctx); m != nil && !m.Global() {
-		var hidden bool
-		err = tx.QueryRow(ctx, `select exists(select from release_projects where release_id=$1)
-			and not exists(select from release_projects rp join `+identity.Projects(ctx)+` p on p.id=rp.project_id where release_id=$1)`, id).Scan(&hidden)
-		if err != nil {
-			return 0, err
-		}
-		if hidden {
-			return 0, httpapi.ErrNotFound
-		}
-	}
 	return id, addProjects(ctx, tx, id, projects)
+}
+
+// Metadata and deletion affect the whole version, including other teams.
+func allProjects(ctx context.Context) string {
+	if identity.From(ctx).Global() {
+		return ""
+	}
+	return ` and not exists (select from release_projects rp where rp.release_id=$1
+		and rp.project_id not in (select id from ` + identity.Projects(ctx) + ` p))`
 }
 
 // update changes only what the request contains.
@@ -297,7 +294,7 @@ func (s *Service) apply(w http.ResponseWriter, r *http.Request, in input, status
 		return err
 	}
 	err = pgx.BeginFunc(r.Context(), s.db, func(tx pgx.Tx) error {
-		tag, err := tx.Exec(r.Context(), "update releases set status = coalesce(nullif($4, ''), status), ref = coalesce($2, ref), released_at = coalesce($3, released_at), used_on = (now() at time zone 'utc')::date where id = $1", release.ID, in.Ref, in.Released, in.Status)
+		tag, err := tx.Exec(r.Context(), "update releases set status = coalesce(nullif($4, ''), status), ref = coalesce($2, ref), released_at = coalesce($3, released_at), used_on = (now() at time zone 'utc')::date where id = $1"+allProjects(r.Context()), release.ID, in.Ref, in.Released, in.Status)
 		if err != nil {
 			return err
 		}
@@ -366,8 +363,12 @@ func (s *Service) delete(w http.ResponseWriter, r *http.Request) error {
 	if err != nil {
 		return err
 	}
-	if _, err := s.db.Exec(r.Context(), "delete from releases where id = $1", release.ID); err != nil {
+	tag, err := s.db.Exec(r.Context(), "delete from releases where id = $1"+allProjects(r.Context()), release.ID)
+	if err != nil {
 		return err
+	}
+	if tag.RowsAffected() == 0 {
+		return httpapi.ErrNotFound
 	}
 	w.WriteHeader(http.StatusNoContent)
 	return nil

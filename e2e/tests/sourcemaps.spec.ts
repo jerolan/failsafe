@@ -169,7 +169,7 @@ test("parallel builds and a server that stops leave only complete uploads", asyn
   const { token } = await prepare(server);
   const folder = await buildMinifiedApp();
   const upload = (to: Server) => runCli("2", { url: to.url, token, org: "acme", project: "shop" }, "sourcemaps", "upload", "--release", "web@1", folder);
-  const stored = () => database.sql("select (select count(*) from source_names) || ' ' || (select count(*) from source_files)");
+  const stored = () => database.sql("select (select count(*) from project_sources) || ' ' || (select count(*) from source_files)");
   // The same version often builds for several platforms at the same time.
   const results = await Promise.all([server, replica, server, replica, server, replica].map(upload));
   for (const { code, output } of results) expect(code, output).toBe(0);
@@ -198,7 +198,7 @@ test("parallel builds and a server that stops leave only complete uploads", asyn
 test("events are stored if the browser closes the page before the answer", async ({ server, database }) => {
   const { session, project } = await prepare(server);
   // The search for the source code waits for this lock.
-  const slow = database.sql("begin; lock table source_names; select pg_sleep(2); commit");
+  const slow = database.sql("begin; lock table project_sources; select pg_sleep(2); commit");
   await sleep(500);
   const page = new AbortController();
   const answers = Array.from({ length: 12 }, () =>
@@ -369,7 +369,7 @@ test("deleting a project removes private releases and maps but keeps shared rele
   const headers = { cookie: session.cookie };
   const folder = await buildMinifiedApp();
   await run("2", server, token, "sourcemaps", "upload", "--release", "private", folder);
-  expect(Number(await database.sql("select count(*) from source_names where release_id is not null"))).toBeGreaterThan(0);
+  expect(Number(await database.sql("select count(*) from project_sources where release_id is not null"))).toBeGreaterThan(0);
   expect((await api(server, token, "releases/", { method: "POST", body: JSON.stringify({ version: "shared", projects: ["shop", other.slug] }) })).status).toBe(201);
   for (const version of ["private", "shared"]) {
     expect((await api(server, token, `releases/${version}/`, { method: "PUT", body: JSON.stringify({ commits: [{ id: "abc" }] }) })).status).toBe(200);
@@ -385,7 +385,7 @@ test("deleting a project removes private releases and maps but keeps shared rele
   expect((await api(server, token, "releases/private/")).status).toBe(404);
   expect(await (await api(server, token, "releases/")).json()).toMatchObject([{ version: "shared", projects: [{ slug: other.slug }] }]);
   await until("the deleted project is gone", async () => (await database.sql("select count(*) from projects")) === "1");
-  for (const table of ["alert_rules", "alert_recipients", "source_names", "source_files"]) {
+  for (const table of ["alert_rules", "alert_recipients", "project_sources", "source_files"]) {
     expect(await database.sql(`select count(*) from ${table}`), table).toBe("0");
   }
   expect(await database.sql("select version from releases")).toBe("shared");
@@ -457,7 +457,7 @@ test("an upload keeps files that a member or a project deletion removes elsewher
   expect((await files("second")).map(f => f.name)).toEqual(names);
 
   // The names are written, but not visible, when the deletion looks for them.
-  await database.sql("delete from source_names; delete from source_files");
+  await database.sql("delete from project_sources; delete from source_files");
   expect((await upload("shop", "first")).code).toBe(0);
   const only = await mkdtemp(join(tmpdir(), "failsafe-last-"));
   await mkdir(join(only, "static"));
@@ -466,7 +466,7 @@ test("an upload keeps files that a member or a project deletion removes elsewher
   expect(result.code, result.output).toBe(0);
   // The deletion waits 200 ms at most, so the lock must end inside PostgreSQL.
   const held = database.sql(`begin; set application_name = 'hold_name';
-    select from source_names where name like '%zzz.js' and release_id = (select id from releases where version = 'third') for update;
+    select from project_sources where name like '%zzz.js' and release_id = (select id from releases where version = 'third') for update;
     do $$ begin
       for i in 1..6000 loop
         perform pg_stat_clear_snapshot();
@@ -476,11 +476,81 @@ test("an upload keeps files that a member or a project deletion removes elsewher
     end $$; commit`);
   await until("the lock", async () => (await database.sql("select count(*) from pg_stat_activity where application_name = 'hold_name' and wait_event = 'PgSleep'")) === "1");
   running = upload(other.slug, "third");
-  await waits("insert into source_names");
+  await waits("insert into project_sources");
   expect((await fetch(`${server.url}/internal/projects/shop`, { headers: { cookie: session.cookie }, method: "DELETE", body: JSON.stringify({ name: "Shop" }) })).status).toBe(204);
   await held;
   result = await running;
   expect(result.code, result.output).toBe(0);
   await until("the deleted project is gone", async () => (await database.sql("select count(*) from projects")) === "1");
   expect((await files("third")).map(f => f.name)).toEqual(names);
+});
+
+for (const debug of [true, false]) test(`independent uploads by project: ${debug ? "debug ID" : "release"}`, async ({ server, page, database }) => {
+  const { session, project, token } = await prepare(server);
+  const other = await createProject(server, session, "", "Worker");
+  const folder = await buildMinifiedApp();
+  if (debug) await run("2", server, token, "sourcemaps", "inject", folder);
+  const upload = async (slug: string) => {
+    const result = await runCli("2", { url: server.url, token, org: "acme", project: slug }, "sourcemaps", "upload", ...debug ? [] : ["--release", "1.0.0"], folder);
+    expect(result.code, result.output).toBe(0);
+  };
+  await upload("shop");
+  const path = "releases/1.0.0/files/";
+  const files = async () => (await api(server, token, path)).json() as Promise<{ id: string }[]>;
+  const original = debug ? [] : await files();
+  const map = join(folder, "static/app.min.js.map");
+  await writeFile(map, (await readFile(map, "utf8")).replaceAll("cart.ts", "worker.ts"));
+  await upload("worker");
+  const resolve = async (p: Project) => (await fail(page, folder, server, session, p, { release: "1.0.0" })).frames[0]!.file;
+  expect(await resolve(project)).toContain("cart.ts");
+  expect(await resolve(other)).toContain("worker.ts");
+  if (!debug) {
+    await database.sql("update organizations set open_membership=false; update members set role='member'; delete from team_projects where project_id=1");
+    const mine = await files();
+    expect(mine.length).toBeGreaterThan(0);
+    for (const { id } of original) expect((await api(server, token, path + id + "/", { method: "DELETE" })).status).toBe(404);
+    for (const { id } of mine) expect((await api(server, token, path + id + "/", { method: "DELETE" })).status).toBe(204);
+    await database.sql("update members set role='owner'");
+    expect(await resolve(project)).toContain("cart.ts");
+  }
+});
+
+test("independent uploads: attach an existing private version without inheriting legacy files", async ({ database, page }) => {
+  const old = await Server.start(database, { image: process.env.FAILSAFE_PUBLISHED_IMAGE ?? "ghcr.io/jerolan/failsafe:main" });
+  const { session, token, project } = await prepare(old);
+  const worker = await createProject(old, session, "", "Worker");
+  const folder = await buildMinifiedApp();
+  await run("2", old, token, "sourcemaps", "upload", "--release", "common", folder);
+  const server = await Server.start(database);
+  await run("2", old, token, "sourcemaps", "upload", "--release", "common", folder);
+  await database.sql("update organizations set open_membership=false; update members set role='member'; delete from team_projects where project_id=1");
+  const response = await api(server, token, "releases/", { method: "POST", body: JSON.stringify({ version: "common", projects: ["worker"] }) });
+  expect(response.status).toBe(201);
+  expect(await (await api(server, token, "releases/common/files/")).json()).toEqual([]);
+  expect((await fail(page, folder, server, session, worker, { release: "common" })).frames[0]!.file).toContain("app.min.js");
+  for (const method of ["PUT", "DELETE"]) {
+    expect((await api(server, token, "releases/common/", { method, body: JSON.stringify({ ref: "other" }) })).status).toBe(404);
+  }
+  const map = join(folder, "static/app.min.js.map");
+  await writeFile(map, (await readFile(map, "utf8")).replaceAll("cart.ts", "worker.ts"));
+  const upload = await runCli("2", { url: server.url, token, org: "acme", project: "worker" }, "sourcemaps", "upload", "--release", "common", folder);
+  expect(upload.code, upload.output).toBe(0);
+  await database.sql("update members set role='owner'");
+  expect((await fail(page, folder, server, session, project, { release: "common" })).frames[0]!.file).toContain("cart.ts");
+});
+
+test("independent uploads: warn before disabling legacy debug IDs", async ({ database, page, context }) => {
+  const old = await Server.start(database, { image: process.env.FAILSAFE_PUBLISHED_IMAGE ?? "ghcr.io/jerolan/failsafe:main" });
+  const cookie = await logIn(old, context);
+  await createProject(old, { cookie });
+  const token = await createToken(old, { cookie }, scope);
+  const current = await Server.start(database);
+  await page.goto(current.url + "/organizations/acme/organization");
+  await expect(page.getByLabel(/Open membership/)).toBeVisible();
+  const warning = page.getByText(/re-upload.*debug ID/i);
+  await expect(warning).toHaveCount(0);
+  const folder = await buildMinifiedApp();
+  await run("4", old, token, "sourcemaps", "upload", folder);
+  await page.reload();
+  await expect(warning).toBeVisible();
 });

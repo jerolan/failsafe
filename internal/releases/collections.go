@@ -102,21 +102,13 @@ func (s *Service) collection(w http.ResponseWriter, r *http.Request, query strin
 
 // Identify the binding, not just the shared blob. A replacement at the
 // same path gets a different ID so a stale delete cannot remove it.
-const fileKey = `md5(row(n.file_id, n.dist, n.name)::text)`
+const fileKey = `md5(row(n.project_id, n.release_id, n.file_id, n.dist, n.name, n.bundle)::text)`
 const fileQuery = `select json_build_object('id', ` + fileKey + `, 'name', n.name, 'dist', nullif(n.dist,''),
 	'size', f.size, 'sha1', coalesce(encode(f.sha1,'hex'),''), 'dateCreated', n.uploaded_at, 'headers', json_build_object())
-	from source_names n join source_files f on n.file_id = f.id where n.release_id = $1`
+	from project_sources n join source_files f on n.file_id = f.id where n.release_id = $1`
 
-// Old uploads have no project attribution. Only show them when the caller
-// can see every project in the release.
 func visibleFile(r *http.Request) string {
-	if identity.From(r.Context()).Global() {
-		return ""
-	}
-	projects := identity.Projects(r.Context())
-	return ` and (exists(select from ` + projects + ` p where p.id=any(n.upload_projects))
-		or (n.upload_projects is null and not exists(select from release_projects rp
-			where rp.release_id=n.release_id and rp.project_id not in (select id from ` + projects + `))))`
+	return ` and n.project_id in (select id from ` + identity.Projects(r.Context()) + ` p)`
 }
 
 func (s *Service) files(w http.ResponseWriter, r *http.Request) error {
@@ -126,7 +118,7 @@ func (s *Service) files(w http.ResponseWriter, r *http.Request) error {
 	}
 	return s.collection(w, r, fileQuery+visibleFile(r)+`
 		and strpos(lower(n.name), lower($4)) > 0 and ($5 = '' or encode(f.sha1,'hex') = $5)
-		order by n.dist, n.name`, q.Get("query"), q.Get("checksum"))
+		order by n.dist, n.name, n.project_id`, q.Get("query"), q.Get("checksum"))
 }
 
 func (s *Service) file(w http.ResponseWriter, r *http.Request) error {
@@ -153,7 +145,7 @@ func (s *Service) deleteFile(w http.ResponseWriter, r *http.Request) error {
 	ctx := r.Context()
 	err = pgx.BeginFunc(ctx, s.db, func(tx pgx.Tx) error {
 		var id int64
-		err := tx.QueryRow(ctx, `select f.id from source_names n join source_files f on f.id = n.file_id
+		err := tx.QueryRow(ctx, `select f.id from project_sources n join source_files f on f.id = n.file_id
 			where n.release_id = $1 and `+fileKey+` = $2`+visibleFile(r)+` for update of f`, release.ID, r.PathValue("file")).Scan(&id)
 		if errors.Is(err, pgx.ErrNoRows) {
 			return httpapi.ErrNotFound
@@ -161,14 +153,14 @@ func (s *Service) deleteFile(w http.ResponseWriter, r *http.Request) error {
 		if err != nil {
 			return err
 		}
-		tag, err := tx.Exec(ctx, `delete from source_names n where release_id = $1 and `+fileKey+` = $2`+visibleFile(r), release.ID, r.PathValue("file"))
+		tag, err := tx.Exec(ctx, `delete from project_sources n where release_id = $1 and `+fileKey+` = $2`+visibleFile(r), release.ID, r.PathValue("file"))
 		if err != nil {
 			return err
 		}
 		if tag.RowsAffected() == 0 {
 			return httpapi.ErrNotFound
 		}
-		_, err = tx.Exec(ctx, `delete from source_files where id = $1 and not exists (select from source_names where file_id = $1)`, id)
+		_, err = tx.Exec(ctx, `delete from source_files where id = $1 and not exists (select from project_sources where file_id = $1)`, id)
 		return err
 	})
 	if err != nil {
