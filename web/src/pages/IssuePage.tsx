@@ -18,7 +18,12 @@ export function IssuePage() {
   const path = `/issues/${encodeURIComponent(params.issue!)}`;
   const eventID = params.event ?? "latest";
   const [period, setPeriod] = useState("24h");
-  const issue = useQuery({ queryKey: ["issue", params.issue, period], queryFn: ({ signal }) => api<Issue>(`${path}?statsPeriod=${period}`, { signal }) });
+  const issue = useQuery({
+    queryKey: ["issue", params.issue, period],
+    queryFn: ({ signal }) => api<Issue>(`${path}?statsPeriod=${period}`, { signal }),
+    // Keep the comment form mounted while refreshing this issue's chart.
+    placeholderData: (previous, query) => query?.queryKey[1] === params.issue ? previous : undefined,
+  });
   const event = useQuery({
     queryKey: ["issue", params.issue, "event", eventID],
     queryFn: ({ signal }) => api<Event>(`${path}/events/${encodeURIComponent(eventID)}`, { signal }),

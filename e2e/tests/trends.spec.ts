@@ -20,6 +20,11 @@ test("trends and usage survive duplicate delivery and restart", async ({ server,
   await expect(page.getByRole("img", { name: /1 event in 14 days/ })).toBeVisible();
   await page.getByRole("link", { name: "Delayed shipment" }).click();
   await expect(page.getByRole("img", { name: /1 event in 24 hours/ })).toBeVisible();
+  const draft = page.locator(".comments textarea");
+  await draft.fill("Investigating the carrier timeout");
+  await page.getByLabel("Trend period").selectOption("14d");
+  await expect(page.getByRole("img", { name: /1 event in 14 days/ })).toBeVisible();
+  await expect(draft).toHaveValue("Investigating the carrier timeout");
   await page.getByRole("link", { name: "Usage" }).click();
   await expect.poll(async () => (await page.request.get(`${server.url}/internal/usage`)).json()).toEqual([
     expect.objectContaining({ accepted: 1, discarded: 1, refused: 1 }),
