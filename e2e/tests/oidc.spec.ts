@@ -32,7 +32,7 @@ test.afterEach(async () => {
   runningDex = undefined;
 });
 
-async function dex(database: Database, page: Page, email = "person@example.org", signup = true, holdCallbacks = false) {
+async function dex(database: Database, page: Page, email = "person@example.org", signup = true, holdCallbacks = false, organization = false) {
   const run = process.env.E2E_RUN!;
   const name = `${run}-${randomUUID()}`;
   // Dex and the browser both reach the same bridge address on Linux.
@@ -65,7 +65,7 @@ async function dex(database: Database, page: Page, email = "person@example.org",
     issuer, web: { http: "0.0.0.0:5556" }, storage: { type: "memory" },
     oauth2: { skipApprovalScreen: true }, enablePasswordDB: true,
     staticClients: [{ id: env.OIDC_CLIENT_ID, name: "Failsafe", secret: env.OIDC_CLIENT_SECRET,
-      redirectURIs: [origin + "/internal/oidc/callback"] }],
+      redirectURIs: [origin + "/internal/oidc/callback", ...[1, 2].map(id => origin + "/internal/oidc/callback/" + id)] }],
     staticPasswords: [{ email, username: "person", userID: randomUUID(),
       hash: "$2b$12$cFSB0p.Q/p7JD.0OdIoirOCJp.JUYGZK0WY7yflRpUBRq.pd.tB12" }],
   };
@@ -75,7 +75,7 @@ async function dex(database: Database, page: Page, email = "person@example.org",
 
   runningDex = name;
   await until("Dex discovery", async () => (await fetch(issuer + "/.well-known/openid-configuration")).ok);
-  const options = { env: { ...env, FAILSAFE_MFA_KEY: randomBytes(32).toString("base64"), FAILSAFE_URL: origin, OIDC_ISSUER: issuer, ENABLE_SOCIAL_APPS_USER_REGISTRATION: String(signup) } };
+  const options = { env: { ...env, SOCIAL_AUTH_BLOCK_PRIVATE_IPS: String(!organization), FAILSAFE_MFA_KEY: randomBytes(32).toString("base64"), FAILSAFE_URL: origin, OIDC_ISSUER: issuer, ENABLE_SOCIAL_APPS_USER_REGISTRATION: String(signup) } };
   const server = await Server.start(database, options);
   const setup = await setUp(server);
   return { server, options, setup, origin, callbacks };
@@ -116,7 +116,7 @@ test("Dex creates one confirmed user, signs in again and protects the last metho
   await expect(page.getByText("OpenID Connect is ready.")).toBeVisible();
   await database.sql("update sessions set created_at=now()-interval '4 hours'");
   await page.getByRole("button", { name: "Disconnect OpenID Connect" }).click();
-  await expect(page.getByText(/within three hours/)).toBeVisible();
+  await expect(page.getByRole("alert").filter({ hasText: /Security changes require a login within three hours/ })).toBeVisible();
 });
 
 for (const signup of [true, false]) test(`Dex refuses ${signup ? "an existing address" : "closed signup"}`, async ({ page, database }) => {
@@ -132,7 +132,14 @@ for (const signup of [true, false]) test(`Dex refuses ${signup ? "an existing ad
 test("a different replica rejects invalid proofs, wrong browsers and expired callbacks", async ({ database }) => {
   const key = generateKeyPairSync("rsa", { modulusLength: 2048 });
   const encode = (value: unknown) => Buffer.from(JSON.stringify(value)).toString("base64url");
+  let redirect = "";
+  const requests: string[] = [];
   const provider = createServer((req, res) => {
+    requests.push(req.url!);
+    if (req.url === redirect) {
+      res.writeHead(307, { Location: issuer + "/unexpected" });
+      return res.end();
+    }
     res.setHeader("Content-Type", "application/json");
     if (req.url === "/keys") return res.end(JSON.stringify({ keys: [key.publicKey.export({ format: "jwk" })] }));
     if (req.url !== "/token") return res.end(JSON.stringify({ issuer, authorization_endpoint: issuer + "/auth",
@@ -156,9 +163,10 @@ test("a different replica rejects invalid proofs, wrong browsers and expired cal
   await once(provider, "listening");
   const issuer = `http://host.docker.internal:${(provider.address() as { port: number }).port}`;
   try {
-    const options = { env: { ...env, OIDC_ISSUER: issuer, ENABLE_USER_REGISTRATION: "true" } };
+    const options = { env: { ...env, OIDC_ISSUER: issuer, ENABLE_USER_REGISTRATION: "true",
+      FAILSAFE_MFA_KEY: randomBytes(32).toString("base64") } };
     const a = await Server.start(database, options);
-    await setUp(a);
+    const manager = await setUp(a);
     const b = await Server.start(database, options);
     async function start(fault = "none") {
       const response = await fetch(a.url + "/internal/oidc/start", { method: "POST", body: "{}" });
@@ -179,6 +187,28 @@ test("a different replica rejects invalid proofs, wrong browsers and expired cal
     await database.sql("update oidc_flows set expires_at=now()");
     refused(await old(b));
     expect(await database.sql("select count(*) from users")).toBe("1");
+    const allowed = await Server.start(database, { env: { ...options.env, SOCIAL_AUTH_BLOCK_PRIVATE_IPS: "false" } });
+    const created = await fetch(allowed.url + "/internal/providers", { method: "POST", headers: manager,
+      body: JSON.stringify({ name: "Private", issuer, clientID: "failsafe", secret: "only-in-the-fixture" }) });
+    expect(created.status).toBe(201);
+    const begin = (server: Server) => fetch(server.url + "/internal/oidc/start", { method: "POST", body: JSON.stringify({ provider: 1 }) });
+    requests.length = 0;
+    expect((await begin(b)).status).toBe(503);
+    expect(requests).toEqual([]);
+    for (redirect of ["/.well-known/openid-configuration", "/token", "/keys"]) {
+      requests.length = 0;
+      const response = await begin(allowed);
+      if (redirect.startsWith("/.well-known")) expect(response.status).toBe(503);
+      else {
+        const params = new URL((await response.json()).url).searchParams;
+        const cookie = response.headers.get("set-cookie")!.split(";")[0]!;
+        const path = `/internal/oidc/callback/1?code=${params.get("nonce")}:none&state=${params.get("state")}`;
+        refused(await fetch(allowed.url + path, { headers: { cookie }, redirect: "manual" }));
+      }
+      expect(requests).toContain(redirect);
+      expect(requests).not.toContain("/unexpected");
+    }
+    expect((await allowed.logs()).includes("only-in-the-fixture")).toBe(false);
   } finally { provider.close(); }
 });
 
@@ -273,4 +303,190 @@ test("suspension blocks a connected identity without revealing its status", asyn
   await authenticate(page);
   await expect(page.getByRole("alert")).toContainText("Profile");
   expect((await (await page.request.get(origin + "/internal/session")).json()).member).toBeNull();
+});
+
+const provider = { name: "Company", clientID: "failsafe", secret: "test-only", preset: "google" };
+const providers = "/internal/providers";
+
+test("organization providers enforce ten slots across replicas and protect secrets", async ({ database }) => {
+  const options = { env: { FAILSAFE_MFA_KEY: randomBytes(32).toString("base64") } };
+  const a = await Server.start(database, options);
+  const b = await Server.start(database, options);
+  const headers = await setUp(a);
+  for (const slug of ["acme", "missing"]) {
+    const response = await fetch(a.url + "/internal/oidc/providers/" + slug);
+    expect(response.status).toBe(200);
+    expect(await response.json()).toEqual([]);
+  }
+  await database.sql("update members set role='manager'");
+  const add = (server: Server) => fetch(server.url + providers, { headers, method: "POST", body: JSON.stringify(provider) });
+  for (let i = 0; i < 9; i++) {
+    const response = await add(a);
+    expect(response.status).toBe(201);
+    expect(await response.text()).not.toContain(provider.secret);
+  }
+  const results = await queuedWrites(database, () => add(a), () => add(b), "select id from organizations for update");
+  expect(results.map(r => r.status).sort()).toEqual([201, 409]);
+  const list = await (await fetch(a.url + providers, { headers })).json();
+  expect(list).toHaveLength(10);
+  expect(list[0]).toMatchObject({ issuer: "https://accounts.google.com" });
+  expect(JSON.stringify(list)).not.toContain(provider.secret);
+  expect(await database.sql("select count(*) from organization_providers where octet_length(secret)>28 and position('test-only'::bytea in secret)=0")).toBe("10");
+  await database.sql("update sessions set created_at=now()-interval '4 hours'");
+  expect((await add(a)).status).toBe(403);
+  expect((await a.logs()).includes(provider.secret)).toBe(false);
+});
+
+test("organization Dex isolates provider rows, the instance and claimed mail", async ({ page, database }) => {
+  const { origin, server, setup, options } = await dex(database, page, "person@example.org", true, false, true);
+  const data = { ...provider, preset: "", issuer: options.env.OIDC_ISSUER };
+  const blocked = await Server.start(database, { env: { ...options.env, SOCIAL_AUTH_BLOCK_PRIVATE_IPS: "true" } });
+  await page.request.post(origin + "/internal/login", { data: owner });
+  await page.goto(origin + "/organizations/acme/organization");
+  await page.getByLabel("Provider name").fill(data.name);
+  await page.getByLabel("Issuer URL").fill(data.issuer);
+  await page.getByLabel("Client ID").fill(data.clientID);
+  await page.getByLabel("Client secret").fill(data.secret);
+  await page.getByRole("button", { name: "Add provider" }).click();
+  await expect(page.getByText(/callback\/1/)).toBeVisible();
+  await evidence(page, "organization-providers");
+  await page.context().clearCookies();
+  const start = (target: Server) => fetch(target.url + "/internal/oidc/start", { method: "POST", body: JSON.stringify({ provider: 1 }) });
+  expect((await start(blocked)).status).toBe(503);
+  await database.sql("insert into organizations(name,slug) values('Beta','beta'); insert into members(organization_id,user_id,role) values(2,1,'owner')");
+  const beta = { cookie: setup.cookie, "X-Organization": "beta" };
+  expect((await fetch(server.url + providers + "/1", { method: "DELETE", headers: beta })).status).toBe(404);
+  expect((await fetch(server.url + providers, { method: "POST", headers: beta, body: JSON.stringify(data) })).status).toBe(201);
+  for (const slug of ["acme", "beta"]) {
+    await page.goto(origin + "/login/" + slug);
+    await expect(page.getByText("Log in with Company")).toBeVisible();
+    if (slug === "acme") await evidence(page, "organization-login");
+    await page.getByText("Log in with Company").click();
+    await dexPassword(page);
+    await expect(page).toHaveURL(origin + `/organizations/${slug}/issues`);
+    const session = await (await page.request.get(origin + "/internal/session")).json();
+    expect(session.member).toMatchObject({ role: "member", operator: false, confirmed: false });
+    expect(session.organizations).toEqual([{ name: slug === "acme" ? "Acme" : "Beta", slug }]);
+    expect((await page.request.get(origin + "/internal/projects", { headers: { "X-Organization": slug === "acme" ? "beta" : "acme" } })).status()).toBe(404);
+    expect((await page.request.get(origin + "/internal/tokens")).ok()).toBe(false);
+    if (slug === "beta") {
+      expect((await fetch(server.url + providers + "/2", { method: "DELETE", headers: beta })).status).toBe(204);
+      expect((await (await page.request.get(origin + "/internal/session")).json()).member).toBeNull();
+      expect((await fetch(server.url + providers, { method: "POST", headers: beta,
+        body: JSON.stringify({ ...data, clientID: "replacement", issuer: "https://new.example.org" }) })).status).toBe(201);
+      expect((await (await page.request.get(origin + "/internal/session")).json()).member).toBeNull();
+      expect(await database.sql("select count(*) from organization_identities where organization_id=2")).toBe("0");
+    }
+    await page.context().clearCookies();
+  }
+  expect(await database.sql("select count(*) from users where email='person@example.org'")).toBe("0");
+  await page.goto(origin);
+  await authenticate(page);
+  await expect(page.getByText("No organization yet")).toBeVisible();
+  expect(await database.sql("select count(*) from users")).toBe("4");
+  // The same issuer and subject now have a confirmed instance identity too.
+  await page.context().clearCookies();
+  await page.goto(origin + "/login/acme");
+  await page.getByText("Log in with Company").click();
+  await dexPassword(page);
+  await expect(page).toHaveURL(origin + "/organizations/acme/issues");
+  const active = await (await page.request.get(origin + "/internal/session")).json();
+  expect(active.member.email).toMatch(/@accounts\.invalid$/);
+  expect(await database.sql("select count(*) from users")).toBe("4");
+});
+
+async function dexPassword(page: Page, email = "person@example.org") {
+  await page.locator('input[name=login]').fill(email);
+  await page.locator('input[name=password]').fill("fixture-password");
+  await page.locator('button[type=submit]').click();
+}
+
+test("organization connection requires recent login and stays scoped through local MFA", async ({ page, database }) => {
+  const { origin, options } = await dex(database, page, owner.email, true, false, true);
+  await database.sql(`update users set email_confirmed=true;
+    insert into organizations(name,slug) values('Beta','beta');
+    insert into members(organization_id,user_id,role) values(2,1,'owner')`);
+  const login = () => page.request.post(origin + "/internal/login", { data: owner });
+  expect((await login()).status()).toBe(204);
+  const data = { ...provider, preset: "", issuer: options.env.OIDC_ISSUER };
+  expect((await page.request.post(origin + providers, { data })).status()).toBe(201);
+  await database.sql("update sessions set created_at=now()-interval '4 hours'");
+  const connect = () => page.request.post(origin + "/internal/oidc/start", { data: { provider: 1, connect: true } });
+  expect((await connect()).status()).toBe(403);
+  expect((await login()).status()).toBe(204);
+  await page.goto(origin + "/organizations/acme/organization");
+  await page.getByRole("button", { name: "Connect Company" }).click();
+  await dexPassword(page, owner.email);
+  await expect(page.getByText("Organization login connected.")).toBeVisible();
+  const { secret } = await (await page.request.post(origin + "/internal/mfa/setup", { data: {} })).json();
+  const { codes } = await (await page.request.post(origin + "/_allauth/browser/v1/account/authenticators/totp", {
+    data: { code: otp(secret, Math.floor(Date.now() / 30000) - 1) },
+  })).json();
+  await page.context().clearCookies();
+  await page.goto(origin + "/login/acme");
+  await page.getByText("Log in with Company").click();
+  await dexPassword(page, owner.email);
+  await page.getByLabel("Authenticator or recovery code").fill(codes[0]);
+  const session = async () => (await (await page.request.get(origin + "/internal/session")).json()).member;
+  expect(await session()).toBeNull();
+  await page.getByRole("button", { name: "Verify" }).click();
+  await expect(page).toHaveURL(/organizations\/acme\/issues/);
+  expect(await session()).toMatchObject({ operator: false, scoped: true, role: "member", email: owner.email });
+  for (const path of ["/internal/tokens", "/internal/operator/system", "/internal/sessions", "/internal/providers", "/api/0/users/me/"]) {
+    expect((await page.request.get(origin + path)).status(), path).toBe(404);
+  }
+  expect((await page.request.get(origin + "/internal/projects", { headers: { "X-Organization": "beta" } })).status()).toBe(404);
+  expect((await page.request.post(origin + "/internal/organizations", { data: { name: "New" } })).status()).toBe(404);
+  await page.request.post(origin + "/internal/logout");
+  expect(await session()).toBeNull();
+  const admin = await login();
+  expect(admin.status()).toBe(202);
+  expect((await page.request.post(origin + "/_allauth/browser/v1/auth/2fa/authenticate", { data: { code: codes[1] } })).status()).toBe(204);
+  expect((await session()).operator).toBe(true);
+  await page.request.post(origin + "/internal/logout");
+  expect(await session()).toBeNull();
+});
+
+test("organization login pauses during deletion, rejects removed members and permits operator recovery", async ({ page, database }) => {
+  const { server, setup, origin, options } = await dex(database, page, owner.email, true, false, true);
+  const data = { ...provider, preset: "", issuer: options.env.OIDC_ISSUER };
+  const manage = (path: string, method: string, body?: object) => fetch(server.url + "/internal/" + path, {
+    method, headers: { cookie: setup.cookie, "X-Organization": "acme" }, body: JSON.stringify(body),
+  });
+  expect((await manage("providers", "POST", data)).status).toBe(201);
+  const enter = async () => {
+    await page.goto(origin + "/login/acme");
+    await page.getByText("Log in with Company").click();
+    await dexPassword(page, owner.email);
+  };
+  await enter();
+  await expect(page).toHaveURL(/organizations\/acme\/issues/);
+  const session = async () => (await (await page.request.get(origin + "/internal/session")).json()).member;
+  const alias = (await session()).email;
+  expect(alias).toMatch(/@accounts\.invalid$/);
+  expect((await manage("organization", "DELETE", { name: "Acme" })).status).toBe(204);
+  expect(await session()).toBeNull();
+  expect(await (await page.request.get(origin + "/internal/oidc/providers/acme")).json()).toEqual([]);
+  expect((await manage("organization", "DELETE", { name: "Acme", cancelDeletion: true })).status).toBe(204);
+  expect((await session()).email).toBe(alias);
+  expect((await manage("operator/users/2", "PUT", { action: "suspend" })).status).toBe(204);
+  expect(await session()).toBeNull();
+  await enter();
+  await expect(page).toHaveURL(/oidc=failed/);
+  expect((await manage("operator/users/2", "PUT", { action: "restore" })).status).toBe(204);
+  await enter();
+  await expect(page).toHaveURL(/organizations\/acme\/issues/);
+  expect((await manage("members/2", "DELETE")).status).toBe(204);
+  expect(await session()).toBeNull();
+  await enter();
+  await expect(page).toHaveURL(/oidc=failed/);
+  expect(await database.sql("select count(*) from users")).toBe("2");
+  expect((await manage("providers/1", "DELETE")).status).toBe(204);
+  const link = new URL(await docker("exec", server.container, "/failsafe", "password-link", alias));
+  const password = "swan berry forest";
+  expect((await page.request.put(origin + "/internal/reset-password", { data: {
+    token: link.hash.slice(1), passwordNew: password, passwordVerify: password,
+  } })).status()).toBe(204);
+  expect((await page.request.post(origin + "/internal/login", { data: { email: alias, password } })).status()).toBe(204);
+  expect((await session()).organization.slug).toBe("");
 });

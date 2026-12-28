@@ -73,7 +73,7 @@ test("axe finds no accessibility problem on any screen", async ({ server, page, 
   const latest = await (await fetch(`${server.url}/internal/issues/${issue.id}/events/latest`, { headers })).json();
   const values: Record<string, string> = { issue: String(issue.id), event: latest.id, slug: "shop", team: "acme", rule: String(rule.id) };
   const source = await readFile(new URL("../../web/src/App.tsx", import.meta.url), "utf8");
-  const routes = [...new Set([...source.matchAll(/<Route path="(\/[^"]+)"/g)].map(([, path]) => path!))].filter((path) => !["/setup", "/login", "/register"].includes(path));
+  const routes = [...new Set([...source.matchAll(/<Route path="(\/[^"]+)"/g)].map(([, path]) => path!))].filter((path) => !["/setup", "/login", "/login/:slug", "/register"].includes(path));
   expect(routes.length).toBeGreaterThan(15);
   for (const route of [...routes, "/alerts/new", "/nowhere"]) {
     const path = route.replace(/:(\w+)/g, (_, name: string) => values[name] ?? `missing-${name}`);
@@ -82,6 +82,7 @@ test("axe finds no accessibility problem on any screen", async ({ server, page, 
   }
   await context.clearCookies();
   await visit("/accept" + hash, "invitation without session");
+  await visit("/login/acme", "organization login");
   await page.goto(`${server.url}/login`);
   await page.getByLabel("Email").fill(owner.email);
   await page.getByLabel("Password").fill("wrong password");

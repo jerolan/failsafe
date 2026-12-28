@@ -106,6 +106,9 @@ const operatorRoutes = [
   "PUT /internal/operator/users/{user}", "GET /internal/operator/organizations/{organization}/members",
   "PUT /internal/operator/organizations/{organization}/members/{member}", "DELETE /internal/operator/organizations/{organization}/members/{member}",
 ];
+// Provider object boundaries are exercised with two matching issuers in oidc.spec.ts.
+const providerRoutes = ["GET /internal/providers", "POST /internal/providers", "DELETE /internal/providers/{provider}",
+  "GET /internal/oidc/providers/{slug}", "GET /internal/oidc/callback/{provider}"];
 const noObject = [
   "POST /internal/members", `POST ${org}/members`, "POST /internal/invitation",
   "GET /api/0/accept/{member}/{token}", "POST /api/0/accept/{member}/{token}",
@@ -141,7 +144,7 @@ for (const closed of [false, true]) test(closed ? "each route isolates closed pr
   test.setTimeout(120_000);
   const probes = decisions();
   const registered = execFileSync("go", ["run", "./routes"], { cwd: new URL("../", import.meta.url), encoding: "utf8" });
-  expect([...operatorRoutes, ...noObject, ...probes.map(p => `${p.method} ${p.path}`)].sort()).toEqual([...new Set(registered.trim().split(/\r?\n/))].sort());
+  expect([...providerRoutes, ...operatorRoutes, ...noObject, ...probes.map(p => `${p.method} ${p.path}`)].sort()).toEqual([...new Set(registered.trim().split(/\r?\n/))].sort());
 
   const server = await Server.start(database, { env: { ENABLE_ORGANIZATION_CREATION: "true" } });
   const session = await setUp(server);

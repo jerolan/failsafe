@@ -1,3 +1,4 @@
+// Organization providers ignore email and grant scoped sessions only (oidc.spec.ts).
 // GlitchTip uses allauth path keys. Recovery here uses fragments, operator fallback and clears unverified credentials (recovery.spec.ts).
 // Unlike GlitchTip, registration defaults to closed even on a new server. Setup requires the operator code. See registration.spec.ts.
 // GlitchTip 7 delegates instance administration to Django and exposes public
