@@ -298,8 +298,8 @@ func (s *Service) split(w http.ResponseWriter, r *http.Request) error {
 		if err != nil {
 			return err
 		}
-		if _, err := tx.Exec(ctx, `insert into issue_resolutions(issue_id,project_id,version,created_at,pending_since)
-			select $2,project_id,version,created_at,pending_since from issue_resolutions where issue_id=$1`, i.ID, dest); err != nil {
+		if _, err := tx.Exec(ctx, `insert into issue_resolutions(issue_id,project_id,version,created_at,kind)
+			select $2,project_id,version,created_at,kind from issue_resolutions where issue_id=$1`, i.ID, dest); err != nil {
 			return err
 		}
 		tag, err := tx.Exec(ctx, `update issue_hashes set issue_id=$2 where issue_id=$1 and hash=any($3)

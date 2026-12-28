@@ -29,7 +29,7 @@ func (s *Service) RegisterPublic(mux *http.ServeMux, auth *identity.Service) {
 
 func group(i Issue) map[string]any {
 	return map[string]any{"id": fmt.Sprint(i.ID), "shortId": i.ShortID, "title": i.Title, "culprit": i.Culprit,
-		"level": i.Level, "status": i.Status, "statusDetails": i.Details, "firstSeen": i.FirstSeen, "lastSeen": i.LastSeen, "count": fmt.Sprint(i.EventCount),
+		"level": i.Level, "status": i.Status, "statusDetails": i.publicFix, "firstSeen": i.FirstSeen, "lastSeen": i.LastSeen, "count": fmt.Sprint(i.EventCount),
 		"project": map[string]any{"id": fmt.Sprint(i.Project.ID), "name": i.Project.Name, "slug": i.Project.Slug}}
 }
 

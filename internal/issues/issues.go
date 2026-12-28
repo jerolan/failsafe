@@ -41,6 +41,7 @@ type Issue struct {
 	RegressedAt *time.Time `json:"regressed_at"`
 	Moving      bool       `json:"moving,omitempty"`
 	Details     Resolution `json:"statusDetails"`
+	publicFix   Resolution
 }
 
 // Project is the project of an issue.
@@ -71,14 +72,27 @@ func (s *Service) Register(mux *http.ServeMux) {
 const selectIssues = `
 	select i.id, n.number, i.title, i.culprit, i.level, i.status, p.id, p.name, p.slug, i.event_count, i.first_seen, i.last_seen, i.regressed_at,
 		exists(select from issue_moves where source=i.id or destination=i.id),
-		coalesce((select case when f.pending_since is not null then '{"inNextRelease":true}'::jsonb else jsonb_build_object('inRelease',f.version) end
-			from issue_resolutions original cross join lateral resolution_target(original) f where original.issue_id=i.id),'{}'::jsonb)
+		coalesce(f.kind,''), case when f.kind='next' then coalesce((
+			select r.version from release_projects rp join releases r on r.id=rp.release_id
+			where rp.project_id=f.project_id and r.created_at>f.created_at
+			order by r.created_at,r.id limit 1),'') else coalesce(f.version,'') end
 	from issues i join issue_numbers n on n.issue_id = i.id join active_projects p on p.id = i.project_id
+	left join issue_resolutions f on f.issue_id=i.id
 	where p.organization_id = $1 and i.event_count > 0 `
 
 func scan(row pgx.CollectableRow) (i Issue, err error) {
 	var number int64
-	err = row.Scan(&i.ID, &number, &i.Title, &i.Culprit, &i.Level, &i.Status, &i.Project.ID, &i.Project.Name, &i.Project.Slug, &i.EventCount, &i.FirstSeen, &i.LastSeen, &i.RegressedAt, &i.Moving, &i.Details)
+	var kind, version string
+	err = row.Scan(&i.ID, &number, &i.Title, &i.Culprit, &i.Level, &i.Status, &i.Project.ID, &i.Project.Name, &i.Project.Slug, &i.EventCount, &i.FirstSeen, &i.LastSeen, &i.RegressedAt, &i.Moving, &kind, &version)
+	// Sentry exposes a known release in the API. The issue page retains
+	// the original choice even when that release is the semver anchor.
+	if kind != "" {
+		i.publicFix = Resolution{InRelease: version, InNextRelease: version == ""}
+		i.Details = i.publicFix
+		if kind != "release" {
+			i.Details = Resolution{InNextRelease: true}
+		}
+	}
 	i.ShortID = ShortID(i.Project.Slug, number)
 	return i, err
 }
