@@ -26,7 +26,7 @@ test("merge, split by fingerprint, and delete from the issue list", async ({ ser
   }
   expect((await listIssues(server, session)).map(i => i.event_count)).toEqual([4]);
   await page.getByRole("table").getByRole("link").first().click();
-  await page.getByLabel("Assign to", { exact: true }).selectOption("team:1");
+  await page.getByLabel("Assign to", { exact: true }).selectOption({ label: "#acme" });
   await expect(page.getByText("Assigned to #acme", { exact: true })).toBeVisible();
   await page.getByText("Fingerprints", { exact: true }).click();
   await page.setViewportSize({ width: 360, height: 640 });

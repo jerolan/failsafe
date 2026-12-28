@@ -20,7 +20,7 @@ test("assign on the issue and in bulk, then filter on a phone", async ({ server,
   await page.goto(`${server.url}/issues`);
   await expect(page.getByRole("img", { name: "Assigned to owner@example.com" })).toBeVisible();
   await page.getByLabel("Select all").check();
-  await choice.selectOption("team:1");
+  await choice.selectOption({ label: "#acme" });
   await expect(page.getByRole("img", { name: "Assigned to #acme" })).toHaveCount(2);
   expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(360);
   await page.getByLabel("Select all").check();

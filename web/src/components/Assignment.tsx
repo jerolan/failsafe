@@ -33,7 +33,7 @@ export function Assignment({ ids, commits, done }: { ids: number[]; commits?: Is
         <option value="" disabled>Assign to…</option>
         <option value="none">Unassign</option>
         {choices.data?.toSorted((a, b) => Number(suggested(b)) - Number(suggested(a))).map(actor => {
-          const key = `${actor.type}:${actor.id}`;
+          const key = actor.type === "team" ? `team:${actor.slug}` : `user:${actor.id}`;
           return <option key={key} value={key}>{label(actor)}{suggested(actor) && " (suspect commit)"}</option>;
         })}
       </select>
