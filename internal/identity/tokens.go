@@ -32,7 +32,7 @@ const (
 
 const WriteOrganization = "org:write"
 
-var scopes = []string{ReadOrganization, WriteOrganization, ReadProjects, ManageReleases, WriteProjects, AdminProjects, ReadEvents, WriteEvents, AdminEvents}
+var scopes = []string{ReadMembers, WriteMembers, AdminMembers, ReadOrganization, WriteOrganization, ReadProjects, ManageReleases, WriteProjects, AdminProjects, ReadEvents, WriteEvents, AdminEvents}
 
 // Token lets a program use the public API for its user.
 type Token struct {
@@ -143,16 +143,16 @@ func (s *Service) Public(mux httpapi.Registrar, route, scope string, next httpap
 		}
 		if strings.EqualFold(kind, "Bearer") {
 			err = s.db.QueryRow(r.Context(), `
-				select t.scopes, u.id, u.email, u.name, o.role, o.id, o.name, o.slug
+				select t.scopes, coalesce(o.membership,0), u.id, u.email, u.name, o.role, o.id, o.name, o.slug
 				from api_tokens t join users u on u.id = t.user_id
 				left join lateral (
-					select o.id, o.name, o.slug, m.role from members m join organizations o on o.id = m.organization_id
+					select o.id, o.name, o.slug, m.role, m.id as membership from members m join organizations o on o.id = m.organization_id
 					where m.user_id = u.id and ($2 = '' or o.slug = $2 or o.id::text = $2 or o.id = (select organization_id from organization_aliases where slug = $2))
 					and ($3::bigint = 0 or o.id = (select p.organization_id from issues i join projects p on p.id = i.project_id where i.id = $3::bigint))
 					order by o.slug = $2 desc, m.created_at limit 1
 				) o on true
 				where t.token_hash = $1`, hashToken(strings.TrimSpace(secret)), org, issue).
-				Scan(&granted, &m.UserID, &m.Email, &m.Name, &role, &id, &name, &slug)
+				Scan(&granted, &m.ID, &m.UserID, &m.Email, &m.Name, &role, &id, &name, &slug)
 		}
 		if errors.Is(err, pgx.ErrNoRows) {
 			return httpapi.Fail(http.StatusUnauthorized, "The API token is not valid. Create a token in Failsafe and set SENTRY_AUTH_TOKEN")
@@ -161,7 +161,9 @@ func (s *Service) Public(mux httpapi.Registrar, route, scope string, next httpap
 			return err
 		}
 		orgRead := scope == ReadOrganization && slices.Contains(granted, WriteOrganization)
-		if scope != "" && !orgRead && !slices.Contains(granted, scope) && !higherProjectScope(granted, scope) && !higherEventScope(granted, scope) {
+		memberScope := scope == ReadMembers && slices.Contains(granted, WriteMembers) ||
+			(scope == ReadMembers || scope == WriteMembers) && slices.Contains(granted, AdminMembers)
+		if scope != "" && !memberScope && !orgRead && !slices.Contains(granted, scope) && !higherProjectScope(granted, scope) && !higherEventScope(granted, scope) {
 			return httpapi.Fail(http.StatusForbidden, fmt.Sprintf("The API token does not have the scope %s", scope))
 		}
 		if id == nil && route != "GET /api/0/organizations/" && route != "POST /api/0/organizations/" && route != "GET /api/0/" && route != "GET /api/0/users/me/" {
@@ -182,7 +184,11 @@ func (s *Service) Public(mux httpapi.Registrar, route, scope string, next httpap
 			}
 		}
 		ctx := context.WithValue(r.Context(), contextKey{}, &m)
-		return next(w, r.WithContext(context.WithValue(ctx, tokenKey{}, granted)))
+		r = r.WithContext(context.WithValue(ctx, tokenKey{}, granted))
+		if r.PathValue("org") != "" || r.PathValue("issue") != "" {
+			return Scoped(scope, next)(w, r)
+		}
+		return next(w, r)
 	})
 	// Clients write the path with and without the last slash.
 	mux.Handle(route+"{$}", handler)

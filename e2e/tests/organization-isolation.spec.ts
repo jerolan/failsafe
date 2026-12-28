@@ -83,6 +83,7 @@ function decisions() {
   add("POST", "/internal/alert-tests", { body: { project: "private", ...recipient }, invalid: "project" });
   add("POST", org + "/releases", { body: { version: "new", projects: ["private"] }, invalid: "projects" });
   add("POST", org + "/artifactbundle/assemble", { body: { projects: ["private"], checksum: "a".repeat(40), chunks: ["a".repeat(40)] }, invalid: "projects" });
+  for (const base of ["/internal", org]) add("GET PUT DELETE", base + "/members/{member}", { body: { orgRole: "member" } });
   return probes;
 }
 
@@ -94,6 +95,7 @@ const noObject = [
   "POST /internal/organizations", "PUT /internal/organization", "GET /api/0/organizations", "POST /api/0/organizations",
   `GET ${org}`, `PUT ${org}`,
   // Unfiltered collections, creation without an object reference, and upload transport.
+  "GET /internal/members", `GET ${org}/members`,
   "GET /internal/usage", "GET /internal/limits", "GET /internal/projects", "POST /internal/projects", "GET /internal/releases",
   "GET /internal/alert-settings", "GET /internal/alert-rules", `GET ${org}/projects`, `GET ${org}/environments`,
   `POST ${org}/repos`, `GET ${org}/chunk-upload`, `POST ${org}/chunk-upload`,
@@ -107,7 +109,7 @@ test("each object route isolates organizations even for a shared owner", async (
 
   const server = await Server.start(database, { env: { ENABLE_ORGANIZATION_CREATION: "true" } });
   const session = await setUp(server);
-  const token = await createToken(server, session, ["org:read", "org:write", "event:admin", "project:admin", "project:releases"]);
+  const token = await createToken(server, session, ["member:admin", "org:read", "org:write", "event:admin", "project:admin", "project:releases"]);
   const request = (organization: string, path: string, method = "GET", body?: unknown) => fetch(server.url + path, {
     method, redirect: "manual", headers: {
       "X-Organization": organization, "Content-Type": "application/json",
@@ -136,7 +138,7 @@ test("each object route isolates organizations even for a shared owner", async (
   const upload = await runCli("2", { url: server.url, token, org: "beta", project: "private" }, "sourcemaps", "upload", "--release", version, await buildMinifiedApp());
   expect(upload.code).toBe(0);
   const values: Record<string, string> = {
-    org: "acme", slug: remote.slug, project: remote.slug, projectID: String(remote.id), issue: String(issue.id), event, version,
+    member: (await beta("/members"))[0].id, org: "acme", slug: remote.slug, project: remote.slug, projectID: String(remote.id), issue: String(issue.id), event, version,
     rule: String(alert.id), comment: note.id, mapping: String(link.id), environment: "production",
     key: (await beta("/projects/private/keys"))[0].id, feedback: (await beta("/feedback")).items[0].id,
     hash: (await beta(`/issues/${issue.id}/hashes`)).fingerprints[0].id, file: (await beta(`/releases/${version}/files`)).items[0].id,

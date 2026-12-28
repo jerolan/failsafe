@@ -70,6 +70,7 @@ var notFound = httpapi.Handler(func(http.ResponseWriter, *http.Request) error { 
 func (o Options) RegisterAPI(account, private, public httpapi.Registrar) {
 	o.Identity.Register(account)
 	o.Identity.RegisterTokens(private)
+	o.Identity.RegisterMembers(private, public)
 	o.Projects.Register(private)
 	o.Issues.Register(private)
 	o.Releases.Register(private)

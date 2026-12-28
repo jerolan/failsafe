@@ -43,9 +43,6 @@ func (s *Service) limits(w http.ResponseWriter, r *http.Request) error {
 func (s *Service) setLimits(w http.ResponseWriter, r *http.Request) error {
 	ctx := r.Context()
 	member := identity.From(ctx)
-	if member.Role != "owner" && member.Role != "admin" {
-		return httpapi.Fail(403, "Only an owner or admin can change quotas")
-	}
 	var in struct {
 		Monthly *int64
 		Shares  map[string]*int

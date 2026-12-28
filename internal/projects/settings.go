@@ -21,9 +21,6 @@ func (s *Service) settings(mux httpapi.Registrar, auth *identity.Service) {
 	register := func(method, suffix, scope string, handle func(http.ResponseWriter, *http.Request, int64) error) {
 		h := httpapi.Handler(func(w http.ResponseWriter, r *http.Request) error {
 			member := identity.From(r.Context())
-			if scope != identity.ReadProjects && member.Role != "owner" && member.Role != "admin" {
-				return httpapi.Fail(403, "Only an owner or admin can change project settings")
-			}
 			var id int64
 			var err error
 			if auth == nil {
@@ -38,7 +35,7 @@ func (s *Service) settings(mux httpapi.Registrar, auth *identity.Service) {
 			return handle(w, r, id)
 		})
 		if auth == nil {
-			mux.Handle(method+" /internal/projects/{slug}"+suffix, h)
+			mux.Handle(method+" /internal/projects/{slug}"+suffix, identity.Scoped(scope, h))
 		} else {
 			if method == "GET" {
 				h = RedirectMoved(s.db, h)

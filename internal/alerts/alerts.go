@@ -102,13 +102,13 @@ type Delivery struct {
 // Register adds the routes of the private API.
 func (s *Service) Register(mux httpapi.Registrar) {
 	mux.Handle("GET /internal/alert-rules", httpapi.Handler(s.list))
-	mux.Handle("POST /internal/alert-rules", httpapi.Handler(s.create))
+	mux.Handle("POST /internal/alert-rules", identity.Scoped(identity.WriteAlerts, s.create))
 	mux.Handle("GET /internal/alert-rules/{rule}", httpapi.Handler(s.get))
-	mux.Handle("PUT /internal/alert-rules/{rule}", httpapi.Handler(s.update))
-	mux.Handle("DELETE /internal/alert-rules/{rule}", httpapi.Handler(s.delete))
+	mux.Handle("PUT /internal/alert-rules/{rule}", identity.Scoped(identity.WriteAlerts, s.update))
+	mux.Handle("DELETE /internal/alert-rules/{rule}", identity.Scoped(identity.WriteAlerts, s.delete))
 	mux.Handle("GET /internal/alert-rules/{rule}/alerts", httpapi.Handler(s.alerts))
 	mux.Handle("GET /internal/alert-settings", httpapi.Handler(s.settings))
-	mux.Handle("POST /internal/alert-tests", httpapi.Handler(s.test))
+	mux.Handle("POST /internal/alert-tests", identity.Scoped(identity.WriteAlerts, s.test))
 }
 
 // settings tells the UI which kinds of recipients can work.
