@@ -1,6 +1,7 @@
 import { readFile, readdir } from "node:fs/promises";
 import { execFileSync } from "node:child_process";
 import { createToken, expect, logIn, owner, Server, setUp, test } from "../harness.ts";
+import { queuedWrites } from "../queued-writes.ts";
 
 const org = "/api/0/organizations/{org}";
 const project = "/api/0/projects/{org}/{project}";
@@ -140,10 +141,8 @@ test("two managers cannot remove or demote each other at the same time", async (
         method, headers, body: method === "PUT" ? JSON.stringify({ orgRole: "member" }) : undefined,
       });
       // Both requests pass the first role check, and then wait for this lock.
-      const lock = database.sql("begin; select id from organizations where id=1 for update; select pg_sleep(1); commit");
-      await expect.poll(() => database.sql("select count(*) from pg_stat_activity where wait_event='PgSleep'")).toBe("1");
-      const results = await Promise.all([change(server.url, first, id(false)), change(replica.url, second, id(true))]);
-      await lock;
+      const results = await queuedWrites(database, () => change(server.url, first, id(false)), () => change(replica.url, second, id(true)),
+        "select id from organizations where id=1 for update");
       expect(await database.sql("select count(*) from members where role='manager'")).toBe("1");
       expect(results.map(r => r.status).sort()).toEqual(statuses);
     }

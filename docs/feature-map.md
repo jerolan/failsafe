@@ -77,7 +77,7 @@ The current behavior of Sentry decides how each feature behaves. Where it differ
 | Invite members and assign roles | in progress | [members](../e2e/tests/members.spec.ts) |
 | Teams and project access | published | [teams](../e2e/tests/teams.spec.ts), [organization-isolation](../e2e/tests/organization-isolation.spec.ts) |
 | Assign issues to members and teams | pending | |
-| MFA: authenticator app, security key, and backup codes | in progress | [mfa](../e2e/tests/mfa.spec.ts) |
+| MFA: authenticator app, security key, and backup codes | published | [mfa](../e2e/tests/mfa.spec.ts), [keys](../e2e/tests/keys.spec.ts) |
 | SSO: social login and OpenID Connect, for the instance and for one organization | pending | |
 | Notification preferences | pending | |
 | Operator administration: users, organizations, and system information | pending | |
