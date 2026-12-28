@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"net/http"
+	"slices"
 	"strconv"
 	"strings"
 
@@ -110,6 +111,18 @@ func (s *Service) listPublic(w http.ResponseWriter, r *http.Request) error {
 	all, err := pgx.CollectRows(rows, s.scan)
 	if err != nil {
 		return err
+	}
+	// The team editor uses the positive and negative forms to populate its
+	// two lists. Always start with the caller's visible projects.
+	for _, term := range strings.Fields(r.URL.Query().Get("query")) {
+		key, slug, ok := strings.Cut(term, ":")
+		if !ok || (key != "team" && key != "!team") {
+			continue
+		}
+		all = slices.DeleteFunc(all, func(p Project) bool {
+			linked := slices.ContainsFunc(p.Teams, func(t map[string]string) bool { return t["slug"] == slug })
+			return linked != (key == "team")
+		})
 	}
 	answer := make([]map[string]any, len(all))
 	for i, project := range all {

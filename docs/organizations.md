@@ -56,6 +56,8 @@ All paths below start with `/api/0/`. A team has `id`, `slug`, `dateCreated`, `m
 | `projects/{org}/{project}/teams/` | GET teams |
 | `projects/{org}/{project}/teams/{team}/` | POST grant, DELETE revoke |
 
+Filter `organizations/{org}/projects/` with `?query=team:mobile` or `?query=!team:mobile` to list visible projects on or off a team.
+
 Use `team:read` for team lists and details, `team:write` for edits and membership, and `team:admin` for deletion. Each higher scope includes the preceding ones. Member and project lists require `member:read` and `project:read` respectively. Project creation and grants require `project:write`. Set `openMembership` on the organization with `org:write`.
 
 Releases can span teams. The project list, deployments and deployment count reflect the projects you can see. Commits and release metadata belong to the version. Uploaded files retain the target projects of the upload. Before this upgrade, uploads recorded only a release or debug ID. Files from such releases require access to all their projects. With membership closed, re-upload old debug ID bundles so Failsafe can associate them with projects.

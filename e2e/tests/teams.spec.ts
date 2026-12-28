@@ -1,4 +1,5 @@
-import { createProject, createToken, expect, Server, setUp, test } from "../harness.ts";
+import { envelope, newId, post } from "../corpus.ts";
+import { createProject, createToken, dsnFor, expect, listIssues, Server, setUp, test } from "../harness.ts";
 
 test("open membership, closed membership and team administration across replicas", async ({ server, database }) => {
   const session = await setUp(server);
@@ -158,4 +159,56 @@ test("sharing a release does not share another project's uploaded files", async 
   expect((await fetch(path, { headers })).status).toBe(200);
   expect(await files()).toEqual([]);
   for (const method of ["GET", "DELETE"]) expect((await fetch(path + `files/${file.id}/`, { headers, method })).status).toBe(404);
+});
+
+test("team project creation and project list filters use the same grants", async ({ server, database }) => {
+  const session = await setUp(server);
+  await createProject(server, session);
+  const token = await createToken(server, session, ["project:admin", "team:admin", "member:read"]);
+  const headers = { authorization: `Bearer ${token}` };
+  const api = (path: string, body?: object) => fetch(server.url + "/api/0/" + path, { headers, method: body ? "POST" : "GET", body: JSON.stringify(body) });
+  expect((await api("organizations/acme/teams/", { slug: "mobile" })).status).toBe(201);
+  expect((await api("teams/acme/mobile/projects/", { name: "Phone", slug: "phone" })).status).toBe(201);
+  expect(await (await api("teams/acme/mobile/members/")).json()).toMatchObject([{ isMe: true }]);
+  expect(await (await api("teams/acme/mobile/projects/")).json()).toMatchObject([{ slug: "phone" }]);
+  const list = (query: string) => api("organizations/acme/projects/?query=" + query).then(response => response.json());
+  expect(await list("team:mobile")).toMatchObject([{ slug: "phone", teams: [{ slug: "mobile" }] }]);
+  expect(await list("!team:mobile")).toMatchObject([{ slug: "shop" }]);
+  await database.sql("update organizations set open_membership=false; update members set role='member'; delete from team_members where team_id=2");
+  expect(await list("team:mobile")).toEqual([]);
+  expect(await list("!team:acme")).toEqual([]);
+});
+
+test("a member with no project sees how to get access without a join button", async ({ server, database, page, context }) => {
+  const { logIn } = await import("../harness.ts");
+  const cookie = await logIn(server, context);
+  await createProject(server, { cookie });
+  await database.sql("update members set role='member'; update organizations set open_membership=false");
+  await page.goto(server.url + "/organizations/acme/teams");
+  await page.getByRole("button", { name: "Leave #acme" }).click();
+  await expect(page.getByRole("button", { name: "Leave #acme" })).toHaveCount(0);
+  await expect(page.getByRole("button", { name: "Join #acme" })).toHaveCount(0);
+  await page.getByRole("link", { name: "Issues", exact: true }).click();
+  await expect(page.getByRole("heading", { name: "No projects available" })).toBeVisible();
+  await expect(page.getByText(/Ask a manager/)).toBeVisible();
+  await page.goto(server.url + "/organizations/acme/projects/shop");
+  await expect(page.getByRole("alert")).toBeVisible();
+  await expect(page.getByText("Shop", { exact: true })).toHaveCount(0);
+});
+
+test("a bulk edit waiting for a membership change rechecks visibility before writing", async ({ server, database }) => {
+  const session = await setUp(server);
+  const project = await createProject(server, session);
+  expect((await post(dsnFor(project, server), envelope(newId(), "Wait for access"))).status).toBe(200);
+  const [issue] = await listIssues(server, session);
+  await database.sql("update members set role='member'; delete from team_members");
+  // Authentication can still see open membership while this change is uncommitted.
+  const close = database.sql("begin; update organizations set open_membership=false; select pg_sleep(2); commit");
+  await expect.poll(() => database.sql("select count(*) from pg_stat_activity where datname=current_database() and wait_event='PgSleep'")).toBe("1");
+  const response = await fetch(server.url + "/internal/issues", {
+    method: "PATCH", headers: session, body: JSON.stringify({ ids: [issue!.id], status: "resolved" }),
+  });
+  await close;
+  expect(response.status).toBe(404);
+  expect(await database.sql("select status from issues")).toBe("unresolved");
 });

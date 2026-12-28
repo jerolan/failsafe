@@ -177,6 +177,9 @@ for (const closed of [false, true]) test(closed ? "each route isolates closed pr
     expect((await post(dsnFor(visible, server), `{}\n{"type":"event"}\n${JSON.stringify({ event_id: newId(), message: "Public issue" })}\n`)).status).toBe(200);
     local = (await beta("/issues?project=shop")).issues[0].id;
     values.org = "beta";
+    expect((await request("beta", "/internal/teams", "POST", { slug: "sealed" })).status).toBe(201);
+    expect((await request("beta", "/internal/projects/private/teams/sealed", "POST")).status).toBe(201);
+    expect((await request("beta", "/internal/members/me/teams/sealed", "DELETE")).status).toBe(200);
     values.team = "missing";
     values.member = "1";
     expect((await request("beta", "/internal/projects/private/teams/beta", "DELETE")).status).toBe(200);
@@ -186,13 +189,17 @@ for (const closed of [false, true]) test(closed ? "each route isolates closed pr
   expect((await request("beta", `/api/0/issues/${issue.id}/`)).status).toBe(200);
   if (closed) {
     await database.sql("update members set role='admin' where organization_id=2");
+    const legacy = await fetch(`${server.url}/api/0/issues/${issue.id}/`, { headers: { authorization: `Bearer ${token}` } });
+    expect(legacy.status).toBe(404);
+    const destination = await fetch(`${server.url}/internal/session?from=/issues/${issue.id}`, { headers: session });
+    expect((await destination.json()).destination).toBe("");
     for (const route of noObject.filter(route => route.startsWith("GET "))) {
       const path = route.slice(4).replace("{org}", active);
       const response = await request(active, path);
       expect(response.status, path).toBe(200);
       expect(await response.text(), path).not.toMatch(forbidden);
     }
-    for (const path of ["/internal/issues", "/internal/issues?query=Beta", "/internal/environments", "/internal/feedback", "/internal/teams/beta", "/api/0/teams/beta/beta/projects/", "/api/0/organizations/beta/releases/", "/api/0/organizations/beta/issues/"]) {
+    for (const path of ["/internal/issues", "/internal/issues?query=Beta", "/internal/environments", "/internal/feedback", "/internal/teams/beta", "/internal/teams/sealed", "/api/0/teams/beta/sealed/projects/", "/api/0/teams/beta/beta/projects/", "/api/0/organizations/beta/releases/", "/api/0/organizations/beta/issues/"]) {
       const response = await request(active, path);
       expect(response.status, path).toBe(200);
       expect(await response.text(), path).not.toMatch(forbidden);
