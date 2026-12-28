@@ -1,5 +1,5 @@
 import { newId, post } from "../corpus.ts";
-import { createProject, dsnFor, createToken, docker, expect, logIn, owner, Server, setUp, test } from "../harness.ts";
+import { createProject, dsnFor, createToken, type Database, docker, expect, logIn, owner, Server, setUp, test } from "../harness.ts";
 
 const me = "/api/0/users/me/";
 const change = { password: owner.password, passwordNew: "next password", passwordVerify: "next password" };
@@ -14,6 +14,36 @@ async function login(server: Server) {
   return r.headers.get("set-cookie")!.split(";")[0]!;
 }
 
+// Queue the second write only after the first is waiting for the user row.
+// Both requests have verified the original credential before either commits.
+async function queuedWrites(database: Database, first: () => Promise<Response>, second: () => Promise<Response>) {
+  const holding = "from pg_stat_activity where datname=current_database() and application_name='hold_profile' and wait_event='PgSleep'";
+  const holder = database.sql("begin; set application_name='hold_profile'; select id from users for update; select pg_sleep(40); rollback").catch(() => undefined);
+  const waiting = () => database.sql("select count(*) from pg_stat_activity where datname=current_database() and wait_event_type='Lock'");
+  const pending: Promise<Response>[] = [];
+  try {
+    await expect.poll(() => database.sql(`select count(*) ${holding}`)).toBe("1");
+    for (const start of [first, second]) {
+      pending.push(start());
+      await expect.poll(waiting).toBe(String(pending.length));
+    }
+  } finally {
+    await database.sql(`select pg_terminate_backend(pid) ${holding}`);
+    await holder;
+  }
+  return Promise.all(pending);
+}
+
+test("a login verified before a password change cannot issue a stale session", async ({ server, database }) => {
+  const { cookie } = await setUp(server);
+  const other = await Server.start(database);
+  const results = await queuedWrites(database,
+    () => put(server, cookie, me + "password/", change),
+    () => fetch(other.url + "/internal/login", { method: "POST", body: JSON.stringify(owner) }));
+  expect(results.map(r => r.status)).toEqual([204, 400]);
+  expect(results[1]!.headers.has("set-cookie")).toBe(false);
+});
+
 test("a password change rotates one session and ends the others across replicas", async ({ server, database }) => {
   const session = await setUp(server);
   const token = await createToken(server, session, ["project:read"]);
@@ -23,14 +53,14 @@ test("a password change rotates one session and ends the others across replicas"
   for (const body of [{ password: "wrong" }, { passwordNew: "short", passwordVerify: "short" }, { passwordVerify: "different" }]) {
     expect((await put(server, session.cookie, path, { ...change, ...body })).status).toBe(400);
   }
-  const results = await Promise.all([put(server, session.cookie, path, change), put(other, second, path, change)]);
+  const results = await queuedWrites(database, () => put(server, session.cookie, path, change), () => put(other, second, path, change));
   expect(results.filter(r => r.status === 204)).toHaveLength(1);
-  expect([400, 401, 409]).toContain(results.find(r => !r.ok)?.status);
+  expect(results.map(r => r.status)).toEqual([204, 409]);
   const fresh = results.find(r => r.ok)!.headers.get("set-cookie")!.split(";")[0]!;
   for (const replica of [server, other]) {
     for (const old of [second, session.cookie]) expect(await member(replica, old)).toBeNull();
     expect(await member(replica, fresh)).toMatchObject({ email: owner.email });
-    expect((await put(replica, fresh, path, change)).status).toBe(replica === server && results.some(r => r.status === 401) ? 400 : 429);
+    expect((await put(replica, fresh, path, change)).status).toBe(429);
     expect((await fetch(replica.url + me, { headers: { authorization: `Bearer ${token}` } })).status).toBe(200);
   }
 });
@@ -53,7 +83,8 @@ test("one redemption wins on two replicas and signs everyone out", async ({ serv
   const token = url.hash.slice(1);
   expect(token.length).toBeGreaterThan(32);
   const redeem = (s: Server) => put(s, "", "/internal/reset-password", { ...change, token });
-  expect((await Promise.all([redeem(server), redeem(other)])).map(r => r.status).sort()).toEqual([204, 400]);
+  const results = await queuedWrites(database, () => redeem(server), () => redeem(other));
+  expect(results.map(r => r.status)).toEqual([204, 400]);
   expect(await member(other, cookie)).toBeNull();
   expect(await member(server, second)).toBeNull();
   for (const s of [server, other]) expect((await s.logs()).includes(token)).toBe(false);
@@ -178,4 +209,70 @@ test("GlitchTip password form rotates the session and clears outstanding links",
   await expect(page.getByText("Password changed", { exact: true })).toBeVisible();
   await page.reload();
   await expect(page.getByRole("heading", { name: "Profile" })).toBeVisible();
+});
+
+test("setup refuses common, numeric and similar passwords beside the field", async ({ server, page }) => {
+  await page.goto(`${server.url}/setup#${await server.setupCode()}`);
+  await page.getByLabel("Organization name").fill("Acme");
+  await page.getByLabel("Your name").fill("Apricot Falconer");
+  await page.getByLabel("Email").fill("marigold@example.org");
+  const field = page.getByLabel("Password", { exact: true });
+  for (const [password, message] of [
+    [" PaSSwORD ", "Choose a less common password"],
+    ["１９８７６５４３２１０", "Use more than just numbers"],
+    ["MARIGOLD!", "Choose a password less similar to your email address"],
+    ["rEnOcLaF!", "Choose a password less similar to your name"],
+    ["Apricot Falconer!", "Choose a password less similar to your name"],
+  ] as const) {
+    await field.fill(password);
+    await page.getByRole("button", { name: "Create and log in" }).click();
+    await expect(field).toHaveAccessibleDescription(message);
+  }
+});
+
+test("all password setters share validation, old passwords still sign in", async ({ server, context, page }) => {
+  const cookie = await logIn(server, context);
+  expect((await put(server, cookie, me, { name: "Correct Horse" })).status).toBe(200);
+  expect(await member(server, await login(server))).toMatchObject({ email: owner.email });
+  const allauth = await page.request.post(server.url + "/_allauth/browser/v1/account/password/change", {
+    data: { current_password: owner.password, new_password: "PassWord1" },
+  });
+  expect(allauth.status()).toBe(400);
+  expect(await allauth.json()).toMatchObject({ field: "new_password", detail: "Choose a less common password" });
+  await page.goto(server.url + "/profile");
+  await page.getByLabel("Current password").fill(owner.password);
+  const field = page.getByLabel("New password", { exact: true });
+  await field.fill("958467130284");
+  await page.getByLabel("Confirm new password").fill("958467130284");
+  await page.getByRole("button", { name: "Change password" }).click();
+  await expect(field).toHaveAccessibleDescription("Use more than just numbers");
+  const link = new URL(await docker("exec", server.container, "/failsafe", "password-link", owner.email));
+  await page.goto(server.url + link.pathname + link.hash);
+  await field.fill("Horse correct!");
+  await page.getByLabel("Confirm new password").fill("Horse correct!");
+  await page.getByRole("button", { name: "Set new password" }).click();
+  await expect(field).toHaveAccessibleDescription("Choose a password less similar to your name");
+  expect((await put(server, "", "/internal/reset-password", { ...change, token: link.hash.slice(1) })).status).toBe(204);
+});
+
+test("similarity counts repeated characters and includes exactly 70 percent", async ({ server }) => {
+  const { cookie } = await setUp(server);
+  expect((await put(server, cookie, me, { name: "aaaaaaabcd" })).status).toBe(200);
+  const set = (value: string) => put(server, cookie, me + "password/", { ...change, passwordNew: value, passwordVerify: value });
+  expect((await set("aaaaaaaXYZ")).status).toBe(400);
+  expect((await set("aaaaaaWXYZ")).status).toBe(204);
+});
+
+test("Kathmandu event just after midnight reads 00:05 or 12:05 AM in en-US", async ({ server, browser }) => {
+  const page = await browser.newPage({ locale: "en-US", timezoneId: "America/Chicago" });
+  const cookie = await logIn(server, page.context());
+  const dsn = dsnFor(await createProject(server, { cookie }), server);
+  const event = { event_id: newId(), message: "After midnight", timestamp: "2025-01-01T18:20:00Z" };
+  expect((await post(dsn, JSON.stringify(event), { endpoint: "store" })).status).toBe(200);
+  for (const [clock24Hours, literal] of [[true, "1/2/2025, 00:05:00"], [false, "1/2/2025, 12:05:00 AM"]] as const) {
+    expect((await put(server, cookie, me, { options: { timezone: "Asia/Kathmandu", clock24Hours } })).status).toBe(200);
+    await page.goto(server.url + "/issues/SHOP-1");
+    await expect(page.getByText(literal, { exact: true })).toBeVisible();
+  }
+  await page.close();
 });
