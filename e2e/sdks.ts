@@ -91,17 +91,6 @@ export async function runCli(version: CliVersion | "1", server: { cwd?: string; 
 /** Runs one case until the application ends. A crash gives an exit code. */
 export async function runSdk(sdk: ServerSdk, name: Case, dsn: string, env: Record<string, string> = {}) {
   const [command, ...args] = commands[sdk] as [string, ...string[]];
-  const legacy = join(built, "sentry-cli-1");
-  if (version === "1") {
-    if (!existsSync(legacy)) {
-      await exec("curl", ["-fsSL", "https://github.com/getsentry/sentry-cli/releases/download/1.77.3/sentry-cli-Linux-x86_64", "-o", legacy]);
-    }
-    const { createHash } = await import("node:crypto");
-    if (createHash("sha256").update(await readFile(legacy)).digest("hex") !== "3188668e55aad1fec58d13ca695d2c31131ba90f30ea39885778cfba64429288") throw Error("Unexpected CLI binary");
-    await exec("chmod", ["700", legacy]);
-  }
-  const command = version === "1" ? legacy : process.execPath;
-  const argv = version === "1" ? args : [join(import.meta.dirname, "node_modules", clis[version]), ...args];
   return new Promise<{ code: number; output: string }>((resolve) => {
     execFile(command, args, { env: { ...bareEnvironment, SENTRY_DSN: dsn, CASE: name, ...env }, timeout: 30_000 }, (error, stdout, stderr) =>
       resolve({ code: error ? Number(error.code ?? -1) : 0, output: stdout + stderr }),

@@ -213,6 +213,12 @@ func (s *Service) create(w http.ResponseWriter, r *http.Request) error {
 		}
 		ids = append(ids, id)
 	} else if len(in.Projects) == 0 {
+		// CLI 1 and 2 archive and restore by posting an existing version
+		// with an empty project list. Never create a projectless release.
+		if in.Status != "" {
+			r.SetPathValue("version", in.Version)
+			return s.apply(w, r, in, http.StatusAlreadyReported)
+		}
 		return httpapi.Invalid("projects", "A release needs one project or more")
 	}
 	more, err := s.resolve(r, in.Projects)
@@ -257,10 +263,10 @@ func (s *Service) update(w http.ResponseWriter, r *http.Request) error {
 	if err != nil {
 		return err
 	}
-	return s.apply(w, r, in)
+	return s.apply(w, r, in, http.StatusOK)
 }
 
-func (s *Service) apply(w http.ResponseWriter, r *http.Request, in input) error {
+func (s *Service) apply(w http.ResponseWriter, r *http.Request, in input, status int) error {
 	release, err := s.find(r)
 	if err != nil {
 		return err
@@ -285,7 +291,7 @@ func (s *Service) apply(w http.ResponseWriter, r *http.Request, in input) error 
 	if err != nil {
 		return err
 	}
-	return s.answer(w, r, http.StatusOK, release.Version)
+	return s.answer(w, r, status, release.Version)
 }
 
 // resolve returns the IDs of all projects, or an error that has the unknown ones.

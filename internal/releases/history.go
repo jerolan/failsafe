@@ -55,10 +55,12 @@ type commit struct {
 	Name       string `json:"authorName"`
 	Mail       string `json:"authorEmail"`
 	Timestamp  time.Time
-	Patch      bounded[struct {
-		Type string `json:"type"`
-		Path string `json:"path"`
-	}] `json:"patch_set"`
+	Patch      bounded[change] `json:"patch_set"`
+}
+
+type change struct {
+	Type string `json:"type"`
+	Path string `json:"path"`
 }
 
 type ref struct {
@@ -94,6 +96,9 @@ func (in *input) prepare(org int64) error {
 		if !ValidVersion(c.Repository) || !ValidVersion(c.ID) || !text(c.AuthorName, 255) || !text(c.Email, 320) ||
 			!text(c.Message, 16384) || c.Timestamp.UTC().Year() < 1 || c.Timestamp.UTC().Year() > 9999 {
 			return httpapi.Invalid("commits", "Check the revision, repository and author. Each commit allows 16384 message characters and 1000 files")
+		}
+		if c.Patch == nil {
+			c.Patch = bounded[change]{}
 		}
 		for _, file := range c.Patch {
 			if file.Path == "" || !text(file.Path, 4096) || !text(file.Type, 16) {
@@ -194,7 +199,7 @@ func (s *Service) setCommits(w http.ResponseWriter, r *http.Request) error {
 	if err := in.prepare(identity.From(r.Context()).Organization.ID); err != nil {
 		return err
 	}
-	return s.apply(w, r, in)
+	return s.apply(w, r, in, http.StatusOK)
 }
 
 const repoJSON = `json_build_object('id', b.id::text, 'name', b.name, 'url', b.url,
