@@ -42,7 +42,7 @@ test("the operator sets up the server, logs out, and logs in", async ({ server, 
   await page.getByLabel("Password").fill("correct horse");
   await page.getByRole("button", { name: "Log in" }).click();
   await expect(page.getByRole("button", { name: "Log out" })).toBeVisible();
-  expect(new URL(page.url()).pathname + new URL(page.url()).search).toBe("/organizations/acme/some/page?x=1");
+  expect(new URL(page.url()).pathname + new URL(page.url()).search).toBe("/organizations/acme-tools/some/page?x=1");
 });
 
 test("setup works once, also when requests race", async ({ database }) => {

@@ -52,7 +52,7 @@ test("chat receivers accept tests and alerts and explain refusals", async ({ dat
             expect(body.blocks[0].text.type).toBe("plain_text");
             if (mode === "deliver") {
               expect(body.blocks).toHaveLength(2);
-              expect(body.blocks[1].text).toEqual({ type: "mrkdwn", verbatim: true, text: expect.stringMatching(/^<http:\/\/localhost:8000\/issues\/\d+\|View issue>$/) });
+              expect(body.blocks[1].text).toEqual({ type: "mrkdwn", verbatim: true, text: expect.stringMatching(/^<http:\/\/localhost:8000\/organizations\/acme\/issues\/\d+\|View issue>$/) });
             }
             text = body.blocks[0].text.text;
             expect(text.length).toBeLessThanOrEqual(3000);
@@ -113,7 +113,7 @@ test("chat receivers accept tests and alerts and explain refusals", async ({ dat
           expect(text.replaceAll("<br>", "")).not.toContain("<");
         } else if (kind === "zulip") {
           expect(text).toContain(`~~~text\nIssue: ${hostile}\n`);
-          expect(text).toMatch(/\n~~~\nhttp:\/\/localhost:8000\/issues\/\d+$/);
+          expect(text).toMatch(/\n~~~\nhttp:\/\/localhost:8000\/organizations\/acme\/issues\/\d+$/);
         } else {
           expect(text).toContain(hostile);
         }
