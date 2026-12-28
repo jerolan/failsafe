@@ -55,3 +55,7 @@ Automated proof: `cd e2e && npx playwright test alerts email`. It compares the c
 ## Chat formats
 
 Use the local receiver above with no production credentials. Select **Feishu (Lark)** in **Format**. Change the receiver to answer with a body: HTTP 200 with `{"code":19024,"msg":"Key Words Not Found"}` and select **Send test**. Check the refusal below the button. Return `{"code":0}` and try again. Save the rule and reload to check the format. For all seven formats, run `tests/chat.spec.ts` in `e2e/` against the built image. Its local HTTP server checks requests and returns example replies. Another format in **Format** removes the address that you entered. Members who can edit a rule can read its addresses and keys.
+
+## Team alert email
+
+In Profile, clear **Email me by default** and set one project to **On**. Reload and check both settings. In Alerts, create a rule with **Add team members** and remove the fixed address. Send a new error. Check that each subscribed team member receives a separate message with a Profile link. Add the same address as a fixed recipient and send another new error. Expect one message. Without SMTP, Profile still saves both settings and explains why no email leaves.

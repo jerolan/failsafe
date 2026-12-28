@@ -14,7 +14,7 @@
 </div>
 {{else}}<p>{{.TestText}}</p>
 {{end}}{{with .More}}<p>and {{.}} more</p>
-{{end}}<p style="margin:16px 0 0;color:#5c6272;font-size:13px">{{if .Rule}}You get this email because of the alert rule <a href="{{.RuleLink}}" style="color:#5c6272">{{.Rule}}</a>.{{else}}This is a test. A member asked for it in Failsafe.{{end}}</p>
+{{end}}<p style="margin:16px 0 0;color:#5c6272;font-size:13px">{{if .Rule}}You get this email because of the alert rule <a href="{{.RuleLink}}" style="color:#5c6272">{{.Rule}}</a>.{{with .Settings}} <a href="{{.}}">Manage alert email</a>{{end}}{{else}}This is a test. A member asked for it in Failsafe.{{end}}</p>
 </div>
 </body>
 </html>

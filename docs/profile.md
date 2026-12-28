@@ -110,3 +110,15 @@ PostgreSQL queues delivery with the account or invitation. The sender generates 
 Registration allows ten attempts per IP per hour. Login allows ten attempts per address per minute across all IPs. Replicas share these counters. By default the connection peer determines the IP, so users behind one proxy can share a registration limit. Forwarded headers are ignored.
 
 Only if your direct reverse proxy appends the actual client IP as the last `X-Forwarded-For` entry, set `TRUSTED_PROXY_CIDR` to its exclusive network (prefer a single `/32` or `/128`). This also applies to passkey starts. Restrict direct access to the app. Never trust a shared Docker gateway or a network that includes other clients. Leave this unset when the platform cannot guarantee the peer and header semantics. A missing or invalid final address falls back to the peer.
+
+## Alert email
+
+Under **Profile → Alert email**, turn **Email me by default** on or off for all organizations. It starts on. Choose **On** or **Off** for a project to override the default. Choose **Use default** to follow it again. Switch organizations to see their projects. Changes save immediately, even without SMTP.
+
+In an alert rule, choose **Add team members**. Remove the initial address if you want only team delivery. Every subscribed member of a project team gets a separate message at their primary address, even if they have yet to confirm it. Check your address before joining a team. Access alone does not subscribe managers or people outside those teams.
+
+A fixed address always gets its own message, even if its owner turns off team alerts. A matching team subscription adds no second message. Remove fixed addresses from the rule when access changes.
+
+Recent alerts shows each team delivery by member number. Retries check membership, team access, suspension and preferences again. An ineligible delivery leaves the queue. If the server stops after SMTP accepts a message but before Failsafe saves the result, the retry may repeat the message with the same Message-ID.
+
+With a browser session, GET or PUT `/api/0/users/me/notifications/` with `{"subscribeByDefault":true}`. GET `/api/0/users/me/notifications/alerts/` lists overrides by project ID. PUT one entry such as `{"42":0}` (1 on, 0 off, -1 remove). Success returns 204.

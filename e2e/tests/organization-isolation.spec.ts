@@ -112,6 +112,8 @@ const noObject = [
   "GET /internal/teams", "POST /internal/teams", `GET ${org}/teams`, `POST ${org}/teams`,
   // Account and user-scoped credentials (tokens belong to a user across organizations).
   "GET /internal/session", "POST /internal/login", "POST /internal/logout", "POST /internal/setup",
+  "GET /api/0/users/{account}/notifications", "PUT /api/0/users/{account}/notifications",
+  "GET /api/0/users/{account}/notifications/alerts", "PUT /api/0/users/{account}/notifications/alerts",
   "GET /api/0/users/{account}/emails", "POST /api/0/users/{account}/emails", "PUT /api/0/users/{account}/emails",
   "DELETE /api/0/users/{account}/emails", "POST /api/0/users/{account}/emails/confirm",
   "POST /internal/recover", "POST /internal/register", "POST /internal/confirm-email", "POST /internal/resend-confirmation",
@@ -217,7 +219,7 @@ for (const closed of [false, true]) test(closed ? "each route isolates closed pr
         expect(response.status).toBe(404);
         continue;
       }
-      if (path === "/_allauth/browser/v1/account/authenticators" || path === "/api/0/users/me/emails") {
+      if (path === "/_allauth/browser/v1/account/authenticators" || path === "/api/0/users/me/emails" || path.startsWith("/api/0/users/me/notifications")) {
         expect(response.status, path).toBe(401);
         response = await fetch(server.url + path, { headers: { cookie: session.cookie, "X-Organization": active } });
       }

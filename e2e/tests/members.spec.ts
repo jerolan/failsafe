@@ -56,6 +56,8 @@ function changes() {
   add("POST", "/internal/alert-rules");
   add("PUT DELETE", "/internal/alert-rules/{rule}");
   add("POST", "/internal/alert-tests");
+  add("PUT", "/api/0/users/{account}/notifications");
+  add("PUT", "/api/0/users/{account}/notifications/alerts");
   add("POST PUT DELETE", "/api/0/users/{account}/emails");
   add("POST", "/api/0/users/{account}/emails/confirm");
   // These account operations do not require an organization role.

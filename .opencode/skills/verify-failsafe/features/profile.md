@@ -30,3 +30,7 @@
 2. Confirm from the mailbox and reopen **Profile** in light mode and at 360 px in dark mode. Keep links out of screenshots.
 3. Request a password reset and sign in elsewhere. Choose **Make primary**. Check the old inbox for a notice, the other session for logout and the reset link for rejection. Remove the previous address. Sign in with the new one.
 4. Without SMTP, check the explanation in **Profile**. Run `e2e/tests/addresses.spec.ts` for concurrent confirmation on two replicas.
+
+## Team alert email
+
+In Profile, clear **Email me by default** and set one project to **On**. Reload and check both settings. In Alerts, create a rule with **Add team members** and remove the fixed address. Send a new error. Check that each subscribed team member receives a separate message with a Profile link. Add the same address as a fixed recipient and send another new error. Expect one message. Without SMTP, Profile still saves both settings and explains why no email leaves.

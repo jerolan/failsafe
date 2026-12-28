@@ -26,6 +26,8 @@ const (
 // time. Email servers permit few connections.
 var maxOpen = map[string]int{"webhook": 20, "email": 4}
 
+var errUnsubscribed = errors.New("member no longer subscribed")
+
 var errNoEmail = errors.New("email is not configured on this server. The operator can configure it with SMTP_HOST and SMTP_FROM")
 
 // waits has the time before each new attempt. After the last one, the delivery
@@ -70,29 +72,25 @@ type delivery struct {
 	to                   Recipient
 	alert, project, rule int64
 	ruleName             string
+	member               int64
 	attempt              int
 }
 
 // deliverNext takes deliveries for this replica. If the process dies during an
 // attempt, nobody knows its result, so another attempt follows with the same ID.
 func (s *Service) deliverNext(ctx context.Context, kind string, limit int) (int, error) {
-	rows, err := s.db.Query(ctx, `
-		update alert_deliveries d set attempts = d.attempts + 1, next_attempt_at = now() + interval '1 minute'
-		from alerts a, alert_rules r, alert_recipients t
-		where a.id = d.alert_id and r.id = a.rule_id and t.id = d.recipient_id and d.id in (
-			select w.id from alert_deliveries w join alert_recipients k on k.id = w.recipient_id
-			join alert_rules rule on rule.id = k.rule_id join active_projects p on p.id = rule.project_id
-			where w.next_attempt_at <= now() and (k.kind = 'email') = ($1::text = 'email') order by w.next_attempt_at limit $2 for update of w skip locked
-		)
-		returning d.id::text, t.kind, t.address, t.tags, t.zulip, d.alert_id, r.project_id, r.id, r.name, d.attempts`, kind, limit)
+	// Each queue locks the rows that carry its own lease. Older workers only
+	// see the original queue. Both email queues share the SMTP limit.
+	all, err := s.claim(ctx, kind, limit)
 	if err != nil {
 		return 0, err
 	}
-	all, err := pgx.CollectRows(rows, func(row pgx.CollectableRow) (d delivery, err error) {
-		return d, row.Scan(&d.id, &d.to.Kind, &d.to.Address, &d.to.Tags, &d.to.Zulip, &d.alert, &d.project, &d.rule, &d.ruleName, &d.attempt)
-	})
-	if err != nil {
-		return 0, err
+	if kind == "email" && len(all) < limit {
+		members, err := s.claim(ctx, "members", limit-len(all))
+		if err != nil {
+			slog.Error("cannot claim team email", "error", err)
+		}
+		all = append(all, members...)
 	}
 	var group sync.WaitGroup
 	for _, d := range all {
@@ -104,6 +102,33 @@ func (s *Service) deliverNext(ctx context.Context, kind string, limit int) (int,
 	}
 	group.Wait()
 	return len(all), nil
+}
+
+func (s *Service) claim(ctx context.Context, kind string, limit int) ([]delivery, error) {
+	queue := `select w.id from alert_deliveries w join alert_recipients k on k.id = w.recipient_id
+		join alert_rules rule on rule.id = k.rule_id join active_projects p on p.id = rule.project_id
+		where w.next_attempt_at <= now() and (k.kind = 'email') = ($1::text = 'email')
+		order by w.next_attempt_at limit $2 for update of w skip locked`
+	if kind == "members" {
+		queue = `update member_alert_queue set due=now()+interval '1 minute' where delivery_id in (
+			select q.delivery_id from member_alert_queue q join alert_deliveries w on w.id=q.delivery_id
+			join alert_recipients k on k.id=w.recipient_id join alert_rules r on r.id=k.rule_id
+			join active_projects p on p.id=r.project_id where k.kind=$1 and q.due<=now()
+			order by q.due limit $2 for update of q skip locked
+		) returning delivery_id as id`
+	}
+	rows, err := s.db.Query(ctx, `with claimed as (`+queue+`)
+		update alert_deliveries d set attempts = d.attempts + 1,
+			next_attempt_at = case when d.member_id is null then now() + interval '1 minute' end
+		from alerts a, alert_rules r, alert_recipients t
+		where a.id = d.alert_id and r.id = a.rule_id and t.id = d.recipient_id and d.id in (select id from claimed)
+		returning d.id::text, t.kind, t.address, t.tags, t.zulip, d.alert_id, r.project_id, r.id, r.name, d.attempts, coalesce(d.member_id,0)`, kind, limit)
+	if err != nil {
+		return nil, err
+	}
+	return pgx.CollectRows(rows, func(row pgx.CollectableRow) (d delivery, err error) {
+		return d, row.Scan(&d.id, &d.to.Kind, &d.to.Address, &d.to.Tags, &d.to.Zulip, &d.alert, &d.project, &d.rule, &d.ruleName, &d.attempt, &d.member)
+	})
 }
 
 func (s *Service) deliver(ctx context.Context, d delivery) error {
@@ -118,10 +143,36 @@ func (s *Service) deliver(ctx context.Context, d delivery) error {
 			return err // The next attempt starts when the time of this one ends.
 		}
 		about.Rule, about.RuleLink = d.ruleName, fmt.Sprintf("%s/organizations/%s/alerts/%d", s.publicURL, about.Org, d.rule)
-		again, problem = s.send(ctx, d.to, d.id, about)
+		var check func(context.Context) error
+		if d.member != 0 {
+			const mailbox = `select m.email from subscribed_members m where m.member_id=$1 and m.project_id=$2
+				and not exists (select from alert_recipients f where f.rule_id=$3 and f.kind='email' and lower(f.address)=lower(m.email))`
+			err := s.db.QueryRow(ctx, mailbox, d.member, d.project, d.rule).Scan(&d.to.Address)
+			if errors.Is(err, pgx.ErrNoRows) {
+				return s.cancelDelivery(ctx, d.id)
+			}
+			if err != nil {
+				return err
+			}
+			check = func(ctx context.Context) error {
+				var current string
+				err := s.db.QueryRow(ctx, mailbox, d.member, d.project, d.rule).Scan(&current)
+				if errors.Is(err, pgx.ErrNoRows) || err == nil && current != d.to.Address {
+					return errUnsubscribed
+				}
+				return err
+			}
+			d.to.Kind = "email"
+			about.Settings = s.publicURL + "/profile"
+		}
+		again, problem = s.send(ctx, d.to, d.id, about, check)
+		if errors.Is(problem, errUnsubscribed) {
+			return s.cancelDelivery(ctx, d.id)
+		}
 	}
 	if problem == nil {
-		_, err := s.db.Exec(ctx, "update alert_deliveries set delivered_at = now(), next_attempt_at = null, problem = '' where id = $1", d.id)
+		_, err := s.db.Exec(ctx, `with done as (delete from member_alert_queue where delivery_id=$1)
+			update alert_deliveries set delivered_at=now(), next_attempt_at=null, problem='' where id=$1`, d.id)
 		return err
 	}
 	// Chat replies can quote tokens. Keep them out of logs.
@@ -130,17 +181,31 @@ func (s *Service) deliver(ctx context.Context, d delivery) error {
 		detail, _, _ = strings.Cut(detail, ": ")
 	}
 	slog.Warn("an alert was not delivered", "delivery", d.id, "attempt", d.attempt, "kind", d.to.Kind, "problem", detail)
+	if d.member != 0 {
+		problem = errors.New(detail)
+	}
 	var wait *time.Duration
 	if again && d.attempt < attempts {
 		wait = &waits[d.attempt-1]
 	}
-	_, err := s.db.Exec(ctx, "update alert_deliveries set next_attempt_at = now() + $2::interval, problem = $3 where id = $1", d.id, wait, sentence(problem))
+	_, err := s.db.Exec(ctx, `with failed as (
+		delete from member_alert_queue where delivery_id=$1 and $2::interval is null
+	), retry as (
+		update member_alert_queue set due=now()+$2::interval where delivery_id=$1 and $2::interval is not null
+	)
+	update alert_deliveries set next_attempt_at=case when member_id is null then now()+$2::interval end,
+		problem=$3 where id=$1`, d.id, wait, sentence(problem))
+	return err
+}
+
+func (s *Service) cancelDelivery(ctx context.Context, id string) error {
+	_, err := s.db.Exec(ctx, "delete from alert_deliveries where id=$1", id)
 	return err
 }
 
 // send gives the report to a recipient. It reports whether another attempt can
 // succeed.
-func (s *Service) send(ctx context.Context, to Recipient, id string, about report) (again bool, err error) {
+func (s *Service) send(ctx context.Context, to Recipient, id string, about report, check func(context.Context) error) (again bool, err error) {
 	if to.Kind == "email" {
 		if s.email == nil {
 			return false, errNoEmail
@@ -149,7 +214,7 @@ func (s *Service) send(ctx context.Context, to Recipient, id string, about repor
 		if err != nil {
 			return false, err
 		}
-		message.ID, message.To = id, to.Address
+		message.ID, message.To, message.BeforeData = id, to.Address, check
 		if u, err := url.Parse(s.publicURL); err == nil {
 			message.List = about.Slug + "." + u.Hostname()
 		}

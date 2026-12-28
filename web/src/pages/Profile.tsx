@@ -2,7 +2,7 @@ import { EmailStatus } from "./Registration";
 import { MFA } from "./MFA";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useRef, useState } from "react";
-import { api, type Member } from "../api";
+import { api, projectsQuery, type Member } from "../api";
 import { Field, useForm } from "../components/forms";
 import { ErrorMessage } from "../components/feedback";
 import { ExactTime } from "../preferences";
@@ -41,6 +41,7 @@ export function Profile({ member }: { member: Member }) {
       <button className="primary" disabled={form.busy}>Save profile</button>
       {saved && <p role="status">Profile saved</p>}
     </form>
+    <AlertEmail member={member} />
     <h2>Change password</h2>
     <p>Changing your password signs out all other sessions. API tokens keep working.</p>
     <PasswordForm />
@@ -135,5 +136,40 @@ function Addresses({ member }: { member: Member }) {
     </form>}
     {change.error && <ErrorMessage error={change.error} />}
     {message && <p role="status">{message}</p>}
+  </section>;
+}
+
+function AlertEmail({ member }: { member: Member }) {
+  const path = "/api/0/users/me/notifications/";
+  const defaults = useQuery({ queryKey: [path, member.email], queryFn: () => api<{ subscribeByDefault: boolean }>(path) });
+  const overrides = useQuery({ queryKey: [path, "alerts", member.email], queryFn: () => api<Record<string, number>>(path + "alerts/") });
+  const projects = useQuery({ ...projectsQuery, enabled: !!member.organization.slug });
+  const [pending, setPending] = useState<boolean | Record<string, number>>();
+  const save = useMutation({
+    onSettled: () => setPending(undefined),
+    mutationFn: async (value: boolean | Record<string, number>) => {
+      const global = typeof value === "boolean";
+      await api(global ? path : path + "alerts/", { method: "PUT", body: global ? { subscribeByDefault: value } : value });
+      await (global ? defaults : overrides).refetch();
+    },
+  });
+  function change(value: boolean | Record<string, number>) {
+    setPending(value);
+    save.mutate(value);
+  }
+  const error = save.error ?? defaults.error ?? overrides.error ?? projects.error;
+  return <section className="alert-email" aria-labelledby="alert-email">
+    <h2 id="alert-email">Alert email</h2>
+    <p>Team alerts go to your primary address. A project setting overrides the default. Rules that list your address directly still send email.</p>
+    {!member.mail && <p role="status">Email is not configured. You can save your settings, but no email will leave this server.</p>}
+    {defaults.data && <label><input type="checkbox" checked={typeof pending === "boolean" ? pending : defaults.data.subscribeByDefault} disabled={save.isPending} onChange={e => change(e.target.checked)} /> Email me by default</label>}
+    {overrides.data && projects.data?.map(project => <div className="field" key={project.id}>
+      <label htmlFor={`notify-${project.id}`}>{project.name}</label>
+      <select id={`notify-${project.id}`} value={(typeof pending === "object" ? pending[project.id] : undefined) ?? overrides.data[project.id] ?? -1} disabled={save.isPending} onChange={e => change({ [project.id]: Number(e.target.value) })}>
+        <option value={-1}>Use default</option><option value={1}>On</option><option value={0}>Off</option>
+      </select>
+    </div>)}
+    {save.isSuccess && <p role="status">Alert email saved</p>}
+    {error && <ErrorMessage error={error} />}
   </section>;
 }

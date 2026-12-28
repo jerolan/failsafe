@@ -10,6 +10,7 @@
 
 {{end}}--
 {{if .Rule}}You get this email because of the alert rule "{{.Rule}}":
-{{.RuleLink}}
+{{.RuleLink}}{{with .Settings}}
+Manage alert email: {{.}}{{end}}
 {{else}}This is a test. A member asked for it in Failsafe.
 {{end}}

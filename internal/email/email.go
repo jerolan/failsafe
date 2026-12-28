@@ -49,6 +49,8 @@ type Server struct {
 
 // Message is one message to one person.
 type Message struct {
+	// BeforeData checks that the recipient still has access after SMTP negotiation.
+	BeforeData func(context.Context) error
 	// ID stays the same if the message is sent again.
 	ID string
 	// List identifies the source of the message, so that people can filter it.
@@ -79,7 +81,7 @@ func (s *Server) Send(ctx context.Context, m Message) (again bool, err error) {
 	if err != nil {
 		return false, err
 	}
-	err = s.send(ctx, m.To, content)
+	err = s.send(ctx, m, content)
 	if err == nil {
 		return false, nil
 	}
@@ -98,7 +100,7 @@ func (s *Server) Send(ctx context.Context, m Message) (again bool, err error) {
 	return true, fmt.Errorf("cannot use the email server: %w", err)
 }
 
-func (s *Server) send(ctx context.Context, to string, content []byte) error {
+func (s *Server) send(ctx context.Context, m Message, content []byte) error {
 	ctx, cancel := context.WithTimeout(ctx, timeout)
 	defer cancel()
 	conn, err := new(net.Dialer).DialContext(ctx, "tcp", net.JoinHostPort(s.Host, strconv.Itoa(s.Port)))
@@ -140,8 +142,13 @@ func (s *Server) send(ctx context.Context, to string, content []byte) error {
 	if err := client.Mail(s.From.Address); err != nil {
 		return err
 	}
-	if err := client.Rcpt(to); err != nil {
+	if err := client.Rcpt(m.To); err != nil {
 		return err
+	}
+	if m.BeforeData != nil {
+		if err := m.BeforeData(ctx); err != nil {
+			return err
+		}
 	}
 	data, err := client.Data()
 	if err != nil {

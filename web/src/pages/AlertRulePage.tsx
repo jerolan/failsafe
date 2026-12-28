@@ -195,6 +195,7 @@ function RuleForm({ rule, canEmail }: { rule?: AlertRule; canEmail: boolean }) {
           <button type="button" disabled={!canEmail} aria-describedby={canEmail ? undefined : "no-email"} onClick={() => add("email")}>
             Add email
           </button>
+          <button type="button" disabled={rows.some(row => row.kind === "members")} onClick={() => add("members")}>Add team members</button>
           <button type="button" onClick={() => add("webhook")}>
             Add webhook
           </button>
@@ -220,6 +221,7 @@ function RuleForm({ rule, canEmail }: { rule?: AlertRule; canEmail: boolean }) {
 
 function RecipientFields({ number, row, onChange, onRemove, test }: { number: string; row: Row; onChange: (part: Partial<Row>) => void; onRemove?: () => void; test: () => Promise<void> }) {
   const send = useMutation({ mutationFn: test });
+  const members = row.kind === "members";
   const email = row.kind === "email";
   const bot = row.zulip ?? { email: "", key: "", channel: "" };
   const editBot = (part: Partial<typeof bot>) => {
@@ -229,10 +231,10 @@ function RecipientFields({ number, row, onChange, onRemove, test }: { number: st
   return (
     <fieldset className="recipient">
       <legend>
-        {email ? "Email" : "Webhook"}
+        {members ? "Project team members" : email ? "Email" : "Webhook"}
         {number}
       </legend>
-      {!email && (
+      {!members && !email && (
         <div className="field">
           <label htmlFor={`format-${row.key}`}>Format</label>
           <select id={`format-${row.key}`} value={row.kind} onChange={({ target }) => {
@@ -243,7 +245,7 @@ function RecipientFields({ number, row, onChange, onRemove, test }: { number: st
           </select>
         </div>
       )}
-      <Field
+      {members ? <p>Each subscribed member of a project team gets a separate email. A fixed address takes priority.</p> : <Field
         label={email ? "Email address" : row.kind === "zulip" ? "Zulip server URL" : row.kind === "ntfy" ? "Topic URL" : "URL"}
         type={email ? "email" : "url"}
         value={row.address}
@@ -256,7 +258,7 @@ function RecipientFields({ number, row, onChange, onRemove, test }: { number: st
         placeholder={email ? "name@example.com" : "https://example.com/webhook"}
         hint={email ? "Failsafe sends one email to this address for each alert." : row.kind === "webhook" ? "Failsafe sends a POST request with text and attachments." : "Members who can edit this rule can see the address and credentials."}
         autoComplete="off"
-      />
+      />}
       {row.kind === "zulip" && <>
         <Field label="Bot email" type="email" value={bot.email} onChange={({ target }) => editBot({ email: target.value })} required autoComplete="off" />
         <Field label="Bot API key" type="password" value={bot.key} onChange={({ target }) => editBot({ key: target.value })} required autoComplete="off" />
@@ -264,9 +266,9 @@ function RecipientFields({ number, row, onChange, onRemove, test }: { number: st
       </>}
       <Field label="Tags" value={row.tags} onChange={({ target }) => onChange({ tags: target.value })} placeholder="customer, region" hint="The alert shows these tags of the issue too." autoComplete="off" />
       <div className="actions">
-        <button type="button" disabled={!row.address || send.isPending} onClick={() => send.mutate()}>
+        {!members && <button type="button" disabled={!row.address || send.isPending} onClick={() => send.mutate()}>
           Send test
-        </button>
+        </button>}
         {onRemove && (
           <button type="button" className="danger" onClick={onRemove}>
             Remove

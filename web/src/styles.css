@@ -1143,3 +1143,23 @@ select[aria-label="Assign to"] {
 .issue-header :is([role="status"], li) {
   overflow-wrap: anywhere;
 }
+
+.profile .alert-email {
+  padding: 16px;
+  background: var(--surface);
+  border: 1px solid var(--line);
+  border-radius: 8px;
+}
+
+.profile .alert-email h2 { margin-top: 0; }
+.alert-email > p { color: var(--muted); }
+.alert-email > label,
+.alert-email > .field {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding-top: 12px;
+  margin-top: 12px;
+  border-top: 1px solid var(--line);
+}
+.alert-email select { width: auto; margin-left: auto; }

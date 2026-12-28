@@ -148,7 +148,7 @@ export interface ReleasePage {
 }
 
 export interface Recipient {
-  kind: "webhook" | "email" | "slack" | "discord" | "googlechat" | "teams" | "ntfy" | "zulip" | "feishu";
+  kind: "members" | "webhook" | "email" | "slack" | "discord" | "googlechat" | "teams" | "ntfy" | "zulip" | "feishu";
   zulip?: { email: string; key: string; channel: string };
   address: string;
   /** Tags that the alert shows too. */
