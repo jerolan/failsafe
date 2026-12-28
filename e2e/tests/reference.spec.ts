@@ -4,6 +4,8 @@ import { createProject, createToken, dsnFor, expect, listIssues, logIn, owner, s
 import { cases, type Observation, observe, releases, type Resolved, searches, sourceMaps } from "../reference/cases.ts";
 
 /** Failsafe differs from GlitchTip here on purpose. */
+// Archived events retain navigation and tags through PostgreSQL indexes. Each
+// event has its own object instead of sharing a Parquet file (archive.spec.ts).
 // Environment updates accept isHidden alone. Like Sentry, the public path none
 // denotes the unnamed environment and invalid visibility returns 400 (environments.spec.ts).
 // GlitchTip returns first-release commits. We also rank suspects and apply fix messages (commits.spec.ts).
