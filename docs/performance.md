@@ -43,3 +43,11 @@ A negative start means the span started before the transaction according to the 
 **Time by operation** measures the portion of the transaction covered by each child operation. Two SQL spans running from 300 to 500 ms and 400 to 600 ms cover 300 ms together. A concurrent HTTP operation gets its own time, so shares can add up to more than 100%. Time outside the transaction does not count.
 
 Under **Errors in this trace**, follow a link to the exact event. Its **Transactions in this trace** section links back. Each direction lists up to 100 matches across projects you can open in this organization. Errors received by older versions have no trace index entry. You can follow links from those errors once the transaction index catches up, but they won't appear on the transaction page.
+
+## Follow a request across services
+
+Select **View trace** on a transaction or on an error with a trace ID. Reload to include late arrivals. A streamed span can appear before its transaction. Follow a transaction or error name to open its details.
+
+The waterfall shows parents before children. Roots and siblings follow start time. Errors use SDK timestamps. Missing or invalid times and timestamps more than one minute in the future use receipt time. Offsets start at the earliest visible part, without adjusting service clocks. The page shows up to 20,000 visible parts, 50 at a time.
+
+An unavailable parent or a service outside your project access can leave a gap. Both show the same notice. Trace IDs only connect projects in the current organization.

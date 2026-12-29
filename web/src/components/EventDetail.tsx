@@ -51,6 +51,7 @@ export function EventDetail({ event }: { event: Event }) {
         )}
       </div>
       <div>
+        {event.trace && <p><Link to={`/traces/${event.trace}`}>View trace</Link></p>}
         {event.transactions?.length && <Section title="Transactions in this trace">
           {event.transactions.slice(0,100).map(t => <p key={`${t.slug}:${t.id}`}><Link to={`/performance/${t.slug}/${t.id}`}>{t.slug} · {t.title}</Link></p>)}
           {event.transactions.length > 100 && <p>Showing the first 100 transactions.</p>}

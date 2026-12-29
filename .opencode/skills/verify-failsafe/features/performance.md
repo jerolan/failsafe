@@ -13,3 +13,7 @@
 1. Select **Individual transactions**, focus a checkout name and press Enter. Check the transaction start, duration and status. For nested spans, compare the level and start offset with the timeline. Check that overlapping spans of one operation count once.
 2. Follow a linked error and use **Transactions in this trace** to return. Repeat at 360 px in dark mode. Tab through the controls and press Enter to change pages on a large transaction.
 3. Run `cd e2e && npx playwright test waterfall.spec.ts` against the built image. This sends a checkout with overlapping SQL, cache and HTTP spans, then a second checkout with 10,000 children. Check the printed navigation and longest task times.
+
+## Follow a trace
+
+Run `cd e2e && TRACE_EVIDENCE=1 npx playwright test trace.spec.ts` against the built image. Open **View trace** from checkout, then reload after the payments service reports. Check the SQL child and follow the error back to the same trace. Check the screenshots under `.tmp/evidence/554/`. Repeat from an error without a transaction and check that late spans appear on reload.

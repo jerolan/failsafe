@@ -98,3 +98,79 @@ func (s *Service) waterfall(w http.ResponseWriter, r *http.Request) error {
 		"spans": spans[:min(len(spans), 20000)], "truncated": len(spans) > 20000,
 	})
 }
+
+type tracePart struct {
+	waterfallSpan
+	Project string `json:"project"`
+	Slug    string `json:"slug"`
+	Event   string `json:"event,omitempty"`
+	Issue   int64  `json:"issue,omitempty"`
+}
+
+func (s *Service) trace(w http.ResponseWriter, r *http.Request) error {
+	ctx := r.Context()
+	var trace pgtype.UUID
+	if trace.Scan(r.PathValue("trace")) != nil || !trace.Valid {
+		return httpapi.ErrNotFound
+	}
+	// Match transaction roots within their own project. Either side can be
+	// absent: older transactions have no spans, and spans can stream alone.
+	rows, err := s.db.Query(ctx, `with visible as materialized (
+		select id,name,slug from `+identity.Projects(ctx)+` where organization_id=$1
+	), links as materialized (
+		select l.* from trace_links l join visible p on p.id=l.project_id where l.trace_id=$2
+	), tx as (
+		select t.* from links l cross join lateral (select * from transactions
+			where (project_id,trace_id,day,event_id)=(l.project_id,l.trace_id,l.day,l.event_id) offset 0) t
+		where not l.is_error
+	), recorded as (
+		select s.* from visible p join span_days d on d.project_id=p.id
+		cross join lateral (select * from spans where (project_id,trace_id,day)=(d.project_id,d.trace_id,d.day) offset 0) s
+		where d.trace_id=$2
+	), parts as (
+		select project_id,encode(span_id,'hex') id,coalesce(encode(t.parent_span_id,'hex'),encode(s.parent_span_id,'hex'),'') parent,
+			coalesce(t.op,s.op) op,coalesce(t.name,s.description) description,coalesce(t.status,s.status) status,
+			coalesce(t.started_at,s.started_at) started,coalesce(t.duration,s.duration) duration,t.event_id,0::bigint issue
+		from tx t full join recorded s using(project_id,span_id)
+		union all
+		select l.project_id,'','','Error',e.title,'error',l.event_time,0,l.event_id,e.id
+		from links l cross join lateral (select i.id,i.title from events e join issues i on i.id=e.issue_id
+			where (e.project_id,e.event_id,e.day,e.received_at)=(l.project_id,l.event_id,l.day,l.received_at)
+			and i.project_id=l.project_id and i.event_count>0 offset 0) e where l.is_error
+	) select a.id,parent,op,description,status,started,duration,p.name,p.slug,coalesce(replace(event_id::text,'-',''),''),issue
+	from parts a join visible p on p.id=a.project_id order by started,p.id,a.id,event_id limit 20001`, identity.From(ctx).Organization.ID, trace)
+	if err != nil {
+		return err
+	}
+	var first time.Time
+	parts, err := pgx.CollectRows(rows, func(row pgx.CollectableRow) (tracePart, error) {
+		var p tracePart
+		var at time.Time
+		err := row.Scan(&p.ID, &p.Parent, &p.Op, &p.Description, &p.Status, &at, &p.Duration, &p.Project, &p.Slug, &p.Event, &p.Issue)
+		if first.IsZero() {
+			first = at
+		}
+		p.Start = float64(at.Sub(first)) / float64(time.Millisecond)
+		return p, err
+	})
+	if err != nil {
+		return err
+	}
+	if len(parts) == 0 {
+		return httpapi.ErrNotFound
+	}
+	// Never use inaccessible rows for the time axis, ordering or limit.
+	var partial bool
+	if !identity.From(ctx).Global() {
+		err = s.db.QueryRow(ctx, `select exists(select from active_projects p where p.organization_id=$1
+			and p.id not in (select id from `+identity.Projects(ctx)+`)
+			and (exists(select from span_days where project_id=p.id and trace_id=$2)
+			or exists(select from trace_links where project_id=p.id and trace_id=$2)))`, identity.From(ctx).Organization.ID, trace).Scan(&partial)
+		if err != nil {
+			return err
+		}
+	}
+	return httpapi.Write(w, 200, map[string]any{
+		"started": first, "parts": parts[:min(len(parts), 20000)], "truncated": len(parts) > 20000, "partial": partial,
+	})
+}

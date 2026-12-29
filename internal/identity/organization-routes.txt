@@ -193,6 +193,7 @@ deny POST /internal/organizations
 deny POST /internal/passkey
 deny POST /internal/passkey/start
 allow GET /internal/performance
+allow GET /internal/traces/{trace}
 allow GET /internal/performance/{slug}/{transaction}
 allow GET /internal/projects
 allow POST /internal/projects

@@ -73,6 +73,7 @@ function decisions() {
   add("PATCH", "/internal/issues");
   add("GET", "/internal/assignees", { query: "?id={issue}" });
   add("GET", "/internal/issues", { query: "?project={slug}", empty: "issues" });
+  add("GET", "/internal/traces/{trace}");
   add("GET", "/internal/performance/{slug}/{transaction}");
   add("GET", "/internal/performance", { query: "?project={slug}", empty: "array" });
   add("GET", org + "/transaction-groups", { query: "?project={projectID}", empty: "array" });
@@ -187,7 +188,10 @@ for (const closed of [false, true]) test(closed ? "each route isolates closed pr
   const link = await beta("/projects/private/source-links", mapping);
   const upload = await runCli("2", { url: server.url, token, org: "beta", project: "private" }, "sourcemaps", "upload", "--release", version, await buildMinifiedApp());
   expect(upload.code).toBe(0);
+  const privateTrace = newId();
+  expect((await post(dsn, `{}\n{"type":"event"}\n${JSON.stringify({event_id:newId(), message:"classified-error", contexts:{trace:{trace_id:privateTrace}}})}\n`)).ok).toBe(true);
   const values: Record<string, string> = {
+    trace: privateTrace,
     transaction: (await beta("/performance"))[0].id,
     group: String((await beta("/performance?view=groups"))[0].id),
     team: "beta", member: (await beta("/members"))[0].id, org: "acme", slug: remote.slug, project: remote.slug, projectID: String(remote.id), issue: String(issue.id), event, version,
@@ -222,10 +226,25 @@ for (const closed of [false, true]) test(closed ? "each route isolates closed pr
     expect((await request("beta", "/internal/projects/private/teams/beta", "DELETE")).status).toBe(200);
     expect((await request("beta", "/internal/organization", "PUT", { openMembership: false })).status).toBe(200);
   }
+  if (!closed) {
+    expect((await post(dsnFor(shop, server), `{}\n{"type":"event"}\n${JSON.stringify({event_id:newId(),message:"Acme issue",contexts:{trace:{trace_id:sharedTrace}}})}\n`)).ok).toBe(true);
+    const trace = await (await request("acme", `/internal/traces/${sharedTrace}`)).json();
+    expect(trace.partial).toBe(false);
+    expect(trace.parts).toHaveLength(1);
+    expect(JSON.stringify(trace)).not.toMatch(forbidden);
+  }
   const before = await snapshot();
   expect((await request("beta", `/api/0/issues/${issue.id}/`)).status).toBe(200);
   if (closed) {
     await database.sql("update members set role='admin' where organization_id=2");
+    const trace = await beta(`/traces/${sharedTrace}`);
+    expect(trace.partial).toBe(true);
+    expect(trace.parts).toHaveLength(2);
+    expect(JSON.stringify(trace)).not.toMatch(forbidden);
+    // An earlier hidden event cannot move the visible time axis or change any count.
+    const earlier = {event_id:newId(),message:"classified-earlier",timestamp:now-3600,contexts:{trace:{trace_id:sharedTrace}}};
+    expect((await post(dsn, `{}\n{"type":"event"}\n${JSON.stringify(earlier)}\n`)).ok).toBe(true);
+    expect(await beta(`/traces/${sharedTrace}`)).toEqual(trace);
     const detail = await beta(`/performance/shop/${visibleTransaction}`);
     expect(detail.errors).toMatchObject([{title: "Public issue"}]);
     expect((await beta(`/issues/${local}/events/latest`)).transactions).toMatchObject([{title: "public-route"}]);

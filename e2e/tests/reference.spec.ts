@@ -82,6 +82,7 @@ const ingest: Record<string, Partial<Observation> & { why: string }> = {
 };
 
 const decisions = {
+  trace: { why: "GlitchTip 7.0.0 has no trace route in apps/performance/api.py. Join visible services by trace ID." },
   transactionDetail: { why: "Show individual recorded spans and related errors; GlitchTip lists aggregated span groups for a transaction group." },
   transactionGroups: { why: "Like Sentry, compute statistics over the selected time range, exclude ok, unknown and cancelled from failures and report exact stored percentiles instead of cumulative histogram estimates." },
   social: {
