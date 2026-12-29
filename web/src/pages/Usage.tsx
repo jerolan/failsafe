@@ -10,6 +10,10 @@ interface Totals {
   slug: string;
   name: string;
   accepted: number;
+  spans: number;
+  discardedSpans: number;
+  refusedSpans: number;
+  filteredSpans: number;
   transactions: number;
   discardedTransactions: number;
   refusedTransactions: number;
@@ -32,7 +36,7 @@ export function Usage({ canEdit }: { canEdit: boolean }) {
       <h1>Usage</h1>
       <Period label="Period" value={period} change={statsPeriod => setParams({ statsPeriod })} />
     </div>
-    <p>Includes the current UTC {period === "14d" ? "day" : "hour"}. Accepted counts stored errors and security events. Transactions have separate counts and independent capacity under the same limits. Discarded counts errors the SDK reports dropping. Refused counts failed requests with a valid DSN and invalid reports in browser batches. Filtered counts CSP reports from known noise sources.</p>
+    <p>Includes the current UTC {period === "14d" ? "day" : "hour"}. Accepted counts stored errors and security events. Transactions and spans have separate counts and independent capacity under the same limits. Discarded counts errors the SDK reports dropping. Refused counts failed requests with a valid DSN and invalid reports in browser batches. Filtered counts CSP reports from known noise sources.</p>
     <p>Discarded, refused and filtered counts are estimates and may take a few seconds to appear.</p>
     {usage.isError ? <ErrorMessage error={usage.error} onRetry={() => usage.refetch()} />
       : !usage.data ? <Loading /> : !usage.data.length ? <Empty title="No projects yet">Create a project to see usage.</Empty>
@@ -46,20 +50,26 @@ export function Usage({ canEdit }: { canEdit: boolean }) {
           <td className="number" data-label="Filtered">{row.filtered.toLocaleString("en")}</td>
         </tr>)}</tbody>
       </table>}
-    {usage.data?.some(row => row.transactions || row.discardedTransactions || row.refusedTransactions || row.filteredTransactions) && <>
-      <h2>Transactions</h2>
-      <p>Accepted counts observations received from SDKs. Filtered counts ignored health checks.</p>
-      <table className="list usage-table" aria-label="Transaction usage">
-        <thead><tr><th scope="col">Project</th>{["Accepted", "Discarded", "Refused", "Filtered"].map(name => <th key={name} scope="col" className="number">{name}</th>)}</tr></thead>
-        <tbody>{usage.data.map(row => <tr key={row.slug}>
-          <td className="wrap"><Link to={`/performance?project=${row.slug}`}>{row.name} ({row.slug})</Link></td>
-          <td className="number" data-label="Accepted">{row.transactions.toLocaleString("en")}</td>
-          <td className="number" data-label="Discarded">{row.discardedTransactions.toLocaleString("en")}</td>
-          <td className="number" data-label="Refused">{row.refusedTransactions.toLocaleString("en")}</td>
-          <td className="number" data-label="Filtered">{row.filteredTransactions.toLocaleString("en")}</td>
-        </tr>)}</tbody>
-      </table>
-    </>}
+    {usage.data && <TracingUsage rows={usage.data} kind="Transactions" />}
+    {usage.data && <TracingUsage rows={usage.data} kind="Spans" />}
     <Limits canEdit={canEdit} />
+  </>;
+}
+
+function TracingUsage({ rows, kind }: { rows: Totals[]; kind: "Transactions" | "Spans" }) {
+  const accepted = kind === "Transactions" ? "transactions" : "spans";
+  const columns = [accepted, `discarded${kind}`, `refused${kind}`, `filtered${kind}`] as const;
+  const labels = ["Accepted", "Discarded", "Refused", "Filtered"];
+  if (!rows.some(row => columns.some(key => row[key]))) return null;
+  return <>
+    <h2>{kind}</h2>
+    <p>{kind === "Spans" ? "Accepted includes each segment root and its children, whether streamed or sent together." : "Accepted counts observations received from SDKs. Filtered counts ignored health checks."}</p>
+    <table className="list usage-table" aria-label={kind === "Transactions" ? "Transaction usage" : "Span usage"}>
+      <thead><tr><th scope="col">Project</th>{labels.map(name => <th key={name} scope="col" className="number">{name}</th>)}</tr></thead>
+      <tbody>{rows.map(row => <tr key={row.slug}>
+        <td className="wrap"><Link to={`/performance?project=${row.slug}`}>{row.name} ({row.slug})</Link></td>
+        {columns.map((key, i) => <td key={key} className="number" data-label={labels[i]}>{row[key].toLocaleString("en")}</td>)}
+      </tr>)}</tbody>
+    </table>
   </>;
 }

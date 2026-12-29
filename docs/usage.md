@@ -26,6 +26,6 @@ Error and security events consume capacity. Sessions, client reports, feedback a
 
 ## Transaction limits
 
-The DSN window, monthly ceiling and reservations also apply to [transactions](performance.md), with independent capacity. For example, a limit of 100 lets a project send 100 errors and 100 transactions. A transaction refusal returns HTTP 429 with `Retry-After` and the `transaction` category in `X-Sentry-Rate-Limits`. The error budget stays available.
+The DSN window, monthly ceiling and reservations also apply to [transactions](performance.md), with independent capacity. For example, a limit of 100 lets a project send 100 errors, 100 transactions and 100 spans. A transaction with nine children uses one transaction and ten span slots. A streamed segment uses only span slots, including its root. A span limit returns the `span` category. A transaction refusal returns HTTP 429 with `Retry-After` and the `transaction` category in `X-Sentry-Rate-Limits`. The error budget stays available.
 
-The Transactions table counts retained observations, discarded transactions from SDK client reports, refused requests and filtered health checks. The last three are estimates like the error outcomes above. The event limit table shows error counters.
+The Spans table counts individual spans, including segment roots. The Transactions table counts retained observations, discarded transactions from SDK client reports, refused requests and filtered health checks. The last three are estimates like the error outcomes above. The event limit table shows error counters.

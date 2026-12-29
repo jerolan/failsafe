@@ -6,4 +6,4 @@
 4. Enter an absent name and select **Apply**. Clear the filters to get both rows back. On **Usage**, check the separate transaction count. On **Issues**, only the errors appear.
 5. Repeat in dark mode at 360 px. Check each label and value, including long names, without horizontal scrolling.
 
-`e2e/tests/performance.spec.ts` also exercises Node and Java (JDK 17 or later on PATH). Standalone spans do not appear here.
+`e2e/tests/performance.spec.ts` also exercises Node and Java (JDK 17 or later on PATH). On a fresh instance run `node sdks.ts node telemetry "$dsn"` and `node sdks.ts python telemetry "$dsn"`. Both stream spans. Check for two checkout roots on Performance and two accepted spans on Usage. Restart and reload: both rows remain.

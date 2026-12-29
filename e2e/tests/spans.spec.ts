@@ -16,15 +16,8 @@ test("stream checkout from Node and Python", async ({server, database, page, con
   }
   await page.goto(`${server.url}/organizations/acme/performance`);
   await expect(page.locator("tbody tr").filter({hasText:"checkout"})).toHaveCount(2);
-  if (process.env.SPAN_EVIDENCE) {
-    for (const width of [1200,360]) {
-      await page.setViewportSize({width,height:900});
-      await page.emulateMedia({colorScheme:width === 360 ? "dark" : "light"});
-      await page.reload();
-      await expect(page.locator("tbody tr")).toHaveCount(2);
-      await page.screenshot({path:`../.tmp/evidence/551/${width}.png`,fullPage:true});
-    }
-  }
+  await page.goto(`${server.url}/organizations/acme/usage`);
+  await expect(page.getByRole("table", {name:"Span usage"}).locator('[data-label="Accepted"]')).toHaveText("2");
 });
 
 test("children before roots survive retries across replicas and a crash", async ({database}) => {
