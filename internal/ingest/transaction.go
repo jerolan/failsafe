@@ -93,7 +93,16 @@ func segmentEvent(t events.Transaction) (id [16]byte) {
 // A busy disk makes a commit per observation too slow. Drain only senders
 // already waiting, independently of the error queue and its connections.
 func (s *Service) writeTransactions() {
-	defer close(s.drained)
+	// Keep one commit in flight. While it runs the collector can read
+	// the next batch's cold receipt index pages without holding any locks.
+	pending := make(chan []observation)
+	defer close(pending)
+	go func() {
+		defer close(s.drained)
+		for batch := range pending {
+			s.commitTransactions(batch)
+		}
+	}()
 	for {
 		var batch []observation
 		select {
@@ -111,8 +120,34 @@ func (s *Service) writeTransactions() {
 				break fill
 			}
 		}
-		s.commitTransactions(batch)
+		select {
+		case pending <- batch:
+		default:
+			s.prefetchReceipts(batch)
+			pending <- batch
+		}
 	}
+}
+
+func (s *Service) prefetchReceipts(batch []observation) {
+	if len(batch) < 2 || s.db.Stat().IdleConns() == 0 {
+		return
+	}
+	project := batch[0].project.id
+	var ids [][16]byte
+	for _, p := range batch {
+		if p.id != nil && p.project.id == project {
+			ids = append(ids, *p.id)
+		}
+	}
+	if len(ids) < 2 {
+		return
+	}
+	// Never decide retries from this read. A replica might still be
+	// committing the same event. The writer checks again under its locks.
+	ctx, cancel := context.WithTimeout(context.Background(), time.Second)
+	defer cancel()
+	_, _ = s.db.Exec(ctx, `select from transaction_receipts where project_id=$1 and event_id=any($2::uuid[])`, project, ids)
 }
 
 func (s *Service) commitTransactions(batch []observation) {
