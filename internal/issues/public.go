@@ -34,6 +34,8 @@ func (s *Service) RegisterPublic(mux httpapi.Registrar, auth *identity.Service) 
 	get("organizations/{org}/issues/{issue}/events/{event}/json/", s.event)
 	get("organizations/{org}/shortids/{issue}/", s.publicIssue)
 	get("organizations/{org}/issues/", s.publicList)
+	get("organizations/{org}/transaction-groups/", s.transactionGroups)
+	get("organizations/{org}/transaction-groups/{group}/", s.transactionGroups)
 }
 
 func (s *Service) group(r *http.Request, i Issue) map[string]any {

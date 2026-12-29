@@ -74,6 +74,8 @@ function decisions() {
   add("GET", "/internal/assignees", { query: "?id={issue}" });
   add("GET", "/internal/issues", { query: "?project={slug}", empty: "issues" });
   add("GET", "/internal/performance", { query: "?project={slug}", empty: "array" });
+  add("GET", org + "/transaction-groups", { query: "?project={projectID}", empty: "array" });
+  add("GET", org + "/transaction-groups/{group}");
   add("GET", "/internal/environments", { query: "?project={slug}", empty: "array" });
   add("GET", "/internal/feedback", { query: "?before={feedback}", empty: "items" });
   add("GET", org + "/issues", { query: "?project={slug}", empty: "array" });
@@ -184,6 +186,7 @@ for (const closed of [false, true]) test(closed ? "each route isolates closed pr
   const upload = await runCli("2", { url: server.url, token, org: "beta", project: "private" }, "sourcemaps", "upload", "--release", version, await buildMinifiedApp());
   expect(upload.code).toBe(0);
   const values: Record<string, string> = {
+    group: String((await beta("/performance?view=groups"))[0].id),
     team: "beta", member: (await beta("/members"))[0].id, org: "acme", slug: remote.slug, project: remote.slug, projectID: String(remote.id), issue: String(issue.id), event, version,
     rule: String(alert.id), comment: note.id, mapping: String(link.id), environment: "classified-env",
     key: (await beta("/projects/private/keys"))[0].id, feedback: (await beta("/feedback")).items[0].id,

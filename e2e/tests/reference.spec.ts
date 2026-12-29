@@ -82,6 +82,7 @@ const ingest: Record<string, Partial<Observation> & { why: string }> = {
 };
 
 const decisions = {
+  transactionGroups: { why: "Like Sentry, compute statistics over the selected time range, exclude ok, unknown and cancelled from failures and report exact stored percentiles instead of cumulative histogram estimates." },
   social: {
     setup: "Configure each instance app through environment secrets alongside OIDC. No Django admin, provider tokens in storage or automatic membership; a provider identifies a user, not an organization.",
     proof: "Use OpenID for Google, GitLab, Microsoft and Okta. Bind Microsoft subjects to the verified tenant issuer. Never use email for matching. Unlike generic OpenID, allow new social users with unconfirmed addresses because Gitea and Nextcloud supply no proof and Microsoft email is mutable. Mailbox recovery revokes unconfirmed connections.",

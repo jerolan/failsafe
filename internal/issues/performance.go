@@ -19,12 +19,25 @@ type transaction struct {
 	Op          string    `json:"op"`
 	Environment string    `json:"environment"`
 	Status      string    `json:"status"`
+	Method      string    `json:"method"`
+	Sampled     bool      `json:"sampled"`
 	Duration    float64   `json:"duration"`
 	Started     time.Time `json:"started"`
 }
 
 func (s *Service) performance(w http.ResponseWriter, r *http.Request) error {
 	q := r.URL.Query()
+	if q.Get("view") == "groups" {
+		return s.transactionGroups(w, r)
+	}
+	start, end, err := transactionInterval(q, time.Now())
+	if err != nil {
+		return err
+	}
+	group, err := strconv.ParseInt(q.Get("group"), 10, 64)
+	if q.Has("group") && (err != nil || group <= 0) {
+		return httpapi.Invalid("group", "Choose a transaction group")
+	}
 	order := map[string]string{
 		"": "t.started_at desc", "oldest": "t.started_at", "slowest": "t.duration desc", "fastest": "t.duration",
 	}[q.Get("sort")]
@@ -36,12 +49,13 @@ func (s *Service) performance(w http.ResponseWriter, r *http.Request) error {
 		return httpapi.Invalid("page", "Choose a valid page")
 	}
 	ctx := r.Context()
-	rows, err := s.db.Query(ctx, `select t.event_id::text,p.name,p.slug,t.name,t.op,t.environment,t.status,t.duration,t.started_at
+	rows, err := s.db.Query(ctx, `select t.event_id::text,p.name,p.slug,t.name,t.op,t.environment,t.status,t.method,t.sampled,t.duration,t.started_at
 		from transactions t join `+identity.Projects(ctx)+` p on p.id=t.project_id
 		where p.organization_id=$1 and ($2='' or p.slug=$2) and ($3='' or t.environment=$3)
 		and ($4='' or t.op=$4) and ($5='' or t.status=$5) and strpos(lower(t.name),lower($6))>0
+		and t.started_at >= $8 and t.started_at < $9 and ($10::bigint=0 or t.group_id=$10)
 		order by `+order+`,t.project_id,t.event_id limit 51 offset $7`, identity.From(ctx).Organization.ID,
-		q.Get("project"), q.Get("environment"), q.Get("op"), q.Get("status"), q.Get("name"), page*50)
+		q.Get("project"), q.Get("environment"), q.Get("op"), q.Get("status"), q.Get("name"), page*50, start, end, group)
 	if err != nil {
 		return err
 	}
