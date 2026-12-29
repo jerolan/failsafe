@@ -159,7 +159,8 @@ async function buildNextImage() {
       join(context, "internal/database/migrations/9999_next_release.sql"),
       "create table next_release (id int); insert into next_release values (1);",
     );
-    await promisify(execFile)("docker", ["build", "--load", "-q", "-t", tag, context], { maxBuffer: 64 << 20 });
+    // A build that outlives the test would also block the builds of later runs.
+    await promisify(execFile)("docker", ["build", "--load", "-q", "-t", tag, context], { maxBuffer: 64 << 20, timeout: 150_000 });
     return tag;
   } finally {
     await rm(context, { recursive: true });
