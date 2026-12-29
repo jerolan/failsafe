@@ -1,6 +1,6 @@
 import { sendTransactions } from "../transactions.ts";
 import { envelope, newId, post } from "../corpus.ts";
-import { createProject, dsnFor, expect, listIssues, logIn, Server, setUp, test } from "../harness.ts";
+import { createToken, createProject, dsnFor, expect, listIssues, logIn, Server, setUp, test } from "../harness.ts";
 import { runSdk } from "../sdks.ts";
 
 function transaction(name: string, duration = 0.25) {
@@ -23,6 +23,8 @@ test("find transactions from four SDKs", async ({ server, page, context }) => {
   }
   await sendTransactions(dsn);
   await page.goto(`${server.url}/organizations/acme/performance`);
+  await expect(page.getByRole("table", { name: "Transaction groups" })).toBeVisible();
+  await page.getByRole("link", { name: "Individual transactions" }).click();
   await expect(page.getByRole("row").filter({ hasText: "checkout" })).toHaveCount(2);
   await expect(page.getByText("POST /orders")).toBeVisible();
   await expect(page.getByText("Reserve inventory")).toBeVisible();
@@ -175,4 +177,68 @@ test("overlapping deliveries on two replicas survive a kill and preserve duratio
   };
   expect([...(await durations(0)), ...(await durations(1))]).toEqual(bodies.map((_, i) => (64 - i) * 125));
   expect(await listIssues(replica, session)).toEqual([]);
+});
+
+test("exact group statistics over a half-open interval", async ({ server, page, context, database }) => {
+  const session = { cookie: await logIn(server, context) };
+  const shop = await createProject(server, session);
+  const other = await createProject(server, session, "", "Other");
+  const start = Math.floor(Date.now() / 1000) - 60;
+  const iso = (offset: number) => new Date((start + offset) * 1000).toISOString();
+  async function send(offset: number, ms: number, status = "ok", project = shop, method = "GET", op = "http.server") {
+    const id = newId();
+    const data = { transaction: "Checkout", request: { method }, start_timestamp: iso(offset), timestamp: iso(offset + ms / 1000),
+      contexts: { trace: { trace_id: newId(), span_id: id.slice(0, 16), op, status } } };
+    const header = { event_id: id, trace: { sample_rate: offset === 0 ? "0.25" : "1" } };
+    expect((await post(dsnFor(project, server), `${JSON.stringify(header)}\n{"type":"transaction"}\n${JSON.stringify(data)}\n`)).ok).toBe(true);
+  }
+  await send(-1, 900);
+  const values = [125, 500, 125, 250, 750];
+  for (const [i, ms] of values.entries()) await send(i, ms, ["ok", "unknown", "cancelled", "internal_error", "aborted"][i]);
+  await send(values.length, 950);
+  await send(1, 10, "ok", other);
+  await send(1, 20, "ok", shop, "POST");
+  await send(1, 30, "ok", shop, "GET", "task");
+  const headers = { authorization: `Bearer ${await createToken(server, session, ["event:read"])}` };
+  const url = `${server.url}/api/0/organizations/acme/transaction-groups/`;
+  const range = `start=${iso(0)}&end=${iso(values.length)}`;
+  const query = `${range}&query=CHECK&project=${new URL(shop.dsn).pathname.slice(1)}&sort=-count`;
+  const response = await fetch(`${url}?${query}&per_page=1`, { headers });
+  expect(response.status).toBe(200);
+  expect(response.headers.get("link")).toContain('rel="next"; results="true"; cursor="1"');
+  const [group] = await response.json();
+  expect(group).toMatchObject({ project: Number(new URL(shop.dsn).pathname.slice(1)), transaction: "Checkout", op: "http.server", method: "GET", count: values.length,
+    avgDuration: values.reduce((a, b) => a + b) / values.length, errorCount: 2, errorRate: 40, sampled: true, throughput: 75 });
+  const sorted = values.toSorted((a, b) => a - b);
+  for (const p of [50, 75, 95, 99]) {
+    const position = (sorted.length - 1) * p / 100;
+    const lower = sorted[Math.floor(position)]!;
+    expect(group[`p${p}`]).toBeCloseTo(lower + (sorted[Math.ceil(position)]! - lower) * (position % 1), 8);
+  }
+  expect(await (await fetch(`${url}${group.id}/?${range}`, { headers })).json()).toEqual(group);
+  expect(await (await fetch(`${url}?${query}&cursor=1`, { headers })).json()).toHaveLength(2);
+  expect(await (await fetch(`${url}?${query}&project=${new URL(other.dsn).pathname.slice(1)}`, { headers })).json()).toHaveLength(4);
+  for (const invalid of ["sort=bogus", "start=now-2x", "start=now&end=now-1h", "per_page=101", "cursor=-1"]) {
+    expect((await fetch(`${url}?${invalid}`, { headers })).status).toBe(400);
+  }
+  const ascending = await (await fetch(`${url}?start=now-1h&end=now&sort=avg_duration&project=${new URL(shop.dsn).pathname.slice(1)}`, { headers })).json();
+  expect(ascending.map((g: { count: number }) => g.count)).toEqual([1, 1, 7]);
+  expect(ascending[0]).toMatchObject({ method: "POST", sampled: false, throughput: null, p99: 20 });
+  // A closed receipt day can contain starts on both sides of a filter.
+  // Move four samples there; the last observation stays on the open day.
+  await database.sql(`do $$ declare d date := current_date-1; begin
+    execute format('create table if not exists transactions_%s partition of transactions for values from (%L) to (%L)',to_char(d,'YYYYMMDD'),d,d+1);
+    end $$;
+    update transactions set day=current_date-1 where started_at >= '${iso(0)}' and started_at < '${iso(4)}';
+    select pack_transaction_day(current_date-1)`);
+  expect(await database.sql(`select cardinality(durations) from transaction_days where group_id=${group.id}`)).toBe("4");
+  expect(await (await fetch(`${url}${group.id}/?${range}`, { headers })).json()).toEqual(group);
+  expect(await (await fetch(`${url}${group.id}/?start=${iso(1)}&end=${iso(4)}`, { headers })).json()).toMatchObject({ count: 3, p50: 250, sampled: false, errorCount: 1 });
+  expect(await (await fetch(`${url}${group.id}/?${range}&status=cancelled`, { headers })).json()).toMatchObject({ count: 1, p50: 125, errorCount: 0 });
+  await page.goto(`${server.url}/organizations/acme/performance?${range}&project=${shop.slug}`);
+  await expect(page.getByText(/SDK sampling/)).toBeVisible();
+  await expect(page.locator("tbody tr")).toHaveCount(3);
+  await page.getByRole("link", { name: "Checkout", exact: true }).first().click();
+  await page.reload();
+  await expect(page.locator("tbody tr")).toHaveCount(values.length);
 });

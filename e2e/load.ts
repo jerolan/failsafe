@@ -1,11 +1,11 @@
 // Load test at the target volume: 1 million events per month, with peaks. It
-// needs about 7 GB of disk and 10 minutes.
+// needs about 6 GB of disk and 15 minutes.
 //
 //   FAILSAFE_IMAGE=ghcr.io/jerolan/failsafe:main node load.ts
 //
 // PostgreSQL writes to a real disk with its default settings. Each container
 // gets one CPU: PostgreSQL has 1 GB of memory, and Failsafe has 512 MB. The
-// database starts with 3 million events and 3,303,300 spans over 33 days.
+// database starts with 3 million events and a million transactions in 200 groups.
 // Their payloads are small, so the size on disk is measured with new events.
 import { seedSpans } from "./span-history.ts";
 import { randomBytes } from "node:crypto";
@@ -23,6 +23,8 @@ const phases = [
 ];
 // The limits, in milliseconds. No event may fail or get lost.
 const limits = { peak: 1000, burst: 5000, page: 1000 };
+const groupPage = "performance?view=groups&start=now-30d";
+const seededTransactions = 1_000_000;
 const seeded = 3_000_000;
 
 const run = `failsafe-load-${randomBytes(4).toString("hex")}`;
@@ -62,7 +64,24 @@ async function measure() {
   await database.sql(`insert into issue_tags (issue_id, key, value, day)
     select i.id, k.key, k.key || '-' || (i.id * n % 200), current_date from issues i, (values ('environment'), ('release'), ('server_name'), ('url'), ('user')) k (key), generate_series(1, 5) n
     on conflict do nothing`);
-  await seedSpans(database);
+  // Keep every group represented on every receipt day. Leave enough
+  // margin at the start of the interval for seeding and all four phases.
+  await database.sql(`do $$ declare d date; begin
+    for d in select current_date - n from generate_series(1, 30) n loop
+      execute format('create table if not exists transactions_%s partition of transactions for values from (%L) to (%L)', to_char(d, 'YYYYMMDD'), d, d + 1);
+    end loop; end $$`);
+  await database.sql(`insert into transaction_groups(project_id,name,op,method)
+    select 1,'task ' || i,'task','' from generate_series(0,199) i`);
+  await database.sql(`insert into transactions(day,project_id,event_id,trace_id,span_id,received_at,started_at,
+    duration,name,op,method,status,environment,release,group_id)
+    select at::date,1,gen_random_uuid(),gen_random_uuid(),int8send(n),at,at,(n::bigint*7919 % 100003)/100.0,
+      g.name,g.op,g.method,case when n%17=0 then 'internal_error' else 'ok' end,'production','',g.id
+    from (select n,now()-n * interval '719 hours' / ${seededTransactions} as at from generate_series(1,${seededTransactions}) n) s
+    join transaction_groups g on g.name='task ' || (n%200)`);
+  await database.sql("insert into transaction_receipts select project_id,event_id,day from transactions");
+  // Run the same closed-day compaction as hourly maintenance.
+  await database.sql("select pack_transaction_day(current_date-n) from generate_series(1,30) n");
+  if (Number(await database.sql("select count(*) from transactions")) !== seededTransactions) throw Error("Missing transaction history");
   await database.sql("vacuum analyze");
   await database.sql("checkpoint"); // The seeded data is on disk before the test.
   const base = Number(await database.sql("select count(*) from events"));
@@ -82,17 +101,25 @@ async function measure() {
   let transactions = 0;
   let phase = "";
   const pages: Record<string, number[]> = {};
+  const groupPages: Record<string, number[]> = {};
   const performancePages: Record<string, number[]> = {};
   let active = true;
   const reader = (async () => {
     while (active) {
-      for (const path of ["issues", "issues?sort=events&status=all", "issues?query=problem+environment:environment-7", "issues/2/events/latest", "environments", "performance"]) {
+      for (const path of ["issues", "issues?sort=events&status=all", "issues?query=problem+environment:environment-7", "issues/2/events/latest", "environments", "performance", groupPage]) {
         const start = performance.now();
         const response = await fetch(`${server.url}/internal/${path}`, { headers: { cookie: session.cookie } });
-        await response.arrayBuffer();
+        if (path === groupPage && response.ok) {
+          const groups = await response.json();
+          if (groups.length !== 51 || groups.some((g: { count: number }) => g.count < seededTransactions / 200)) {
+            problems.push("Incomplete transaction groups");
+          }
+        } else await response.arrayBuffer();
         if (!response.ok) problems.push(`${path}: ${response.status}`);
-        const readings = path === "performance" ? performancePages : pages;
-        (readings[phase] ??= []).push(performance.now() - start);
+        const readings = path === groupPage ? groupPages : path === "performance" ? performancePages : pages;
+        const elapsed = performance.now() - start;
+        if (elapsed >= limits.page) console.log(`${phase}: ${path} ${Math.round(elapsed)} ms`);
+        (readings[phase] ??= []).push(elapsed);
       }
       await sleep(500);
     }
@@ -165,6 +192,9 @@ async function measure() {
       times.push(performance.now() - due);
     })]);
     await checkpoint;
+    const groupLatency = percentile(groupPages[name] ?? [], 0.95);
+    console.log(`${name}: ${groupPages[name]?.length} transaction group pages, p95 ${groupLatency} ms`);
+    if (groupLatency >= limits.page || !groupPages[name]?.length) problems.push(`${name}: group page p95 ${groupLatency} ms`);
     const pageLatency = percentile(performancePages[name] ?? [], 0.95);
     if (pageLatency > limits.page || !performancePages[name]?.length) problems.push(`${name}: Performance page p95 ${pageLatency} ms`);
     const latency = percentile(tracing, 0.99);
@@ -179,7 +209,7 @@ async function measure() {
   active = false;
   await Promise.all([reader, watcher]);
 
-  const observed = Number(await database.sql("select count(*) from transactions"));
+  const observed = Number(await database.sql("select count(*) from transactions")) - seededTransactions;
   console.log(`transactions accepted ${transactions}, stored ${observed}`);
   if (observed !== transactions || transactions !== accepted) problems.push("transactions are missing");
   const spans = Number(await database.sql("select count(*) from spans")) - spanBase;
