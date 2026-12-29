@@ -17,3 +17,5 @@
 ## Follow a trace
 
 Run `cd e2e && TRACE_EVIDENCE=1 npx playwright test trace.spec.ts` against the built image. Open **View trace** from checkout, then reload after the payments service reports. Check the SQL child and follow the error back to the same trace. Check the screenshots under `.tmp/evidence/554/`. Repeat from an error without a transaction and check that late spans appear on reload.
+
+For a trace index upgrade, run `cd e2e && npx playwright test waterfall.spec.ts performance.spec.ts`. The rolling-upgrade case follows links in both receivers, retries each delivery on the other one, and deletes the project. The restart case kills a replica during the concurrent build and starts two replacements.

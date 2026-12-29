@@ -32,9 +32,9 @@ func (s *Service) traceLinks(r *http.Request, trace [16]byte, isError bool) ([]t
 			and e.received_at=l.received_at and i.project_id=l.project_id and i.event_count>0`
 	}
 	rows, err := s.db.Query(ctx, `select p.slug,replace(l.event_id::text,'-',''),dest.issue,dest.title
-		from trace_links l join `+identity.Projects(ctx)+` p on p.id=l.project_id
+		from trace_entries($2) l join `+identity.Projects(ctx)+` p on p.id=l.project_id
 		cross join lateral (`+lookup+` offset 0) dest
-		where p.organization_id=$1 and l.trace_id=$2 and l.is_error=$3
+		where p.organization_id=$1 and l.is_error=$3
 		order by l.project_id,l.day,l.event_id limit 101`, identity.From(ctx).Organization.ID, trace, isError)
 	if err != nil {
 		return nil, err
@@ -118,7 +118,7 @@ func (s *Service) trace(w http.ResponseWriter, r *http.Request) error {
 	rows, err := s.db.Query(ctx, `with visible as materialized (
 		select id,name,slug from `+identity.Projects(ctx)+` where organization_id=$1
 	), links as materialized (
-		select l.* from trace_links l join visible p on p.id=l.project_id where l.trace_id=$2
+		select l.* from trace_entries($2) l join visible p on p.id=l.project_id
 	), tx as (
 		select t.* from links l cross join lateral (select * from transactions
 			where (project_id,trace_id,day,event_id)=(l.project_id,l.trace_id,l.day,l.event_id) offset 0) t
@@ -165,7 +165,7 @@ func (s *Service) trace(w http.ResponseWriter, r *http.Request) error {
 		err = s.db.QueryRow(ctx, `select exists(select from active_projects p where p.organization_id=$1
 			and p.id not in (select id from `+identity.Projects(ctx)+`)
 			and (exists(select from span_days where project_id=p.id and trace_id=$2)
-			or exists(select from trace_links where project_id=p.id and trace_id=$2)))`, identity.From(ctx).Organization.ID, trace).Scan(&partial)
+			or p.id in (select project_id from trace_entries($2))))`, identity.From(ctx).Organization.ID, trace).Scan(&partial)
 		if err != nil {
 			return err
 		}

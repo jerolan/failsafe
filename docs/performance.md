@@ -51,3 +51,9 @@ Select **View trace** on a transaction or on an error with a trace ID. Reload to
 The waterfall shows parents before children. Roots and siblings follow start time. Errors use SDK timestamps. Missing or invalid times and timestamps more than one minute in the future use receipt time. Offsets start at the earliest visible part, without adjusting service clocks. The page shows up to 20,000 visible parts, 50 at a time.
 
 An unavailable parent or a service outside your project access can leave a gap. Both show the same notice. Trace IDs only connect projects in the current organization.
+
+## Upgrading the trace index
+
+After migration 0052, one replica builds a replacement primary key on `trace_links` while ingestion continues. Allow disk space for a second index during the build. The key starts with the UTC receipt day so new links touch only today's part of the index. A trace lookup checks each stored receipt day. Existing links stay in place.
+
+The final switch needs an exclusive table lock. If it cannot acquire the lock within 200 ms, the scheduler retries at the next minute. After an interruption it reuses a completed index or rebuilds an incomplete one. Check `select pg_get_indexdef('trace_links_pkey'::regclass)` for `(day, trace_id, is_error, project_id, event_id)` to confirm the switch.

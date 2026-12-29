@@ -1,5 +1,5 @@
 import { newId, post } from "../corpus.ts";
-import { createProject, dsnFor, expect, logIn, test } from "../harness.ts";
+import { createProject, dsnFor, expect, logIn, Server, setUp, test } from "../harness.ts";
 
 const id = (n: number) => n.toString(16).padStart(16, "0");
 function checkout() {
@@ -82,4 +82,77 @@ test("navigate ten thousand ingested children with skew, a missing parent and a 
   console.log({elapsed, longest});
   expect(elapsed).toBeLessThan(3000);
   expect(longest).toBeLessThan(250);
+});
+
+test("a rolling upgrade preserves trace links for both receivers", async ({database, context, page}) => {
+  // The published receiver still inserts and looks up links during migration.
+  const old = await Server.start(database, { image: "ghcr.io/jerolan/failsafe:279b238e75cffac3b77201b4f9b80be8086e91d5" });
+  const session = {cookie: await logIn(old, context)};
+  const shop = await createProject(old, session);
+  const examples = ["Before", "During", "After"].map(label => {
+    const {transaction, trace} = checkout();
+    return { transaction: {...transaction, transaction: `${label} checkout`},
+      error: {event_id: newId(), message: `${label} decline`, contexts: {trace}} };
+  });
+  async function write(server: Server, index: number) {
+    const {error, transaction} = examples[index]!;
+    const dsn = dsnFor(shop, server);
+    await Promise.all([send(dsn, "event", error), send(dsn, "transaction", transaction)]);
+  }
+  await write(old, 0);
+  const current = await Server.start(database);
+  await expect.poll(() => database.sql(`select pg_get_indexdef('trace_links_pkey'::regclass)`)).toContain("(day, trace_id,");
+  await Promise.all([write(old, 1), write(current, 2)]);
+  await Promise.all([write(current, 0), write(current, 1), write(old, 2)]);
+  for (const server of [old, current]) {
+    for (const {error, transaction} of examples) {
+      const base = `${server.url}/organizations/acme`;
+      await page.goto(`${base}/traces/${error.contexts.trace.trace_id}`);
+      const parts = page.locator("ol.waterfall li");
+      await expect(parts).toHaveCount(6);
+      await parts.getByRole("link", {name: new RegExp(error.message)}).click();
+      await expect(page).toHaveURL(new RegExp(`/events/${error.event_id}$`));
+      await page.getByRole("link", {name: new RegExp(transaction.transaction)}).click();
+      await expect(page.getByRole("list", {name:"Span waterfall"})).toBeVisible();
+      await expect(page.getByRole("link", {name:new RegExp(error.message)})).toHaveCount(1);
+    }
+  }
+  expect(await database.sql("select count(*),count(distinct event_id) from trace_links")).toBe("6|6");
+  expect((await fetch(`${current.url}/internal/projects/shop`, {method:"DELETE", headers:session, body:JSON.stringify({name:shop.name})})).status).toBe(204);
+  await expect.poll(() => database.sql("select count(*) from projects")).toBe("0");
+  expect(await database.sql("select count(*) from trace_links")).toBe("0");
+});
+
+test("trace cleanup respects each category's receipt-day boundary", async ({database}) => {
+  const server = await Server.start(database, {env: {RETENTION_DAYS:"10", PERFORMANCE_RETENTION_DAYS:"2"}});
+  const session = await setUp(server);
+  await createProject(server, session);
+  await server.kill();
+  await database.sql(`insert into trace_links(trace_id,is_error,project_id,event_id,day,received_at,event_time)
+    select gen_random_uuid(),is_error,1,gen_random_uuid(),current_date-age,now(),now()
+    from (values(true,10),(true,11),(false,2),(false,3)) link(is_error,age)`);
+  await server.restart();
+  await expect.poll(() => database.sql("select is_error,current_date-day from trace_links order by is_error")).toBe("f|2\nt|10");
+});
+
+test("restart the concurrent index build after a killed replica", async ({database}) => {
+  // Hold a writer from the published schema across the first index scan.
+  const old = await Server.start(database, { image: "ghcr.io/jerolan/failsafe:279b238e75cffac3b77201b4f9b80be8086e91d5" });
+  const project = await createProject(old, await setUp(old));
+  await send(dsnFor(project, old), "transaction", checkout().transaction);
+  const holding = "from pg_stat_activity where datname=current_database() and application_name='hold_trace_writer' and wait_event='PgSleep'";
+  const holder = database.sql("begin; set application_name='hold_trace_writer'; lock table trace_links in row exclusive mode; select pg_sleep(50); rollback").catch(() => undefined);
+  try {
+    await expect.poll(() => database.sql(`select count(*) ${holding}`)).toBe("1");
+    const current = await Server.start(database);
+    await expect.poll(() => database.sql(`select indisvalid from pg_index where indexrelid=to_regclass('trace_links_by_day')`)).toBe("f");
+    await current.kill();
+  } finally {
+    await database.sql(`select pg_terminate_backend(pid) ${holding}`);
+    await holder;
+  }
+  await expect.poll(() => database.sql("select count(*) from pg_stat_activity where datname=current_database() and query like 'create unique index concurrently trace_links_by_day%' and state='active'")).toBe("0");
+  await Promise.all([Server.start(database), Server.start(database)]);
+  await expect.poll(() => database.sql("select pg_get_indexdef('trace_links_pkey'::regclass)")).toContain("(day, trace_id,");
+  expect(await database.sql("select count(*) from trace_links")).toBe("1");
 });
