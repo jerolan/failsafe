@@ -5,7 +5,7 @@
 //
 // PostgreSQL writes to a real disk with its default settings. Each container
 // gets one CPU: PostgreSQL has 1 GB of memory, and Failsafe has 512 MB. The
-// database starts with 3 million events and a million transactions in 200 groups.
+// database starts with 3 million events and a million transactions in 5,000 groups.
 // Their payloads are small, so the size on disk is measured with new events.
 import { seedSpans } from "./span-history.ts";
 import { randomBytes } from "node:crypto";
@@ -24,6 +24,7 @@ const phases = [
 // The limits, in milliseconds. No event may fail or get lost.
 const limits = { peak: 1000, burst: 5000, page: 1000 };
 const groupPage = "performance?view=groups&start=now-30d";
+const groupCount = 5000;
 const seededTransactions = 1_000_000;
 const seeded = 3_000_000;
 
@@ -71,14 +72,14 @@ async function measure() {
       execute format('create table if not exists transactions_%s partition of transactions for values from (%L) to (%L)', to_char(d, 'YYYYMMDD'), d, d + 1);
     end loop; end $$`);
   await database.sql(`insert into transaction_groups(project_id,name,op,method)
-    select 1,'task ' || i,'task','' from generate_series(0,199) i`);
+    select 1,'task ' || i,'task','' from generate_series(0,${groupCount - 1}) i`);
   await database.sql(`insert into transactions(day,project_id,event_id,trace_id,span_id,received_at,started_at,
     duration,name,op,method,status,environment,release,group_id)
     select at::date,1,gen_random_uuid(),gen_random_uuid(),int8send(n),at,at,(n::bigint*7919 % 100003)/100.0,
       g.name,g.op,g.method,case when n%17=0 then 'internal_error' else 'ok' end,'production','',g.id
     from (select n,now()-n * interval '719 hours' / ${seededTransactions} as at from generate_series(1,${seededTransactions}) n) s
-    join transaction_groups g on g.name='task ' || (n%200)`);
-  await database.sql("insert into transaction_receipts select project_id,event_id,day from transactions");
+    join transaction_groups g on g.name='task ' || (n%${groupCount})`);
+  await database.sql("insert into transaction_receipts select project_id,event_id,group_id,day from transactions");
   // Run the same closed-day compaction as hourly maintenance.
   await database.sql("select pack_transaction_day(current_date-n) from generate_series(1,30) n");
   if (Number(await database.sql("select count(*) from transactions")) !== seededTransactions) throw Error("Missing transaction history");
@@ -104,19 +105,41 @@ async function measure() {
   const groupPages: Record<string, number[]> = {};
   const performancePages: Record<string, number[]> = {};
   let active = true;
+  async function readGroups(path: string, times: number[]) {
+    const start = performance.now();
+    const response = await fetch(`${server.url}/internal/${path}`, { headers: session });
+    const groups = await response.json();
+    times.push(performance.now() - start);
+    const perGroup = seededTransactions / groupCount;
+    // Every seventeenth seeded transaction fails. Each group's stride
+    // is coprime to 17, so each has one of two possible failure counts.
+    const floor = path.endsWith("status=ok") ? perGroup - Math.ceil(perGroup / 17) : perGroup;
+    if (!response.ok || groups.length !== 51 || groups.some((g: { count: number }) => !(g.count >= floor))) {
+      problems.push(`Incomplete transaction groups: ${path} HTTP ${response.status}`);
+    }
+  }
+  function checkGroups(label: string, times: number[]) {
+    const latency = percentile(times, 0.95);
+    console.log(`${label}: ${times.length} transaction group pages, p95 ${latency} ms`);
+    if (latency >= limits.page || times.length < 20) problems.push(`${label}: group page p95 ${latency} ms from ${times.length} samples`);
+  }
+  for (const filter of ["", "&environment=production", "&status=ok"]) {
+    const times: number[] = [];
+    for (let i = 0; i < 20; i++) await readGroups(groupPage + filter, times);
+    checkGroups(`${groupCount} groups ${filter || "unfiltered"}`, times);
+  }
   const reader = (async () => {
     while (active) {
       for (const path of ["issues", "issues?sort=events&status=all", "issues?query=problem+environment:environment-7", "issues/2/events/latest", "environments", "performance", groupPage]) {
+        if (path === groupPage) {
+          await readGroups(path, groupPages[phase] ??= []);
+          continue;
+        }
         const start = performance.now();
         const response = await fetch(`${server.url}/internal/${path}`, { headers: { cookie: session.cookie } });
-        if (path === groupPage && response.ok) {
-          const groups = await response.json();
-          if (groups.length !== 51 || groups.some((g: { count: number }) => g.count < seededTransactions / 200)) {
-            problems.push("Incomplete transaction groups");
-          }
-        } else await response.arrayBuffer();
+        await response.arrayBuffer();
         if (!response.ok) problems.push(`${path}: ${response.status}`);
-        const readings = path === groupPage ? groupPages : path === "performance" ? performancePages : pages;
+        const readings = path === "performance" ? performancePages : pages;
         const elapsed = performance.now() - start;
         if (elapsed >= limits.page) console.log(`${phase}: ${path} ${Math.round(elapsed)} ms`);
         (readings[phase] ??= []).push(elapsed);
@@ -142,6 +165,12 @@ async function measure() {
     // PostgreSQL makes a checkpoint each 5 minutes, so the peak has one too.
     const checkpoint = name === "peak" ? sleep(60_000).then(() => database.sql("checkpoint")) : undefined;
     const begin = performance.now() + 100;
+    // Additional fixed-schedule reads keep the short phases measurable
+    // even if the mixed reader is busy on other pages.
+    const extraReads = seconds <= 30 ? Array.from({ length: 20 }, async (_, i) => {
+      await sleep(begin + i * seconds * 1000 / 20 - performance.now());
+      await readGroups(groupPage, groupPages[name] ??= []);
+    }) : [];
     const times: number[] = [];
     // Events start on a fixed schedule, also when the server is slow, and the
     // time counts from the schedule.
@@ -172,7 +201,7 @@ async function measure() {
       }
       tracing.push(performance.now() - due);
     });
-    await Promise.all([...sends, ...Array.from({ length: count }, async (_, i) => {
+    await Promise.all([...sends, ...extraReads, ...Array.from({ length: count }, async (_, i) => {
       const due = begin + (i * 1000) / rate;
       await sleep(due - performance.now());
       const id = newId();
@@ -192,9 +221,7 @@ async function measure() {
       times.push(performance.now() - due);
     })]);
     await checkpoint;
-    const groupLatency = percentile(groupPages[name] ?? [], 0.95);
-    console.log(`${name}: ${groupPages[name]?.length} transaction group pages, p95 ${groupLatency} ms`);
-    if (groupLatency >= limits.page || !groupPages[name]?.length) problems.push(`${name}: group page p95 ${groupLatency} ms`);
+    checkGroups(name, groupPages[name] ?? []);
     const pageLatency = percentile(performancePages[name] ?? [], 0.95);
     if (pageLatency > limits.page || !performancePages[name]?.length) problems.push(`${name}: Performance page p95 ${pageLatency} ms`);
     const latency = percentile(tracing, 0.99);
