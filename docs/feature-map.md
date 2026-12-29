@@ -88,7 +88,7 @@ The current behavior of Sentry decides how each feature behaves. Where it differ
 | Feature | Status | Test |
 | --- | --- | --- |
 | Receive transactions and spans | published | [performance](../e2e/tests/performance.spec.ts), [spans](../e2e/tests/spans.spec.ts) |
-| Transaction groups with duration statistics | pending | |
+| Transaction groups with duration statistics | published | [performance](../e2e/tests/performance.spec.ts), [spans](../e2e/tests/spans.spec.ts), [accessibility](../e2e/tests/accessibility.spec.ts), [members](../e2e/tests/members.spec.ts), [isolation](../e2e/tests/organization-isolation.spec.ts), [deletion](../e2e/tests/deletion.spec.ts), [reference](../e2e/tests/reference.spec.ts) |
 | Transaction and trace detail | pending | |
 | Duration trend, slow queries, and N+1 queries | pending | |
 
