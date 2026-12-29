@@ -30,6 +30,15 @@ func FuzzSpanDescription(f *testing.F) {
 	})
 }
 
+func TestContainerWorkLimit(t *testing.T) {
+	if !withinSpanBudget([]byte(`{"items":["`+strings.Repeat(",", 3000000)+`"]}`)) {
+		t.Fatal("punctuation inside a string counted as values")
+	}
+	if withinSpanBudget([]byte(`{"items":[`+strings.Repeat("1,", 3000000)+`2]}`)) {
+		t.Fatal("accepted more than three million values")
+	}
+}
+
 func TestScrubSpanDescriptions(t *testing.T) {
 	for _, tc := range []struct{ op, text, want string }{
 		{"db", "select email from users where id in (42, 981)", "SELECT email FROM users WHERE id IN (?)"},

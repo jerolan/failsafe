@@ -34,10 +34,42 @@ type wireSpan struct {
 
 func ReadSpans(data []byte, rules privacy.Settings, count int) []Span {
 	var container struct{ Items json.RawMessage }
-	if json.Unmarshal(data, &container) != nil {
+	if json.Unmarshal(data, &container) != nil || !withinSpanBudget(data) {
 		return nil
 	}
 	return readChildren(container.Items, nil, rules, count)
+}
+
+// Count JSON values and keys like Relay's deserialization budget. The
+// container is already valid JSON. Small inputs cannot reach the limit.
+func withinSpanBudget(data []byte) bool {
+	const limit = 3_000_000
+	if len(data) <= limit {
+		return true
+	}
+	values := 0
+	for i := 0; i < len(data); i++ {
+		switch data[i] {
+		case ' ', '\t', '\n', '\r', ',', ':', '}', ']':
+			continue
+		case '{', '[':
+		case '"':
+			for i++; i < len(data) && data[i] != '"'; i++ {
+				if data[i] == '\\' {
+					i++
+				}
+			}
+		default:
+			for i+1 < len(data) && data[i+1] != ',' && data[i+1] != ']' && data[i+1] != '}' {
+				i++
+			}
+		}
+		values++
+		if values > limit {
+			return false
+		}
+	}
+	return true
 }
 
 func readChildren(data []byte, root *Transaction, rules privacy.Settings, count int) []Span {
@@ -145,7 +177,13 @@ func (w wireSpan) normalize(root *Transaction, rules privacy.Settings) (Span, bo
 	}
 	s.Op = cmp.Or(spanText(rules, "op", w.Op, 128), "default")
 	name := rules.Text("name", w.Name)
-	description := cmp.Or(w.Description, attr("db.query.text", "db.statement"), name)
+	query := attr("db.query.text", "db.statement")
+	description := cmp.Or(w.Description, query, name)
+	if query != "" && system == "" {
+		// A query attribute must never fall through to the generic name
+		// scrubber, even if the SDK omitted the database operation.
+		system = "unknown"
+	}
 	if w.Description == "" && attr("sentry.origin") == "manual" {
 		description = name
 	}
@@ -170,7 +208,7 @@ func (w wireSpan) normalize(root *Transaction, rules privacy.Settings) (Span, bo
 	if w.Root {
 		s.SegmentID = s.SpanID
 		s.Name = cmp.Or(attr("sentry.segment.name"), name, "<unlabeled transaction>")
-		if strings.HasPrefix(s.Op, "db") || strings.HasPrefix(s.Op, "cache") || sqlStart.MatchString(s.Name) {
+		if system != "" || s.Category == "db" || s.Category == "cache" || sqlStart.MatchString(s.Name) {
 			s.Name = s.Description
 		}
 		s.Name = transactionName(spanText(rules, "transaction", s.Name, 200), attr("sentry.segment.name.source"))
