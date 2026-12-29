@@ -87,7 +87,7 @@ The current behavior of Sentry decides how each feature behaves. Where it differ
 
 | Feature | Status | Test |
 | --- | --- | --- |
-| Receive transactions and spans | in progress | [performance](../e2e/tests/performance.spec.ts) |
+| Receive transactions and spans | published | [performance](../e2e/tests/performance.spec.ts), [spans](../e2e/tests/spans.spec.ts) |
 | Transaction groups with duration statistics | pending | |
 | Transaction and trace detail | pending | |
 | Duration trend, slow queries, and N+1 queries | pending | |
