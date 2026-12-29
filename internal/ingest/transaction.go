@@ -17,12 +17,13 @@ type observation struct {
 	spans   []events.Span
 	result  chan error
 	refusal error
+	sampled bool
 }
 
-func (s *Service) transaction(ctx context.Context, project destination, event item, envelope string) (string, error) {
-	p := observation{project: project, result: make(chan error, 1)}
-	if !project.monthly {
-		p.project.key = 0
+func (s *Service) transaction(ctx context.Context, project destination, data []byte, envelope string, sampled bool) (string, error) {
+	t, ok := events.ReadTransaction(data, project.rules)
+	if !ok {
+		return "", errEvent
 	}
 	var spans []events.Span
 	if event.kind == "span" {
@@ -68,6 +69,17 @@ func (s *Service) transaction(ctx context.Context, project destination, event it
 	if len(p.spans) == 0 {
 		return envelope, nil
 	}
+	id, ok := parseID(t.EventID)
+	if !ok {
+		id, ok = parseID(envelope)
+	}
+	if !ok {
+		// Older clients can omit the event ID. A root span still identifies
+		// the same operation on every delivery.
+		digest := sha256.Sum256(append(t.TraceID[:], t.SpanID...))
+		copy(id[:], digest[:])
+	}
+	p := observation{project: project, id: id, data: t, sampled: sampled, result: make(chan error, 1)}
 	select {
 	case s.queue <- p:
 	case <-ctx.Done():
@@ -150,8 +162,10 @@ func (s *Service) commitTransactions(batch []observation) {
 		select distinct (uuid_hash(id) & 2047) n from unnest($1::uuid[]) id order by 1) ordered`, traces)
 	for i := 0; i < len(batch); {
 		p := &batch[i]
-		n := independentTransactions(batch[i:])
-		p.queue(&writes, batch[i:i+n]).Query(func(rows pgx.Rows) error {
+		t := p.data
+		writes.Queue(`select * from store_transaction($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15)`,
+			p.project.id, p.project.key, p.id, t.TraceID, t.SpanID, t.ParentID, t.Started, t.Duration, t.Name, t.Op,
+			t.Method, t.Status, t.Environment, t.Release, p.sampled).Query(func(rows pgx.Rows) error {
 				p.refusal = nil
 				if rows.Next() {
 					var limit events.Limit

@@ -163,19 +163,22 @@ func DeleteTransactions(ctx context.Context, db schedule.DB, days int) error {
 	if err := dropExpired(ctx, db, "transactions", days); err != nil {
 		return err
 	}
-	if err := dropExpired(ctx, db, "spans", days); err != nil {
-		return err
-	}
-	// Remove lookup rows only after dropping their partitions. A crash
-	// between these steps leaves a harmless extra lookup until the next run.
-	for {
-		tag, err := db.Exec(ctx, `delete from span_days where ctid = any(array(
-			select ctid from span_days where day < (now() at time zone 'utc')::date - $1::int
-			limit 10000 for update skip locked))`, days)
-		if err != nil || tag.RowsAffected() == 0 {
+	// Recheck after locking: a writer can commit between the search and
+	// the lock. Writers hold a key share lock until the observation commits.
+	return pgx.BeginFunc(ctx, db, func(tx pgx.Tx) error {
+		rows, err := tx.Query(ctx, `select id from transaction_groups g where not exists
+			(select from transactions where group_id=g.id) limit 1024 for update skip locked`)
+		if err != nil {
 			return err
 		}
-	}
+		ids, err := pgx.CollectRows(rows, pgx.RowTo[int64])
+		if err != nil || len(ids) == 0 {
+			return err
+		}
+		_, err = tx.Exec(ctx, `delete from transaction_groups g where id=any($1) and not exists
+			(select from transactions where group_id=g.id)`, ids)
+		return err
+	})
 }
 
 func dropExpired(ctx context.Context, db schedule.DB, table string, days int) error {

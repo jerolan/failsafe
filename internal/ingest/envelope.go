@@ -6,12 +6,14 @@ import (
 	"errors"
 	"io"
 	"net/url"
+	"strconv"
 )
 
 // header is the first line of an envelope, which is a request with several
 // items. See https://develop.sentry.dev/sdk/foundations/transport/envelopes/.
 type header struct {
 	EventID string
+	Sampled bool
 	// Key is from the DSN. Proxies that forward envelopes can leave out the
 	// other places.
 	Key string
@@ -28,11 +30,23 @@ func readHeader(b *body) (header, error) {
 	var fields struct {
 		EventID any `json:"event_id"`
 		DSN     any `json:"dsn"`
+		Trace   any `json:"trace"`
 	}
 	if !object(text) || json.Unmarshal(text, &fields) != nil {
 		return header{}, errEnvelope
 	}
 	var result header
+	// Relay's dynamic sampling context reports the SDK rate as a string.
+	// Ignore malformed optional metadata without rejecting the envelope.
+	if trace, ok := fields.Trace.(map[string]any); ok {
+		rate, numeric := trace["sample_rate"].(float64)
+		if text, ok := trace["sample_rate"].(string); ok {
+			var parseErr error
+			rate, parseErr = strconv.ParseFloat(text, 64)
+			numeric = parseErr == nil
+		}
+		result.Sampled = numeric && rate >= 0 && rate < 1
+	}
 	result.EventID, _ = fields.EventID.(string)
 	address, _ := fields.DSN.(string)
 	if dsn, err := url.Parse(address); err == nil {

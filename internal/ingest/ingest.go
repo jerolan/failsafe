@@ -73,6 +73,7 @@ type upload struct {
 	project destination
 	id      string
 	events  []item
+	sampled bool
 }
 
 // receiver reads a request. The project is 0 if its address and its headers
@@ -270,7 +271,7 @@ func (s *Service) envelope(r *http.Request, b *body, project destination) (uploa
 		}
 	}
 	events, err := readEvents(b)
-	return upload{project: project, id: first.EventID, events: events}, err
+	return upload{project: project, id: first.EventID, sampled: first.Sampled, events: events}, err
 }
 
 // legacy is the older endpoint. Its body is one event.
@@ -334,7 +335,7 @@ func (s *Service) save(ctx context.Context, sent upload) (string, error) {
 		if event.kind != "transaction" && event.kind != "span" {
 			continue
 		}
-		added, err := s.transaction(ctx, sent.project, event, sent.id)
+		added, err := s.transaction(ctx, sent.project, event.data, sent.id, sent.sampled)
 		if err != nil {
 			if errors.Is(err, errEvent) && len(sent.events) > 1 {
 				continue
