@@ -23,3 +23,14 @@ All 12,524 events were accepted, stored, and counted. The limits, set before the
 ## Mixed workload target
 
 Run `e2e/load.ts` with one transaction alongside each error at every rate above, including the 500 errors/s burst (1,000 requests/s total). Check the same p99 limits independently for both categories and include Performance in the page reads. Every scheduled request must succeed. Stored transaction counts must match the number sent, independently of SDK sampling.
+
+On 2026-12-29, the mixed run on the same size host and containers passed with 3,000,001 errors already stored. The first attempt, committing each transaction separately, reached a transaction p99 of 19,032 ms during the burst. The independent writer now commits up to 128 waiting observations together. It adds no timer to a quiet project.
+
+| Phase | Errors and transactions per second, each | Error p99 | Transaction p99 | Existing pages p95 | Performance p95 |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| Average | 0.4 | 274 ms | 26 ms | 90 ms | 7 ms |
+| Peak | 50 | 95 ms | 71 ms | 108 ms | 7 ms |
+| Burst | 500 | 381 ms | 176 ms | 274 ms | 13 ms |
+| Recovery | 50 | 82 ms | 76 ms | 108 ms | 14 ms |
+
+The server stored 12,524 errors and 12,524 transactions. The Performance measurement covers the incoming transactions only. It does not measure group statistics over a month of history.
