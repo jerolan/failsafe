@@ -80,7 +80,7 @@ func deleteBatch(ctx context.Context, tx pgx.Tx) error {
 			(select project_id,event_id,day from transactions where project_id=$1 limit 1024)`,
 		`delete from transaction_receipts where project_id=$1 and event_id in
 			(select event_id from transaction_receipts where project_id=$1 limit 1024)`,
-		// The group's exact duration arrays cascade with it.
+		`delete from transaction_days where ctid in (select ctid from transaction_days where project_id=$1 limit 64)`,
 		`delete from transaction_groups where id in (select id from transaction_groups where project_id=$1 limit 512)`,
 		`delete from feedback where id in (select id from feedback where project_id=$1 limit 512)`,
 		`delete from project_subscriptions where project_id=$1 and user_id in (select user_id from project_subscriptions where project_id=$1 limit 256)`,

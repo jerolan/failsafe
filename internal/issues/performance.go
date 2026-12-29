@@ -55,7 +55,8 @@ func (s *Service) performance(w http.ResponseWriter, r *http.Request) error {
 		from `+identity.Projects(ctx)+` p cross join lateral (
 			select * from transactions t where t.project_id=p.id and ($3='' or t.environment=$3)
 			and ($4='' or t.op=$4) and ($5='' or t.status=$5) and ($6='' or strpos(lower(t.name),lower($6))>0)
-			and t.started_at >= $8 and t.started_at < $9 and ($10::bigint=0 or t.group_id=$10)
+			and t.started_at >= $8 and t.started_at < $9 and ($10::bigint=0 or t.group_id=$10 or (t.group_id is null and exists (
+				select from transaction_groups g where g.id=$10 and (g.project_id,g.name,g.op,g.method)=(t.project_id,t.name,t.op,t.method))))
 			order by `+order+`,t.event_id limit $7::bigint+51
 		) t where p.organization_id=$1 and ($2='' or p.slug=$2)
 		order by `+order+`,t.project_id,t.event_id limit 51 offset $7`, identity.From(ctx).Organization.ID,

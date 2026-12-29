@@ -163,9 +163,29 @@ func DeleteTransactions(ctx context.Context, db schedule.DB, days int) error {
 	if err := dropExpired(ctx, db, "transactions", days); err != nil {
 		return err
 	}
+	// Older receivers drop partitions without touching the packs. Also
+	// finish the published receiver's retry index one day per commit.
+	if _, err := db.Exec(ctx, `delete from transaction_days where day in (
+		select d from (select distinct day as d from transaction_days) dates
+		where to_regclass('transactions_' || to_char(d,'YYYYMMDD')) is null)`); err != nil {
+		return err
+	}
+	rows, err := db.Query(ctx, `select day from transaction_backfill order by day`)
+	if err != nil {
+		return err
+	}
+	pending, err := pgx.CollectRows(rows, pgx.RowTo[time.Time])
+	if err != nil {
+		return err
+	}
+	for _, day := range pending {
+		if _, err := db.Exec(ctx, `select index_transaction_day($1)`, day); err != nil {
+			return err
+		}
+	}
 	// Materialize only closed days. Reads fall back to individual rows
 	// while a day is missing or an interval cuts through it.
-	rows, err := db.Query(ctx, `select distinct day from transaction_receipts
+	rows, err = db.Query(ctx, `select distinct day from transaction_receipts
 		where day < (now() at time zone 'UTC')::date and day >= (now() at time zone 'UTC')::date - $1::int
 		except select day from transaction_days`, days)
 	if err != nil {
@@ -198,7 +218,7 @@ func DeleteTransactions(ctx context.Context, db schedule.DB, days int) error {
 	// the lock. Writers hold a key share lock until the observation commits.
 	return pgx.BeginFunc(ctx, db, func(tx pgx.Tx) error {
 		rows, err := tx.Query(ctx, `select id from transaction_groups g where not exists
-			(select from transactions where group_id=g.id) limit 1024 for update skip locked`)
+			(select from transaction_receipts where group_id=g.id) limit 1024 for update skip locked`)
 		if err != nil {
 			return err
 		}
@@ -207,7 +227,7 @@ func DeleteTransactions(ctx context.Context, db schedule.DB, days int) error {
 			return err
 		}
 		_, err = tx.Exec(ctx, `delete from transaction_groups g where id=any($1) and not exists
-			(select from transactions where group_id=g.id)`, ids)
+			(select from transaction_receipts where group_id=g.id)`, ids)
 		return err
 	})
 }
