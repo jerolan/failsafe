@@ -210,7 +210,7 @@ func DeleteTransactions(ctx context.Context, db schedule.DB, days int) error {
 		tag, err := db.Exec(ctx, `with pending as (
 			delete from trace_backfill where day=(select day from trace_backfill order by day limit 1 for update skip locked) returning day
 		), added as (
-			insert into trace_links select trace_id,false,project_id,event_id,day,received_at from transactions
+			insert into trace_links select trace_id,false,project_id,event_id,day,received_at,started_at from transactions
 			where day=(select day from pending) on conflict do nothing
 		) select day from pending`)
 		if err != nil {

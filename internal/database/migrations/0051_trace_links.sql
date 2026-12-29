@@ -7,6 +7,7 @@ create table trace_links (
     event_id uuid not null,
     day date not null,
     received_at timestamptz not null,
+    event_time timestamptz not null,
     primary key(trace_id,is_error,project_id,day,event_id)
 );
 create index on trace_links(day);
@@ -15,7 +16,7 @@ create index on trace_links(project_id);
 -- Old receivers also write transactions during a rolling upgrade.
 create function link_transaction() returns trigger language plpgsql as $$
 begin
-    insert into trace_links values(new.trace_id,false,new.project_id,new.event_id,new.day,new.received_at)
+    insert into trace_links values(new.trace_id,false,new.project_id,new.event_id,new.day,new.received_at,new.started_at)
         on conflict do nothing;
     return null;
 end $$;
