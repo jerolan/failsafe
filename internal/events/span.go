@@ -16,6 +16,7 @@ import (
 type Span struct {
 	Transaction
 	SegmentID []byte
+	Filtered bool
 	Category, Description string
 	Group []byte
 }
@@ -141,6 +142,7 @@ func (w wireSpan) normalize(root *Transaction, rules privacy.Settings) (Span, bo
 		if w.Status == "" || w.Name == "" {
 			return Span{}, false
 		}
+		s.Filtered = rules.FilterHealthChecks && healthCheck.MatchString(attr("sentry.segment.name"))
 		if id := attr("sentry.segment.id"); id != "" {
 			s.SegmentID = spanID(id)
 			if s.SegmentID == nil {
@@ -240,7 +242,16 @@ func (s *Span) setGroup(text, system, category string, rules privacy.Settings) {
 	if strings.EqualFold(system, "redis") {
 		op = "cache"
 	}
-	s.Description = spanDescription(op, text, rules)
-	digest := md5.Sum([]byte(s.Description))
+	full := spanDescription(op, text, system, rules)
+	digest := md5.Sum([]byte(full))
+	// Keep the table and predicates visible when an ORM selects every field.
+	// The group still distinguishes the full projections.
+	if len(full) > 200 && strings.HasPrefix(full, "SELECT ") {
+		if i := strings.Index(full, " FROM "); i > 100 {
+			full = "SELECT .." + full[i:]
+		}
+	}
+	chars := []rune(full)
+	s.Description = string(chars[:min(200, len(chars))])
 	s.Group = digest[:8]
 }

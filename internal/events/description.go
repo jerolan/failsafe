@@ -9,47 +9,9 @@ import (
 	"github.com/jerolan/failsafe/internal/privacy"
 )
 
-var (
-	sqlStart = regexp.MustCompile(`(?i)^\s*(select|update|insert|delete|with|replace|merge|call|create|alter|drop|truncate|begin|commit|rollback|explain|show|set)\b`)
-	sqlToken = regexp.MustCompile("(?i)^(?:\\s+|--[^\\n]*|/\\*(?s:.*?)\\*/|[ebnx]?'(?:''|[^'])*'|\"(?:\"\"|[^\"])*\"|`[^`]*`|\\$[0-9]+|:[a-z_]\\w*|0x[0-9a-f]+|(?:[0-9]+\\.?[0-9]*|\\.[0-9]+)(?:e[+-]?[0-9]+)?|[a-z_]\\w*|<>|!=|<=|>=|::|[-+*/%=<>(),.;?])")
-	placeholders = regexp.MustCompile(`\( \?(?: , \?)* \)`)
-	assetID = regexp.MustCompile(`(?i)[a-f0-9]{8,}|[0-9]{2,}`)
-)
+var assetID = regexp.MustCompile(`(?i)[a-f0-9]{8,}|[0-9]{2,}`)
 
-// Do not try to salvage fragments after an unrecognized token. In particular
-// an unterminated literal or dialect-specific quoting can hide arbitrary text.
-func sqlDescription(text string) string {
-	if !sqlStart.MatchString(text) || strings.Contains(text, `\`) || strings.Contains(text, "/*") || strings.Contains(text, "$$") {
-		return "*"
-	}
-	var tokens []string
-	for text != "" {
-		word := sqlToken.FindString(text)
-		if word == "" || len(tokens) > 4096 {
-			return "*"
-		}
-		text = text[len(word):]
-		if strings.TrimSpace(word) == "" || strings.HasPrefix(word, "--") {
-			continue
-		}
-		upper := strings.ToUpper(word)
-		switch {
-		case strings.ContainsAny(word, "'\"`$") || word[0] >= '0' && word[0] <= '9' || word[0] == '.' && len(word)>1 || word[0] == ':' && word != "::" || upper == "NULL" || upper == "TRUE" || upper == "FALSE":
-			word = "?"
-		case sqlStart.MatchString(word):
-			word = upper
-		default:
-			switch upper {
-			case "FROM", "WHERE", "IN", "AND", "OR", "INTO", "VALUES", "JOIN", "ON", "LIMIT", "OFFSET", "AS", "BY", "ORDER", "GROUP":
-				word = upper
-			}
-		}
-		tokens = append(tokens, word)
-	}
-	return placeholders.ReplaceAllString(strings.Join(tokens, " "), "(?)")
-}
-
-func spanDescription(op, text string, rules privacy.Settings) string {
+func spanDescription(op, text, system string, rules privacy.Settings) string {
 	text = strings.TrimSpace(text)
 	prefix, _, _ := strings.Cut(op, ".")
 	result := "*"
@@ -64,7 +26,7 @@ func spanDescription(op, text string, rules privacy.Settings) string {
 			}
 		}
 	case prefix == "db" || sqlStart.MatchString(text):
-		result = sqlDescription(text)
+		result = sqlDescription(text, system)
 	case prefix == "http" || prefix == "resource":
 		method := ""
 		if prefix == "http" {
@@ -97,7 +59,7 @@ func spanDescription(op, text string, rules privacy.Settings) string {
 		result, _, _ = strings.Cut(text, "?")
 		result, _, _ = strings.Cut(result, "#")
 	}
-	return spanText(rules, "description", result, 200)
+	return rules.Text("description", strings.ReplaceAll(strings.ToValidUTF8(result, ""), "\x00", ""))
 }
 
 func spanHost(host string) string {

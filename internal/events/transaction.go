@@ -42,6 +42,7 @@ func ReadTransaction(data []byte, rules privacy.Settings) (Transaction, []Span, 
 		Info        struct{ Source string } `json:"transaction_info"`
 		Contexts    struct {
 			Trace struct {
+				Data json.RawMessage
 				TraceID  string `json:"trace_id"`
 				SpanID   string `json:"span_id"`
 				ParentID string `json:"parent_span_id"`
@@ -77,7 +78,18 @@ func ReadTransaction(data []byte, rules privacy.Settings) (Transaction, []Span, 
 		Environment: clean("environment", input.Environment, 64), Release: clean("release", string(input.Release), 200),
 	}
 	root := Span{Transaction: t, SegmentID: span}
-	root.setGroup(t.Name, "", "", rules)
+	description := t.Name
+	if strings.HasPrefix(strings.ToLower(t.Op), "db") || sqlStart.MatchString(input.Name) {
+		description = rules.Text("transaction", input.Name)
+	}
+	var db struct {
+		System string `json:"db.system"`
+		Name string `json:"db.system.name"`
+	}
+	if len(trace.Data) != 0 {
+		_ = json.Unmarshal(trace.Data, &db)
+	}
+	root.setGroup(description, cmp.Or(db.Name, db.System), "", rules)
 	if root.Category == "db" || root.Category == "cache" || sqlStart.MatchString(t.Name) {
 		t.Name, root.Name = root.Description, root.Description
 	}
