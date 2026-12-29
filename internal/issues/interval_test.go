@@ -17,3 +17,15 @@ func FuzzTransactionInterval(f *testing.F) {
 		}
 	})
 }
+
+func FuzzTransactionSamples(f *testing.F) {
+	f.Add(make([]byte, 25))
+	f.Add([]byte("incomplete"))
+	f.Fuzz(func(t *testing.T, data []byte) {
+		g := new(transactionGroup)
+		err := readSamples(map[int64]*transactionGroup{0: g}, data, "ok", -1, 1)
+		if (err == nil) != (len(data)%25 == 0) || len(g.durations) > len(data)/25 {
+			t.Fatal("invalid record boundary")
+		}
+	})
+}

@@ -22,6 +22,6 @@ With an `event:read` bearer token, request `GET /api/0/organizations/{org}/trans
 
 ## How the monthly view stays exact
 
-Hourly maintenance packs each completed UTC receipt day into one array of durations per group, with the earliest and latest start, failure count and sampling flag. If the requested interval covers every start in a pack, PostgreSQL can read the array instead of fetching individual rows. It computes percentiles across the combined durations. A partial day, a missing pack, or an environment or status filter uses individual rows. A write crossing midnight invalidates the affected pack. Expiring a receipt partition removes its packs in the same transaction.
+Hourly maintenance packs each completed UTC receipt day by project, environment and status. Each observation keeps its group ID, start time, duration and sampling flag. The server reads each day once, selects the requested start times and interpolates percentiles across all matching durations. Open or missing days use individual rows. A write crossing midnight invalidates the affected day. Maintenance also removes packs left behind by older receivers.
 
-`e2e/load.ts` exercises the 30-day view with one million transactions in 200 groups alongside error and transaction ingestion. It measures the HTTP response including the body and requires p95 below one second in each phase. It also checks the individual list and the existing issue pages.
+`e2e/load.ts` exercises the 30-day view with one million transactions in 5,000 groups alongside error and transaction ingestion. It measures the HTTP response including the body and requires p95 below one second in each phase. It also checks the individual list and the existing issue pages.

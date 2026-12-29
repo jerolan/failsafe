@@ -231,14 +231,81 @@ test("exact group statistics over a half-open interval", async ({ server, page, 
     end $$;
     update transactions set day=current_date-1 where started_at >= '${iso(0)}' and started_at < '${iso(4)}';
     select pack_transaction_day(current_date-1)`);
-  expect(await database.sql(`select cardinality(durations) from transaction_days where group_id=${group.id}`)).toBe("4");
+  expect(await database.sql(`select sum(octet_length(samples)/25) from transaction_days where project_id=${group.project}`)).toBe("6");
   expect(await (await fetch(`${url}${group.id}/?${range}`, { headers })).json()).toEqual(group);
   expect(await (await fetch(`${url}${group.id}/?start=${iso(1)}&end=${iso(4)}`, { headers })).json()).toMatchObject({ count: 3, p50: 250, sampled: false, errorCount: 1 });
   expect(await (await fetch(`${url}${group.id}/?${range}&status=cancelled`, { headers })).json()).toMatchObject({ count: 1, p50: 125, errorCount: 0 });
   await page.goto(`${server.url}/organizations/acme/performance?${range}&project=${shop.slug}`);
   await expect(page.getByText(/SDK sampling/)).toBeVisible();
   await expect(page.locator("tbody tr")).toHaveCount(3);
-  await page.getByRole("link", { name: "Checkout", exact: true }).first().click();
+  await page.setViewportSize({ width: 360, height: 760 });
+  await page.emulateMedia({ colorScheme: "dark" });
+  const titles = page.getByRole("link", { name: "Checkout", exact: true });
+  await expect(titles).toHaveCount(3);
+  const left = await titles.evaluateAll(links => links.map(link => link.getBoundingClientRect().left));
+  expect(new Set(left).size).toBe(1);
+  const http = page.getByRole("row").filter({ hasText: "http.server" });
+  await expect(http.filter({ hasText: "POST" })).toHaveCount(1);
+  await http.filter({ hasText: "GET" }).getByRole("link", { name: "Checkout" }).click();
   await page.reload();
   await expect(page.locator("tbody tr")).toHaveCount(values.length);
+});
+
+test("published and upgraded receivers recognize each other's transaction retries", async ({ database }) => {
+  // The last version before transaction groups.
+  const old = await Server.start(database, { image: "ghcr.io/jerolan/failsafe:b1e1584eac05c353dacdf01ffec24dae013dfe2b" });
+  const session = await setUp(old);
+  const project = await createProject(old, session);
+  const before = transaction("Checkout", 0.125);
+  const legacy = transaction("Checkout", 0.25);
+  const fresh = transaction("Checkout", 0.375);
+  const send = async (receiver: Server, body: string) => expect((await post(dsnFor(project, receiver), body)).status).toBe(200);
+  await send(old, before);
+  const current = await Server.start(database);
+  await send(old, legacy);
+  await send(current, fresh);
+  await send(current, before);
+  await send(current, legacy);
+  await send(old, fresh);
+  for (const receiver of [old, current]) {
+    const list = await fetch(`${receiver.url}/internal/performance?project=${project.slug}`, { headers: session });
+    expect(await list.json()).toHaveLength(3);
+  }
+  const groups = await fetch(`${current.url}/internal/performance?view=groups`, { headers: session });
+  expect(await groups.json()).toMatchObject([{ transaction: "Checkout", count: 3, p50: 250, avgDuration: 250, sampled: false }]);
+});
+
+test("maintenance removes packs orphaned by a published receiver", async ({ database, server }) => {
+  const session = await setUp(server);
+  const project = await createProject(server, session);
+  expect((await post(dsnFor(project, server), transaction("Before cleanup"))).status).toBe(200);
+  await server.kill();
+  await database.sql(`do $$ declare d date := current_date-31; begin
+    execute format('create table transactions_%s partition of transactions for values from (%L) to (%L)',to_char(d,'YYYYMMDD'),d,d+1);
+    update transactions set day=d;
+    update transaction_receipts set day=d;
+    perform pack_transaction_day(d);
+    execute format('drop table transactions_%s',to_char(d,'YYYYMMDD'));
+    end $$`);
+  expect(await database.sql("select count(*) from transaction_days")).toBe("1");
+  await server.restart();
+  await expect.poll(() => database.sql("select count(*) from transaction_days")).toBe("0");
+  await expect.poll(() => database.sql("select count(*) from transaction_receipts")).toBe("0");
+});
+
+test("a batch of roots resolves repeated keys and retains sampling per root", async ({ server, database }) => {
+  const session = await setUp(server);
+  const project = await createProject(server, session);
+  const ids = [newId(), newId(), newId()];
+  // The span writer can submit several admitted roots from a single batch.
+  await database.sql(`select store_transaction_roots(1,array[${ids.map((id, i) =>
+    `row('${id}',gen_random_uuid(),int8send(${i}),null,now()-interval '1 second',${100+i},'Checkout','http.server','${i === 2 ? "POST" : "GET"}','ok','prod','',${i === 1})::transaction_root`).join(",")}])`);
+  const list = async () => (await fetch(`${server.url}/internal/performance?view=groups&sort=-count`, { headers: session })).json();
+  const expected = [{ method: "GET", count: 2, sampled: true, avgDuration: 100.5 }, { method: "POST", count: 1, sampled: false, avgDuration: 102 }];
+  expect(await list()).toMatchObject(expected);
+  for (const id of ids) {
+    const retry = transaction("Checkout").replaceAll(/"event_id":"[a-f0-9]+"/g, `"event_id":"${id}"`);
+    expect((await post(dsnFor(project, server), retry)).status).toBe(200);
+  }
+  expect(await list()).toMatchObject(expected);
 });
