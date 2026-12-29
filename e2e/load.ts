@@ -1,11 +1,11 @@
 // Load test at the target volume: 1 million events per month, with peaks. It
-// needs about 6 GB of disk and 15 minutes.
+// needs about 8 GB of disk and 15 minutes.
 //
 //   FAILSAFE_IMAGE=ghcr.io/jerolan/failsafe:main node load.ts
 //
 // PostgreSQL writes to a real disk with its default settings. Each container
 // gets one CPU: PostgreSQL has 1 GB of memory, and Failsafe has 512 MB. The
-// database starts with 3 million events and a million transactions in 5,000 groups.
+// database starts with 3 million events, 3,303,300 spans over 33 days and a million transactions in 5,000 groups.
 // Their payloads are small, so the size on disk is measured with new events.
 import { seedSpans } from "./span-history.ts";
 import { randomBytes } from "node:crypto";
@@ -83,6 +83,7 @@ async function measure() {
   // Run the same closed-day compaction as hourly maintenance.
   await database.sql("select pack_transaction_day(current_date-n) from generate_series(1,30) n");
   if (Number(await database.sql("select count(*) from transactions")) !== seededTransactions) throw Error("Missing transaction history");
+  await seedSpans(database);
   await database.sql("vacuum analyze");
   await database.sql("checkpoint"); // The seeded data is on disk before the test.
   const base = Number(await database.sql("select count(*) from events"));
