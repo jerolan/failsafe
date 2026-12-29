@@ -17,6 +17,12 @@ create table transactions (
     release text not null,
     primary key(project_id,event_id,day)
 ) partition by range(day);
+create index on transactions(started_at);
+
+-- Health checks are noise in every project, including those that exist.
+update projects set privacy=privacy||'{"filterHealthChecks":true}';
+alter table projects alter column privacy set default
+    '{"filterHealthChecks":true,"dataScrubber":true,"dataScrubberDefaults":true,"sensitiveFields":[],"safeFields":[],"scrubIPAddresses":false,"scrubEmails":false}';
 
 -- The same configured ceilings apply independently to each category.
 -- Keep transaction writers off the row that admits errors. A trigger also

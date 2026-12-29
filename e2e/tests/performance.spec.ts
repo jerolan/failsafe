@@ -91,7 +91,7 @@ test("filter before admission, scrub stored fields and account by category", asy
   const project = await createProject(server, session);
   const dsn = dsnFor(project, server);
   const put = (path: string, body: unknown) => fetch(server.url + "/internal/" + path, { method: "PUT", headers: session, body: JSON.stringify(body) });
-  expect((await put(`projects/${project.slug}`, { filterHealthChecks: true, scrubEmails: true, scrubIPAddresses: true, sensitiveFields: ["environment"] })).ok).toBe(true);
+  expect((await put(`projects/${project.slug}`, { scrubEmails: true, scrubIPAddresses: true, sensitiveFields: ["environment"] })).ok).toBe(true);
   expect((await put("limits", { monthly: 1, shares: {} })).ok).toBe(true);
   expect((await post(dsn, transaction("GET /healthz"))).status).toBe(200);
   expect((await post(dsn, transaction("notify ana@example.org at 192.0.2.1"))).status).toBe(200);
@@ -105,6 +105,19 @@ test("filter before admission, scrub stored fields and account by category", asy
   await expect.poll(async () => (await fetch(`${server.url}/internal/usage`, { headers: session })).json()).toMatchObject([{
     accepted: 1, transactions: 1, discardedTransactions: 5, filteredTransactions: 1, refusedTransactions: 1, refused: 0,
   }]);
+});
+
+test("health checks are ignored until the project asks to keep them", async ({ server }) => {
+  const session = await setUp(server);
+  const project = await createProject(server, session);
+  const dsn = dsnFor(project, server);
+  const names = async () => (await (await fetch(`${server.url}/internal/performance?sort=oldest`, { headers: session })).json()).map((t: { name: string }) => t.name);
+  expect((await post(dsn, transaction("GET /healthz"))).status).toBe(200);
+  expect((await post(dsn, transaction("GET /orders"))).status).toBe(200);
+  expect(await names()).toEqual(["GET /orders"]);
+  expect((await fetch(`${server.url}/internal/projects/${project.slug}`, { method: "PUT", headers: session, body: JSON.stringify({ filterHealthChecks: false }) })).ok).toBe(true);
+  expect((await post(dsn, transaction("GET /healthz"))).status).toBe(200);
+  expect(await names()).toEqual(["GET /orders", "GET /healthz"]);
 });
 
 test("a blocked transaction writer cannot hold up an error", async ({ server, database }) => {

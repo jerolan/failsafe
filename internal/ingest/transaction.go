@@ -118,8 +118,9 @@ func (s *Service) commitTransactions(batch []observation) {
 			})
 	}
 	err := s.db.SendBatch(ctx, &writes).Close()
-	if err != nil && len(batch) > 1 {
-		// A deleted key must not reject unrelated projects.
+	if err != nil && len(batch) > 1 && ctx.Err() == nil {
+		// A deleted key must not reject unrelated projects. After a timeout,
+		// one at a time would only keep the next senders waiting longer.
 		for i := range batch {
 			s.commitTransactions(batch[i : i+1])
 		}

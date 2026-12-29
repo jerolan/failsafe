@@ -8,6 +8,6 @@ Durations are milliseconds from the SDK start and end timestamps. Hover over a r
 
 ## Privacy and retention
 
-Only the transaction summary and linking IDs are stored. Failsafe discards the raw request, client IP, user and spans. Project scrubbing applies to the summary before storage. URL names lose query strings and fragments, and variable identifiers become `*`. Prefer route templates for names. In project privacy settings, enable **Ignore health check transactions** to drop common probes such as `/healthz` and `/ready` before they use quota.
+Only the transaction summary and linking IDs are stored. Failsafe discards the raw request, client IP, user and spans. Project scrubbing applies to the summary before storage. URL names lose query strings and fragments, and variable identifiers become `*`. Prefer route templates for names. Common probes such as `/healthz` and `/ready` are dropped before they use quota. To keep them, clear **Ignore health check transactions** in the project privacy settings.
 
 The server commits a row before it acknowledges a stored transaction. It expires complete UTC receipt days at startup and hourly. `PERFORMANCE_RETENTION_DAYS` defaults to 30 and cannot extend `RETENTION_DAYS`. Project deletion also deletes transactions. During a rolling upgrade, only new receivers store transactions. Route tracing traffic to new replicas before enabling tracing.
