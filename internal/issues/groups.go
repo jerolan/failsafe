@@ -69,7 +69,7 @@ func (s *Service) transactionGroups(w http.ResponseWriter, r *http.Request) erro
 		}
 		offset = int(page) * size
 	}
-	rows, err := s.db.Query(ctx, groupQuery(identity.Projects(ctx), order), identity.From(ctx).Organization.ID,
+	rows, err := s.db.Query(ctx, groupQuery(identity.Projects(ctx), order, q.Get("status") != "" || q.Get("environment") != ""), identity.From(ctx).Organization.ID,
 		projects, slug, group, name, q.Get("op"), start, end, q.Get("status"), q.Get("environment"), size+1, offset)
 	if err != nil {
 		return err
@@ -101,19 +101,43 @@ func (s *Service) transactionGroups(w http.ResponseWriter, r *http.Request) erro
 
 // A single ordered aggregate interpolates all four percentiles. Restrict
 // the projects first, then read each group's index range independently.
-func groupQuery(projects, order string) string {
-	return `select json_build_object('id',g.id,'project',p.id,'projectName',p.name,'slug',p.slug,
+func groupQuery(projects, order string, filtered bool) string {
+	stats := `with parts as materialized (
+		select coalesce(b.first_seen,r.first_seen) first_seen,coalesce(b.last_seen,r.last_seen) last_seen,
+			coalesce(b.failures,r.failures) failures,coalesce(b.sampled,r.sampled) sampled,
+			coalesce(b.durations,r.durations) durations
+		from days d left join transaction_days b on b.day=d.day and b.group_id=g.id and b.first_seen >= $7 and b.last_seen < $8
+		left join lateral (
+			select min(started_at) first_seen,max(started_at) last_seen,count(*) filter(where failed) failures,
+				bool_or(sampled) sampled,array_agg(duration) durations
+			from transactions where group_id=g.id and day=d.day and started_at >= $7 and started_at < $8
+				and b.group_id is null
+		) r on true
+		where $9::text='' and $10::text=''
+	)
+	select * from (select min(first_seen) first_seen,max(last_seen) last_seen,
+		sum(failures) failures,bool_or(sampled) sampled from parts) totals
+	cross join (select count(*) n,avg(v) average,
+		percentile_cont(array[0.5,0.75,0.95,0.99]) within group(order by v) pct
+		from parts,unnest(durations) v) distribution`
+	if filtered {
+		stats = `select count(*) n,avg(duration) average,min(started_at) first_seen,max(started_at) last_seen,
+			percentile_cont(array[0.5,0.75,0.95,0.99]) within group(order by duration) pct,
+			count(*) filter (where failed) failures,bool_or(sampled) sampled
+			from transactions where group_id=g.id and started_at >= $7 and started_at < $8
+			and ($9='' or status=$9) and ($10='' or environment=$10)`
+	}
+	return `with days as materialized (
+		select to_date(right(c.relname,8),'YYYYMMDD') as day from pg_inherits i join pg_class c on c.oid=i.inhrelid
+		where i.inhparent='transactions'::regclass and c.relname ~ '^transactions_[0-9]{8}$')
+		select json_build_object('id',g.id,'project',p.id,'projectName',p.name,'slug',p.slug,
 		'transaction',g.name,'op',g.op,'method',g.method,'count',n,'avgDuration',average,
 		'p50',pct[1],'p75',pct[2],'p95',pct[3],'p99',pct[4],'errorCount',failures,
 		'errorRate',round(100.0*failures/n,2),'firstSeen',first_seen,'lastSeen',last_seen,
 		'throughput',round(60.0*n/nullif(extract(epoch from last_seen-first_seen),0),2),'sampled',sampled)
 		from ` + projects + ` p join transaction_groups g on g.project_id=p.id
 		cross join lateral (
-			select count(*) n,avg(duration) average,min(started_at) first_seen,max(started_at) last_seen,
-				percentile_cont(array[0.5,0.75,0.95,0.99]) within group(order by duration) pct,
-				count(*) filter (where status not in ('ok','cancelled','unknown')) failures,bool_or(sampled) sampled
-			from transactions where group_id=g.id and started_at >= $7 and started_at < $8
-				and ($9='' or status=$9) and ($10='' or environment=$10)
+` + stats + `
 		) stats
 		where p.organization_id=$1 and ($2::bigint[] is null or p.id=any($2)) and ($3='' or p.slug=$3)
 			and ($4::bigint=0 or g.id=$4) and strpos(lower(g.name),lower($5))>0 and ($6='' or g.op=$6) and n>0

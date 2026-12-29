@@ -163,6 +163,37 @@ func DeleteTransactions(ctx context.Context, db schedule.DB, days int) error {
 	if err := dropExpired(ctx, db, "transactions", days); err != nil {
 		return err
 	}
+	// Materialize only closed days. Reads fall back to individual rows
+	// while a day is missing or an interval cuts through it.
+	rows, err := db.Query(ctx, `select distinct day from transaction_receipts
+		where day < (now() at time zone 'UTC')::date and day >= (now() at time zone 'UTC')::date - $1::int
+		except select day from transaction_days`, days)
+	if err != nil {
+		return err
+	}
+	missing, err := pgx.CollectRows(rows, pgx.RowTo[time.Time])
+	if err != nil {
+		return err
+	}
+	for _, day := range missing {
+		if _, err := db.Exec(ctx, `select pack_transaction_day($1)`, day); err != nil {
+			return err
+		}
+	}
+	// Prune receipts only after the corresponding partitions are gone.
+	// A concurrent retry can refresh the day, so check it again on delete.
+	for {
+		tag, err := db.Exec(ctx, `delete from transaction_receipts where (project_id,event_id,day) in (
+			select project_id,event_id,day from transaction_receipts
+			where day < (now() at time zone 'UTC')::date - $1::int
+			and to_regclass('transactions_' || to_char(day,'YYYYMMDD')) is null limit 4096)`, days)
+		if err != nil {
+			return err
+		}
+		if tag.RowsAffected() < 4096 {
+			break
+		}
+	}
 	// Recheck after locking: a writer can commit between the search and
 	// the lock. Writers hold a key share lock until the observation commits.
 	return pgx.BeginFunc(ctx, db, func(tx pgx.Tx) error {
@@ -196,6 +227,11 @@ func dropExpired(ctx context.Context, db schedule.DB, table string, days int) er
 	}
 	for _, partition := range expired {
 		if err := partitionLock(ctx, db, table, func(tx pgx.Tx) error {
+			if table == "transactions" {
+				if _, err := tx.Exec(ctx, `delete from transaction_days where day=to_date($1,'YYYYMMDD')`, partition[len("transactions_"):]); err != nil {
+					return err
+				}
+			}
 			_, err := tx.Exec(ctx, "drop table if exists "+pgx.Identifier{partition}.Sanitize())
 			return err
 		}); err != nil {
