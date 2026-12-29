@@ -54,7 +54,8 @@ test("charge only fresh spans and keep error capacity", async ({server,database}
   const project = await createProject(server,session);
   const dsn = dsnFor(project,server);
   const key = `${server.url}/internal/projects/${project.slug}/keys/${new URL(dsn).username}`;
-  expect((await fetch(key,{method:"PUT",headers:session,body:JSON.stringify({rateLimit:{count:2,window:86400}})})).ok).toBe(true);
+  expect((await fetch(key,{method:"PUT",headers:session,body:JSON.stringify({rateLimit:{count:1,window:86400}})})).ok).toBe(true);
+  expect((await fetch(`${server.url}/internal/limits`,{method:"PUT",headers:session,body:JSON.stringify({monthly:2,shares:{}})})).ok).toBe(true);
   const end_timestamp = Date.now()/1000;
   const span = {trace_id:newId(),span_id:newId().slice(0,16),name:"GET secret",status:"ok",is_segment:false,start_timestamp:end_timestamp-0.5,end_timestamp,
     attributes:{"sentry.op":{type:"string",value:"cache.get"}}};
@@ -64,7 +65,7 @@ test("charge only fresh spans and keep error capacity", async ({server,database}
   expect((await post(dsn,stream(next))).status).toBe(200);
   const refused = await post(dsn,stream({...span,span_id:newId().slice(0,16)}));
   expect(refused.status).toBe(429);
-  expect(refused.headers.get("x-sentry-rate-limits")).toContain(":span:key:key_quota");
+  expect(refused.headers.get("x-sentry-rate-limits")).toContain(":span:organization:organization_quota");
   expect(await database.sql("select count(*) from spans where description='GET *' and duration=500")).toBe("2");
   expect((await post(dsn,'{}\n{"type":"event"}\n{"message":"still here"}\n')).status).toBe(200);
   await post(dsn,'{}\n{"type":"client_report"}\n{"discarded_events":[{"category":"span","reason":"sample_rate","quantity":4}]}\n');
@@ -119,4 +120,73 @@ test("both formats retain the same scrubbed operation", async ({server,database}
   expect(await database.sql(`select count(*) from spans where status='error' and category='http' and op='http.client' and duration=1000 and segment_id=parent_span_id and description='GET https://*.example.com'`)).toBe("2");
   expect(await database.sql("select count(distinct group_hash) from spans where category='http'")).toBe("1");
   expect(await database.sql("select row_to_json(s) from spans s union all select row_to_json(t) from transactions t")).not.toMatch(/test@example|private/);
+});
+
+function checkout(children: number) {
+  const trace_id = newId(), span_id = newId().slice(0,16), timestamp = Date.now()/1000;
+  const timing = {start_timestamp:timestamp-1, timestamp};
+  return `{}\n{"type":"transaction"}\n${JSON.stringify({event_id:newId(),transaction:"checkout",...timing,
+    contexts:{trace:{trace_id,span_id}},spans:Array.from({length:children},()=>({...timing,trace_id,span_id:newId().slice(0,16),parent_span_id:span_id,op:"db",description:"SELECT id FROM cart"}))})}\n`;
+}
+
+test("a DSN window only charges errors and a span refusal keeps the transaction", async ({server,database}) => {
+  const session = await setUp(server);
+  const project = await createProject(server,session);
+  const dsn = dsnFor(project,server);
+  const put = (path:string,body:unknown) => fetch(`${server.url}/internal/${path}`,{method:"PUT",headers:session,body:JSON.stringify(body)});
+  expect((await put(`projects/${project.slug}/keys/${new URL(dsn).username}`,{rateLimit:{count:1,window:86400}})).ok).toBe(true);
+  expect((await post(dsn,checkout(3))).status).toBe(200);
+  expect(await database.sql("select count(*) from spans")).toBe("4");
+  expect((await put("limits",{monthly:4,shares:{}})).ok).toBe(true);
+  const body = checkout(2);
+  for (const payload of [body,body]) expect((await post(dsn,payload)).status).toBe(200);
+  expect(await database.sql("select count(*) from transactions")).toBe("2");
+  expect(await database.sql("select count(*) from spans")).toBe("4");
+  await expect.poll(async () => (await fetch(`${server.url}/internal/usage`,{headers:session})).json()).toMatchObject([{transactions:2,refusedSpans:3,refusedTransactions:0}]);
+});
+
+test("filter streamed children by segment name before charging quota", async ({server,database}) => {
+  const session = await setUp(server);
+  const dsn = dsnFor(await createProject(server,session),server);
+  expect((await fetch(`${server.url}/internal/limits`,{method:"PUT",headers:session,body:JSON.stringify({monthly:1,shares:{}})})).ok).toBe(true);
+  const trace_id = newId(), span_id = newId().slice(0,16), end_timestamp = Date.now()/1000;
+  const base = {trace_id,span_id,start_timestamp:end_timestamp-1,end_timestamp,status:"ok",attributes:{"sentry.segment.name":{type:"string",value:"GET /healthz"}}};
+  expect((await post(dsn,stream({...base,parent_span_id:span_id,span_id:newId().slice(0,16),name:"SELECT 1"}))).ok).toBe(true);
+  expect((await post(dsn,stream({...base,name:"probe",is_segment:true}))).ok).toBe(true);
+  expect((await post(dsn,stream({...base,span_id:newId().slice(0,16),name:"healthcheck",attributes:{"sentry.segment.name":{type:"string",value:"GET /cart"}}}))).ok).toBe(true);
+  expect(await database.sql("select count(*) from transactions")).toBe("0");
+  expect(await database.sql("select count(*) from spans")).toBe("1");
+  await expect.poll(async () => (await fetch(`${server.url}/internal/usage`,{headers:session})).json()).toMatchObject([{spans:1,filteredSpans:2,refusedSpans:0}]);
+});
+
+test("transaction retries across the last transaction-only image", async ({database}) => {
+  // Last transaction writer before migration 0049. Its prepared calls must still work.
+  const old = await Server.start(database,{image:"ghcr.io/jerolan/failsafe:b1e1584eac05c353dacdf01ffec24dae013dfe2b"});
+  const session = await setUp(old);
+  const project = await createProject(old,session);
+  const current = await Server.start(database);
+  const before = dsnFor(project,old), after = dsnFor(project,current);
+  const key = `${current.url}/internal/projects/${project.slug}/keys/${new URL(after).username}`;
+  expect((await fetch(key,{method:"PUT",headers:session,body:JSON.stringify({rateLimit:{count:1,window:86400}})})).ok).toBe(true);
+  for (const dsns of [[before,after],[after,before],[before,after]] as const) {
+    const body = checkout(2);
+    for (const dsn of dsns) expect((await post(dsn,body)).status).toBe(200);
+  }
+  const concurrent = checkout(1);
+  expect((await Promise.all([before,after].map(dsn=>post(dsn,concurrent)))).every(r=>r.ok)).toBe(true);
+  expect(await database.sql("select count(*) from transactions")).toBe("4");
+  expect(await database.sql("select count(*) from transaction_windows")).toBe("0");
+});
+
+test("a late retry finds the original receipt partition", async ({server,database}) => {
+  const dsn = dsnFor(await createProject(server,await setUp(server)),server);
+  const end_timestamp = Date.now()/1000;
+  const span = {trace_id:newId(),span_id:newId().slice(0,16),name:"lookup",status:"ok",start_timestamp:end_timestamp-1,end_timestamp};
+  expect((await post(dsn,stream(span))).ok).toBe(true);
+  await database.sql(`do $$ declare d date := current_date-29; begin
+    execute format('create table spans_%s partition of spans for values from (%L) to (%L)',to_char(d,'YYYYMMDD'),d,d+1);
+    update spans set day=d; update span_days set day=d; end $$`);
+  expect((await post(dsn,stream(span,{...span,span_id:newId().slice(0,16)}))).ok).toBe(true);
+  expect(await database.sql("select count(*) from spans")).toBe("2");
+  expect(await database.sql("select count(*) from spans where day=current_date-29")).toBe("1");
 });

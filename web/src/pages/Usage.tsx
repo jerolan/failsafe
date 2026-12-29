@@ -36,7 +36,7 @@ export function Usage({ canEdit }: { canEdit: boolean }) {
       <h1>Usage</h1>
       <Period label="Period" value={period} change={statsPeriod => setParams({ statsPeriod })} />
     </div>
-    <p>Includes the current UTC {period === "14d" ? "day" : "hour"}. Accepted counts stored errors and security events. Transactions and spans have separate counts and independent capacity under the same limits. Discarded counts errors the SDK reports dropping. Refused counts failed requests with a valid DSN and invalid reports in browser batches. Filtered counts CSP reports from known noise sources.</p>
+    <p>Includes the current UTC {period === "14d" ? "day" : "hour"}. Accepted counts stored errors and security events. Transactions and spans have separate monthly allowances. DSN windows apply only to errors and security events. Discarded counts errors the SDK reports dropping. Refused counts failed requests with a valid DSN and invalid reports in browser batches. Filtered counts CSP reports from known noise sources.</p>
     <p>Discarded, refused and filtered counts are estimates and may take a few seconds to appear.</p>
     {usage.isError ? <ErrorMessage error={usage.error} onRetry={() => usage.refetch()} />
       : !usage.data ? <Loading /> : !usage.data.length ? <Empty title="No projects yet">Create a project to see usage.</Empty>

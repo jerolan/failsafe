@@ -54,15 +54,14 @@ test("a transaction retry after a crash or upgrade consumes a single slot", asyn
   expect(results.every(r => r.ok)).toBe(true);
   await server.kill();
   expect((await post(dsn, body)).status).toBe(200);
-  const denied = await post(dsn, transaction("other"));
-  expect(denied.status).toBe(429);
-  expect(denied.headers.get("x-sentry-rate-limits")).toBe(`${denied.headers.get("retry-after")}:transaction:key:key_quota`);
   expect(await listIssues(second, session)).toEqual([]);
   expect((await post(dsnFor(project, old), envelope(newId()))).status).toBe(200);
+  expect((await post(dsn, envelope(newId()))).status).toBe(429);
+  expect((await post(dsn, transaction("other"))).status).toBe(200);
   const api = async (path: string) => (await fetch(`${second.url}/internal/${path}`, { headers: session })).json();
-  expect(await api("performance?environment=prod&op=http.server&status=ok")).toMatchObject([{ name: "/cart/*", duration: 250, status: "ok", op: "http.server", project: "Shop" }]);
+  expect(await api("performance?environment=prod&op=http.server&status=ok")).toMatchObject([{ name: "other" }, { name: "/cart/*", duration: 250, status: "ok", op: "http.server", project: "Shop" }]);
   expect(await api("performance?environment=dev")).toEqual([]);
-  expect(await api("usage")).toMatchObject([{ transactions: 1, accepted: 1 }]);
+  expect(await api("usage")).toMatchObject([{ transactions: 2, accepted: 1 }]);
 });
 
 for (const [setting, days] of [["PERFORMANCE_RETENTION_DAYS", 2], ["RETENTION_DAYS", 3], ["RETENTION_DAYS", 90]] as const) {
@@ -81,9 +80,11 @@ for (const [setting, days] of [["PERFORMANCE_RETENTION_DAYS", 2], ["RETENTION_DA
         execute format('create table transactions_%s partition of transactions for values from (%L) to (%L)',to_char(d,'YYYYMMDD'),d,d+1);
       end loop; end $$;
       update spans s set day=current_date-${cutoff}-(t.name='expired')::int from transactions t where t.trace_id=s.trace_id;
+      update span_days d set day=s.day from spans s where d.trace_id=s.trace_id;
       update transactions set day=current_date-${cutoff}-(name='expired')::int`);
     await server.restart();
     expect((await post(dsnFor(project, server), retained)).ok).toBe(true);
+    await expect.poll(() => database.sql("select count(*) from span_days")).toBe("1");
     await expect.poll(() => database.sql(`select string_agg(encode(span_id,'hex'),',') from spans`)).toBe(JSON.parse(retained.split("\n")[2]!).contexts.trace.span_id);
     await expect.poll(() => database.sql("select string_agg(name,',') from transactions")).toBe("boundary");
   });

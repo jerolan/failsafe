@@ -36,7 +36,7 @@ export function Limits({ canEdit }: { canEdit: boolean }) {
   const pool = (data.monthly ?? 0) - data.projects.reduce((sum, p) => sum + reserved(p), 0);
   return <section className="limits">
     <h2>Event limits</h2>
-    <p>Blank means unlimited. Each limit applies separately to errors and transactions. Zero monthly events stops both. Only owners, managers and admins can change limits.</p>
+    <p>Blank means unlimited. DSN windows apply only to errors and security events. The monthly limit applies separately to errors, transactions and spans. Zero monthly events stops all three. Only owners, managers and admins can change limits.</p>
     {(data.monthly !== null || data.projects.some(p => p.keys.some(k => k.rateLimit))) &&
       <table className="list" aria-label="Event limits">
         <thead><tr><th scope="col">Name</th><th className="number" scope="col">Accepted of limit</th><th className="number" scope="col">Refused</th><th scope="col">Resets</th></tr></thead>

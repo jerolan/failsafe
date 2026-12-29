@@ -62,6 +62,7 @@ func (s *Service) Register(mux *http.ServeMux) {
 const uploadTime = 5 * time.Minute
 
 type destination struct {
+	monthly bool
 	id    int64
 	key   int64
 	rules privacy.Settings
@@ -219,10 +220,10 @@ func (s *Service) authorize(r *http.Request, text string) (destination, error) {
 		return destination{}, errDenied
 	}
 	dest := destination{id: project}
-	err = s.db.QueryRow(r.Context(), `select p.privacy,
+	err = s.db.QueryRow(r.Context(), `select p.privacy, o.monthly_events is not null,
 		case when k.rate_limit is not null or o.monthly_events is not null then k.id else 0 end
 		from project_keys k join active_projects p on p.id = k.project_id join organizations o on o.id=p.organization_id
-		where public_key = $1 and project_id = $2`, key, project).Scan(&dest.rules, &dest.key)
+		where public_key = $1 and project_id = $2`, key, project).Scan(&dest.rules, &dest.monthly, &dest.key)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return destination{}, errDenied
 	}

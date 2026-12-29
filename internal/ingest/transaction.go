@@ -21,6 +21,9 @@ type observation struct {
 
 func (s *Service) transaction(ctx context.Context, project destination, event item, envelope string) (string, error) {
 	p := observation{project: project, result: make(chan error, 1)}
+	if !project.monthly {
+		p.project.key = 0
+	}
 	var spans []events.Span
 	if event.kind == "span" {
 		spans = events.ReadSpans(event.data, project.rules, event.count)
@@ -51,16 +54,14 @@ func (s *Service) transaction(ctx context.Context, project destination, event it
 			continue
 		}
 		seen[key] = true
-		if span.Name != "" {
-			if project.rules.FilterHealthChecks && span.HealthCheck() {
-				if p.id != nil {
-					s.outcomes.performance(project.id, 0, 0, 1)
-					s.outcomes.add(project.id, counts{filteredSpans: int64(len(spans))})
-					return envelope, nil
-				}
-				s.outcomes.add(project.id, counts{filteredSpans: 1})
-				continue
-			}
+		if span.Filtered {
+			s.outcomes.add(project.id, counts{filteredSpans: 1})
+			continue
+		}
+		if p.id != nil && span.Name != "" && project.rules.FilterHealthChecks && span.HealthCheck() {
+			s.outcomes.performance(project.id, 0, 0, 1)
+			s.outcomes.add(project.id, counts{filteredSpans: int64(len(spans))})
+			return envelope, nil
 		}
 		p.spans = append(p.spans, span)
 	}
@@ -116,10 +117,17 @@ func (s *Service) writeTransactions() {
 func (s *Service) commitTransactions(batch []observation) {
 	ctx, cancel := context.WithTimeout(context.Background(), 25*time.Second)
 	defer cancel()
-	var writers []int64
+	var traces, eventsToLock [][16]byte
 	var projects []int64
 	for _, p := range batch {
-		writers = append(writers, p.project.id)
+		if p.id != nil {
+			eventsToLock = append(eventsToLock, *p.id)
+		}
+		for _, span := range p.spans {
+			if len(traces) == 0 || traces[len(traces)-1] != span.TraceID {
+				traces = append(traces, span.TraceID)
+			}
+		}
 		if p.project.key != 0 {
 			projects = append(projects, p.project.id)
 		}
@@ -132,11 +140,18 @@ func (s *Service) commitTransactions(batch []observation) {
 		writes.Queue(`select pg_advisory_xact_lock(551,n) from (
 			select distinct hashint8(organization_id) n from projects where id=any($1) order by 1) ordered`, projects)
 	}
-	writes.Queue(`select pg_advisory_xact_lock(550,n) from (
-		select distinct hashint8(id) n from unnest($1::bigint[]) id order by 1) ordered`, writers)
-	for i := range batch {
+	// Share the published writer's event locks. Bound the number of trace
+	// locks even when a container includes thousands of unrelated traces.
+	if len(eventsToLock) != 0 {
+		writes.Queue(`select pg_advisory_xact_lock(550,n) from (
+			select distinct uuid_hash(id) n from unnest($1::uuid[]) id order by 1) ordered`, eventsToLock)
+	}
+	writes.Queue(`select pg_advisory_xact_lock(552,n) from (
+		select distinct (uuid_hash(id) & 2047) n from unnest($1::uuid[]) id order by 1) ordered`, traces)
+	for i := 0; i < len(batch); {
 		p := &batch[i]
-		p.queue(&writes).Query(func(rows pgx.Rows) error {
+		n := independentTransactions(batch[i:])
+		p.queue(&writes, batch[i:i+n]).Query(func(rows pgx.Rows) error {
 				p.refusal = nil
 				if rows.Next() {
 					var limit events.Limit
@@ -148,6 +163,7 @@ func (s *Service) commitTransactions(batch []observation) {
 				}
 				return rows.Err()
 			})
+		i += n
 	}
 	err := s.db.SendBatch(ctx, &writes).Close()
 	if err != nil && len(batch) > 1 && ctx.Err() == nil {
@@ -161,16 +177,51 @@ func (s *Service) commitTransactions(batch []observation) {
 	for _, p := range batch {
 		if err != nil {
 			p.result <- err
+		} else if limit, ok := p.refusal.(*transactionLimit); ok && limit.category == "extracted" {
+			s.outcomes.add(p.project.id, counts{refusedSpans: limit.quantity})
+			p.result <- nil
 		} else {
 			p.result <- p.refusal
 		}
 	}
 }
 
+// Combine only unlimited transactions with distinct event and trace IDs.
+// No member can affect another member's admission or duplicate decision.
+// Keep retries, mixed traces and quota outcomes on the single-item path.
+func independentTransactions(batch []observation) int {
+	seenEvents, seenTraces := map[[16]byte]bool{}, map[[16]byte]bool{}
+	count := 0
+	for i, p := range batch {
+		if p.id == nil || p.project.key != 0 || p.project.id != batch[0].project.id || seenEvents[*p.id] {
+			return max(1, i)
+		}
+		trace := p.spans[0].TraceID
+		count += len(p.spans)
+		if seenTraces[trace] || count > 2048 {
+			return max(1, i)
+		}
+		for _, span := range p.spans {
+			if span.TraceID != trace {
+				return max(1, i)
+			}
+		}
+		seenEvents[*p.id], seenTraces[trace] = true, true
+	}
+	return len(batch)
+}
+
 // pgx sends these columns in binary. Avoid encoding IDs and timestamps as
 // strings, and parsing every observation twice on the database CPU.
-func (p *observation) queue(writes *pgx.Batch) *pgx.QueuedQuery {
-	n := len(p.spans)
+func (p *observation) queue(writes *pgx.Batch, batch []observation) *pgx.QueuedQuery {
+	spans := p.spans
+	if len(batch) > 1 {
+		spans = nil
+		for _, item := range batch {
+			spans = append(spans, item.spans...)
+		}
+	}
+	n := len(spans)
 	trace := make([][16]byte, n)
 	id, parent, segment, group := make([][]byte, n), make([][]byte, n), make([][]byte, n), make([][]byte, n)
 	started, elapsed := make([]time.Time, n), make([]float64, n)
@@ -178,7 +229,7 @@ func (p *observation) queue(writes *pgx.Batch) *pgx.QueuedQuery {
 	var roots []int32
 	var event [][16]byte
 	var name, method, environment, release, original []string
-	for i, s := range p.spans {
+	for i, s := range spans {
 		trace[i], id[i], parent[i], segment[i], group[i] = s.TraceID, s.SpanID, s.ParentID, s.SegmentID, s.Group
 		started[i], elapsed[i] = s.Started, s.Duration
 		op[i], category[i], status[i], description[i] = s.Op, s.Category, s.Status, s.Description
@@ -187,7 +238,7 @@ func (p *observation) queue(writes *pgx.Batch) *pgx.QueuedQuery {
 		}
 		roots = append(roots, int32(i+1))
 		if p.id != nil {
-			event = append(event, *p.id)
+			event = append(event, *batch[len(event)].id)
 		} else {
 			event = append(event, segmentEvent(s.Transaction))
 		}
@@ -200,9 +251,9 @@ func (p *observation) queue(writes *pgx.Batch) *pgx.QueuedQuery {
 			status[i] = "error"
 		}
 	}
-	return writes.Queue(`select * from store_transaction_spans($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,$19,$20,$21)`,
+	return writes.Queue(`select * from store_transaction_spans($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,$19,$20,$21,$22)`,
 		p.project.id, p.project.key, p.id, trace, id, parent, segment, started, elapsed, op, category, status, description, group,
-		roots, event, name, method, environment, release, original)
+		roots, event, name, method, environment, release, original, len(batch) > 1)
 }
 
 type transactionLimit struct {
