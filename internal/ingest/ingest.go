@@ -335,7 +335,7 @@ func (s *Service) save(ctx context.Context, sent upload) (string, error) {
 		if event.kind != "transaction" && event.kind != "span" {
 			continue
 		}
-		added, err := s.transaction(ctx, sent.project, event.data, sent.id, sent.sampled)
+		added, err := s.transaction(ctx, sent.project, event, sent.id, sent.sampled)
 		if err != nil {
 			if errors.Is(err, errEvent) && len(sent.events) > 1 {
 				continue

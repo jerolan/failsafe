@@ -12,18 +12,18 @@ import (
 )
 
 type observation struct {
+	sampled bool
 	project destination
 	id      *[16]byte
 	spans   []events.Span
 	result  chan error
 	refusal error
-	sampled bool
 }
 
-func (s *Service) transaction(ctx context.Context, project destination, data []byte, envelope string, sampled bool) (string, error) {
-	t, ok := events.ReadTransaction(data, project.rules)
-	if !ok {
-		return "", errEvent
+func (s *Service) transaction(ctx context.Context, project destination, event item, envelope string, sampled bool) (string, error) {
+	p := observation{project: project, sampled: sampled, result: make(chan error, 1)}
+	if !project.monthly {
+		p.project.key = 0
 	}
 	var spans []events.Span
 	if event.kind == "span" {
@@ -69,17 +69,6 @@ func (s *Service) transaction(ctx context.Context, project destination, data []b
 	if len(p.spans) == 0 {
 		return envelope, nil
 	}
-	id, ok := parseID(t.EventID)
-	if !ok {
-		id, ok = parseID(envelope)
-	}
-	if !ok {
-		// Older clients can omit the event ID. A root span still identifies
-		// the same operation on every delivery.
-		digest := sha256.Sum256(append(t.TraceID[:], t.SpanID...))
-		copy(id[:], digest[:])
-	}
-	p := observation{project: project, id: id, data: t, sampled: sampled, result: make(chan error, 1)}
 	select {
 	case s.queue <- p:
 	case <-ctx.Done():
@@ -162,10 +151,8 @@ func (s *Service) commitTransactions(batch []observation) {
 		select distinct (uuid_hash(id) & 2047) n from unnest($1::uuid[]) id order by 1) ordered`, traces)
 	for i := 0; i < len(batch); {
 		p := &batch[i]
-		t := p.data
-		writes.Queue(`select * from store_transaction($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15)`,
-			p.project.id, p.project.key, p.id, t.TraceID, t.SpanID, t.ParentID, t.Started, t.Duration, t.Name, t.Op,
-			t.Method, t.Status, t.Environment, t.Release, p.sampled).Query(func(rows pgx.Rows) error {
+		n := independentTransactions(batch[i:])
+		p.queue(&writes, batch[i:i+n]).Query(func(rows pgx.Rows) error {
 				p.refusal = nil
 				if rows.Next() {
 					var limit events.Limit
@@ -241,6 +228,7 @@ func (p *observation) queue(writes *pgx.Batch, batch []observation) *pgx.QueuedQ
 	started, elapsed := make([]time.Time, n), make([]float64, n)
 	op, category, status, description := make([]string, n), make([]string, n), make([]string, n), make([]string, n)
 	var roots []int32
+	var sampled []bool
 	var event [][16]byte
 	var name, method, environment, release, original []string
 	for i, s := range spans {
@@ -252,8 +240,10 @@ func (p *observation) queue(writes *pgx.Batch, batch []observation) *pgx.QueuedQ
 		}
 		roots = append(roots, int32(i+1))
 		if p.id != nil {
+			sampled = append(sampled, batch[len(event)].sampled)
 			event = append(event, *batch[len(event)].id)
 		} else {
+			sampled = append(sampled, p.sampled)
 			event = append(event, segmentEvent(s.Transaction))
 		}
 		name, method = append(name, s.Name), append(method, s.Method)
@@ -265,9 +255,9 @@ func (p *observation) queue(writes *pgx.Batch, batch []observation) *pgx.QueuedQ
 			status[i] = "error"
 		}
 	}
-	return writes.Queue(`select * from store_transaction_spans($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,$19,$20,$21,$22)`,
+	return writes.Queue(`select * from store_transaction_spans($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,$19,$20,$21,$22,$23)`,
 		p.project.id, p.project.key, p.id, trace, id, parent, segment, started, elapsed, op, category, status, description, group,
-		roots, event, name, method, environment, release, original, len(batch) > 1)
+		roots, event, name, method, environment, release, original, len(batch) > 1, sampled)
 }
 
 type transactionLimit struct {

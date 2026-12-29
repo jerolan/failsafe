@@ -132,3 +132,102 @@ end $$;
 create trigger late_transaction after insert on transactions for each row
     when (new.day < (clock_timestamp() at time zone 'UTC')::date)
     execute function invalidate_transaction_day();
+
+-- Keep 0049's span and quota semantics. Only the root projection and
+-- retry lookup change; each root carries its own envelope sampling flag.
+create function store_transaction_spans(pid bigint, kid bigint, eid uuid,
+    traces uuid[], ids bytea[], parents bytea[], segments bytea[], starts timestamptz[], elapsed double precision[],
+    ops text[], categories text[], statuses text[], descriptions text[], digests bytea[],
+    roots integer[], events uuid[], names text[], methods text[], environments text[], releases text[], original text[], combined boolean, sampled boolean[])
+returns table(category text, scope text, resets timestamptz, quantity bigint) language plpgsql as $$
+declare
+    i integer;
+    j integer;
+    added bytea[];
+    retried uuid[];
+begin
+    perform from active_projects where id=pid for key share;
+    if not found then raise exception 'Project is no longer active'; end if;
+    if combined then
+        if exists(select from transaction_backfill) then
+            select array_agg(traces[roots[n]]) into retried from generate_subscripts(events,1) n
+                where exists(select from transactions where project_id=pid and event_id=events[n]);
+        else
+            select array_agg(traces[roots[n]]) into retried from generate_subscripts(events,1) n
+                join transaction_receipts r on r.project_id=pid and r.event_id=events[n]
+                where exists(select from transactions t where t.project_id=pid and t.event_id=r.event_id and t.day=r.day);
+        end if;
+    elsif eid is not null and (exists(select from transaction_backfill) or
+        exists(select from transaction_receipts where project_id=pid and event_id=eid)) then
+        if exists(select from transactions where project_id=pid and event_id=eid) then return; end if;
+    end if;
+    begin
+        -- Keep the day lookup on the outside of the nested loop. The
+        -- lateral scan prunes partitions at execution time, once per day.
+        with known as materialized (
+            select d.trace_id,s.span_id from (select distinct unnest(traces) as trace) t
+            join span_days d on d.project_id=pid and d.trace_id=t.trace
+            cross join lateral (select span_id from spans
+                where project_id=pid and trace_id=d.trace_id and day=d.day offset 0) s
+        ), fresh as (
+            insert into spans(project_id,trace_id,span_id,parent_span_id,segment_id,started_at,duration,op,category,status,description,group_hash)
+                select pid,trace,id,parent,segment,started,duration_ms,operation,cat,outcome,label,digest
+                from unnest(traces,ids,parents,segments,starts,elapsed,ops,categories,statuses,descriptions,digests)
+                    as item(trace,id,parent,segment,started,duration_ms,operation,cat,outcome,label,digest)
+                where (retried is null or item.trace<>all(retried))
+                  and not exists(select from known s where s.trace_id=item.trace and s.span_id=item.id)
+                on conflict do nothing returning trace_id,span_id,segment_id,day
+        ), remember as (
+            insert into span_days(project_id,trace_id,day)
+                select distinct pid,trace_id,day from fresh on conflict do nothing
+        ) select count(*),array_agg(uuid_send(trace_id)||span_id) filter(where span_id=segment_id)
+            into quantity,added from fresh;
+        if quantity=0 then return; end if;
+        if combined then
+            -- IDs are locked and checked above. Only newly inserted roots
+            -- project into Performance, just as in the single-item path.
+            perform store_transaction_roots(pid,array(
+                select row(events[n],traces[r],ids[r],parents[r],starts[r],elapsed[r],names[n],ops[r],
+                    methods[n],original[n],environments[n],releases[n],coalesce(sampled[n],false))::transaction_root
+                from unnest(roots) with ordinality as root(r,n)
+                where (uuid_send(traces[r])||ids[r]) = any(added)));
+            return;
+        end if;
+        for j in 1..coalesce(cardinality(roots),0) loop
+            i := roots[j];
+            if added is null or not (uuid_send(traces[i])||ids[i] = any(added)) then continue; end if;
+            select l.scope,l.resets into scope,resets from store_transaction(pid,case when eid is null then 0 else kid end,
+                events[j],traces[i],ids[i],parents[i],starts[i],elapsed[i],names[j],ops[i],methods[j],original[j],environments[j],releases[j],coalesce(sampled[j],false)) l;
+            if found then
+                category := 'transaction';
+                raise sqlstate 'P0551';
+            end if;
+        end loop;
+        if kid<>0 then
+            select l.scope,l.resets into scope,resets from admit_span(pid,kid,quantity) l;
+            if found then
+                category := 'span';
+                raise sqlstate 'P0551';
+            end if;
+        end if;
+    exception when sqlstate 'P0551' then
+        -- Relay admits the transaction before enforcing extracted-span
+        -- quotas. Restore its summary after rolling back the span batch.
+        if category='span' and eid is not null and uuid_send(traces[1])||ids[1] = any(added) then
+            perform from store_transaction(pid,kid,eid,traces[1],ids[1],parents[1],starts[1],elapsed[1],
+                names[1],ops[1],methods[1],original[1],environments[1],releases[1],coalesce(sampled[1],false));
+            category := 'extracted';
+        end if;
+        return next;
+    end;
+end $$;
+
+-- Replicas running 0049 send no sampling flags.
+create or replace function store_transaction_spans(pid bigint, kid bigint, eid uuid,
+    traces uuid[], ids bytea[], parents bytea[], segments bytea[], starts timestamptz[], elapsed double precision[],
+    ops text[], categories text[], statuses text[], descriptions text[], digests bytea[],
+    roots integer[], events uuid[], names text[], methods text[], environments text[], releases text[], original text[], combined boolean default false)
+returns table(category text, scope text, resets timestamptz, quantity bigint) language sql as $$
+    select * from store_transaction_spans(pid,kid,eid,traces,ids,parents,segments,starts,elapsed,ops,
+        categories,statuses,descriptions,digests,roots,events,names,methods,environments,releases,original,combined,null::boolean[])
+$$;

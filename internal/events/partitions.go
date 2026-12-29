@@ -163,6 +163,22 @@ func DeleteTransactions(ctx context.Context, db schedule.DB, days int) error {
 	if err := dropExpired(ctx, db, "transactions", days); err != nil {
 		return err
 	}
+	if err := dropExpired(ctx, db, "spans", days); err != nil {
+		return err
+	}
+	// Remove lookup rows only after dropping their partitions. A crash
+	// between these steps leaves a harmless extra lookup until the next run.
+	for {
+		tag, err := db.Exec(ctx, `delete from span_days where ctid = any(array(
+			select ctid from span_days where day < (now() at time zone 'utc')::date - $1::int
+			limit 10000 for update skip locked))`, days)
+		if tag.RowsAffected() == 0 && err == nil {
+			break
+		}
+		if err != nil {
+			return err
+		}
+	}
 	// Older receivers drop partitions without touching the packs. Also
 	// finish the published receiver's retry index one day per commit.
 	if _, err := db.Exec(ctx, `delete from transaction_days where day in (
