@@ -100,6 +100,19 @@ func (s *Service) setLimits(w http.ResponseWriter, r *http.Request) error {
 			}
 		}
 		if in.Monthly == nil {
+			_, err := tx.Exec(ctx, `delete from span_quota where organization_id=$1 and project_id in (select id from active_projects where organization_id=$1)`, org)
+			if err != nil {
+				return err
+			}
+		} else {
+			_, err := tx.Exec(ctx, `insert into span_quota(organization_id,project_id,period,used)
+			select p.organization_id,p.id,date_trunc('month',now(),'UTC'),(select count(*) from spans where project_id=p.id and day >= date_trunc('month',now() at time zone 'UTC')::date)
+			from active_projects p where p.organization_id=$1 and not exists (select from span_quota where project_id=p.id)`, org)
+			if err != nil {
+				return err
+			}
+		}
+		if in.Monthly == nil {
 			_, err := tx.Exec(ctx, `delete from quota_usage where organization_id=$1 and project_id in (select id from active_projects where organization_id=$1)`, org)
 			return err
 		}

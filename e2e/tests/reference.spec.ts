@@ -1,3 +1,4 @@
+// GlitchTip stores embedded spans with optional DuckDB. Failsafe stores both SDK formats in PostgreSQL (spans.spec.ts).
 // GlitchTip queues transactions for a worker. Failsafe commits each observation before replying,
 // and uses separate error and transaction capacities (performance.spec.ts).
 // Organization providers label unverified claims and cap membership at manager. Only separate mailbox proof enables recovery (oidc.spec.ts).

@@ -13,32 +13,60 @@ import (
 
 type observation struct {
 	project destination
-	id      [16]byte
-	data    events.Transaction
+	id      *[16]byte
+	spans   []events.Span
 	result  chan error
 	refusal error
 }
 
-func (s *Service) transaction(ctx context.Context, project destination, data []byte, envelope string) (string, error) {
-	t, ok := events.ReadTransaction(data, project.rules)
-	if !ok {
-		return "", errEvent
+func (s *Service) transaction(ctx context.Context, project destination, event item, envelope string) (string, error) {
+	p := observation{project: project, result: make(chan error, 1)}
+	var spans []events.Span
+	if event.kind == "span" {
+		spans = events.ReadSpans(event.data, project.rules, event.count)
+		if len(spans) == 0 {
+			return "", errEvent
+		}
+	} else {
+		t, children, ok := events.ReadTransaction(event.data, project.rules)
+		if !ok {
+			return "", errEvent
+		}
+		spans = children
+		id, ok := parseID(t.EventID)
+		if !ok {
+			id, ok = parseID(envelope)
+		}
+		if !ok {
+			id = segmentEvent(t)
+		}
+		p.id = &id
+		envelope = hex.EncodeToString(id[:])
 	}
-	if project.rules.FilterHealthChecks && t.HealthCheck() {
-		s.outcomes.performance(project.id, 0, 0, 1)
+	p.spans = spans[:0]
+	seen := make(map[string]bool)
+	for _, span := range spans {
+		key := string(span.TraceID[:]) + string(span.SpanID)
+		if seen[key] {
+			continue
+		}
+		seen[key] = true
+		if span.Name != "" {
+			if project.rules.FilterHealthChecks && span.HealthCheck() {
+				if p.id != nil {
+					s.outcomes.performance(project.id, 0, 0, 1)
+					s.outcomes.add(project.id, counts{filteredSpans: int64(len(spans))})
+					return envelope, nil
+				}
+				s.outcomes.add(project.id, counts{filteredSpans: 1})
+				continue
+			}
+		}
+		p.spans = append(p.spans, span)
+	}
+	if len(p.spans) == 0 {
 		return envelope, nil
 	}
-	id, ok := parseID(t.EventID)
-	if !ok {
-		id, ok = parseID(envelope)
-	}
-	if !ok {
-		// Older clients can omit the event ID. A root span still identifies
-		// the same operation on every delivery.
-		digest := sha256.Sum256(append(t.TraceID[:], t.SpanID...))
-		copy(id[:], digest[:])
-	}
-	p := observation{project: project, id: id, data: t, result: make(chan error, 1)}
 	select {
 	case s.queue <- p:
 	case <-ctx.Done():
@@ -48,10 +76,16 @@ func (s *Service) transaction(ctx context.Context, project destination, data []b
 	}
 	select {
 	case err := <-p.result:
-		return hex.EncodeToString(id[:]), err
+		return envelope, err
 	case <-ctx.Done():
 		return "", ctx.Err()
 	}
+}
+
+func segmentEvent(t events.Transaction) (id [16]byte) {
+	digest := sha256.Sum256(append(t.TraceID[:], t.SpanID...))
+	copy(id[:], digest[:])
+	return id
 }
 
 // A busy disk makes a commit per observation too slow. Drain only senders
@@ -82,10 +116,10 @@ func (s *Service) writeTransactions() {
 func (s *Service) commitTransactions(batch []observation) {
 	ctx, cancel := context.WithTimeout(context.Background(), 25*time.Second)
 	defer cancel()
-	var ids [][16]byte
+	var writers []int64
 	var projects []int64
 	for _, p := range batch {
-		ids = append(ids, p.id)
+		writers = append(writers, p.project.id)
 		if p.project.key != 0 {
 			projects = append(projects, p.project.id)
 		}
@@ -99,20 +133,18 @@ func (s *Service) commitTransactions(batch []observation) {
 			select distinct hashint8(organization_id) n from projects where id=any($1) order by 1) ordered`, projects)
 	}
 	writes.Queue(`select pg_advisory_xact_lock(550,n) from (
-		select distinct uuid_hash(id) n from unnest($1::uuid[]) id order by 1) ordered`, ids)
+		select distinct hashint8(id) n from unnest($1::bigint[]) id order by 1) ordered`, writers)
 	for i := range batch {
 		p := &batch[i]
-		t := p.data
-		writes.Queue(`select * from store_transaction($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14)`,
-			p.project.id, p.project.key, p.id, t.TraceID, t.SpanID, t.ParentID, t.Started, t.Duration, t.Name, t.Op,
-			t.Method, t.Status, t.Environment, t.Release).Query(func(rows pgx.Rows) error {
+		p.queue(&writes).Query(func(rows pgx.Rows) error {
 				p.refusal = nil
 				if rows.Next() {
 					var limit events.Limit
-					if err := rows.Scan(&limit.Scope, &limit.Resets); err != nil {
+					limited := &transactionLimit{Limit: &limit}
+					if err := rows.Scan(&limited.category, &limit.Scope, &limit.Resets, &limited.quantity); err != nil {
 						return err
 					}
-					p.refusal = &transactionLimit{&limit}
+					p.refusal = limited
 				}
 				return rows.Err()
 			})
@@ -135,6 +167,48 @@ func (s *Service) commitTransactions(batch []observation) {
 	}
 }
 
-type transactionLimit struct{ *events.Limit }
+// pgx sends these columns in binary. Avoid encoding IDs and timestamps as
+// strings, and parsing every observation twice on the database CPU.
+func (p *observation) queue(writes *pgx.Batch) *pgx.QueuedQuery {
+	n := len(p.spans)
+	trace := make([][16]byte, n)
+	id, parent, segment, group := make([][]byte, n), make([][]byte, n), make([][]byte, n), make([][]byte, n)
+	started, elapsed := make([]time.Time, n), make([]float64, n)
+	op, category, status, description := make([]string, n), make([]string, n), make([]string, n), make([]string, n)
+	var roots []int32
+	var event [][16]byte
+	var name, method, environment, release, original []string
+	for i, s := range p.spans {
+		trace[i], id[i], parent[i], segment[i], group[i] = s.TraceID, s.SpanID, s.ParentID, s.SegmentID, s.Group
+		started[i], elapsed[i] = s.Started, s.Duration
+		op[i], category[i], status[i], description[i] = s.Op, s.Category, s.Status, s.Description
+		if s.Name == "" {
+			continue
+		}
+		roots = append(roots, int32(i+1))
+		if p.id != nil {
+			event = append(event, *p.id)
+		} else {
+			event = append(event, segmentEvent(s.Transaction))
+		}
+		name, method = append(name, s.Name), append(method, s.Method)
+		environment, release = append(environment, s.Environment), append(release, s.Release)
+		original = append(original, s.Status)
+		if s.Status == "unknown" {
+			status[i] = "ok"
+		} else if s.Status != "ok" {
+			status[i] = "error"
+		}
+	}
+	return writes.Queue(`select * from store_transaction_spans($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,$19,$20,$21)`,
+		p.project.id, p.project.key, p.id, trace, id, parent, segment, started, elapsed, op, category, status, description, group,
+		roots, event, name, method, environment, release, original)
+}
+
+type transactionLimit struct {
+	*events.Limit
+	category string
+	quantity int64
+}
 
 func (l *transactionLimit) Unwrap() error { return l.Limit }

@@ -46,7 +46,7 @@ func TestParseEnvelope(t *testing.T) {
 				data = append(data, event.data)
 			}
 			if fmt.Sprintf("%q", data) != fmt.Sprintf("%q", test.events) {
-				t.Errorf("events = %q, want %q", got, test.events)
+				t.Errorf("events = %q, want %q", data, test.events)
 			}
 			if _, err := b.Peek(1); err != io.EOF {
 				t.Error("the body is not at its end")
@@ -130,7 +130,7 @@ func TestClientReports(t *testing.T) {
 			b := textBody([]byte("{\"type\":\"client_report\"" + length + "}\n" + tc.data + "\n{\"type\":\"event\"}\n{}"))
 			events, err := readEvents(b)
 			if err != nil || len(events) != 1 || string(events[0].data) != "{}" || b.discarded != tc.want {
-				t.Fatalf("%d bytes, %q: events=%q, err=%v, discarded=%d, want %d", len(tc.data), length, events, err, b.discarded, tc.want)
+				t.Fatalf("%d bytes, %v: events=%v, err=%v, discarded=%d, want %d", len(tc.data), length, events, err, b.discarded, tc.want)
 			}
 		}
 	}
@@ -152,7 +152,7 @@ func FuzzReport(f *testing.F) {
 	f.Add(`{"contexts":{"feedback":{"message":"Help"}}}`)
 	f.Fuzz(func(t *testing.T, data string) {
 		for _, kind := range []string{"user_report", "feedback"} {
-			r, err := parseReport(item{kind, []byte(data)}, "0123456789abcdef0123456789abcdef")
+			r, err := parseReport(item{kind: kind, data: []byte(data)}, "0123456789abcdef0123456789abcdef")
 			if err == nil && (r.Text == "" || len([]rune(r.Text)) > 4096 || r.legacy && r.event == nil) {
 				t.Fatalf("invalid %s accepted", kind)
 			}

@@ -77,11 +77,14 @@ for (const [setting, days] of [["PERFORMANCE_RETENTION_DAYS", 2], ["RETENTION_DA
     const cutoff = Math.min(30, days);
     await database.sql(`do $$ declare d date; begin
       for d in select current_date-n from generate_series(${cutoff},${cutoff + 1}) n loop
+        execute format('create table spans_%s partition of spans for values from (%L) to (%L)',to_char(d,'YYYYMMDD'),d,d+1);
         execute format('create table transactions_%s partition of transactions for values from (%L) to (%L)',to_char(d,'YYYYMMDD'),d,d+1);
       end loop; end $$;
+      update spans s set day=current_date-${cutoff}-(t.name='expired')::int from transactions t where t.trace_id=s.trace_id;
       update transactions set day=current_date-${cutoff}-(name='expired')::int`);
     await server.restart();
     expect((await post(dsnFor(project, server), retained)).ok).toBe(true);
+    await expect.poll(() => database.sql(`select string_agg(encode(span_id,'hex'),',') from spans`)).toBe(JSON.parse(retained.split("\n")[2]!).contexts.trace.span_id);
     await expect.poll(() => database.sql("select string_agg(name,',') from transactions")).toBe("boundary");
   });
 }

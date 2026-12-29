@@ -50,7 +50,7 @@ func (s *Service) security(r *http.Request, b *body, project destination) (uploa
 			if err := b.claim.set(b.claim.size + int64(cap(payload))); err != nil {
 				return upload{}, err
 			}
-			sent.events = append(sent.events, item{"event", payload})
+			sent.events = append(sent.events, item{kind: "event", data: payload})
 		default:
 			refused++
 		}

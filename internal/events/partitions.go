@@ -25,7 +25,7 @@ func (s *Store) Partitions(ctx context.Context, db schedule.DB) error {
 }
 
 func createPartitions(ctx context.Context, db schedule.DB, days int) error {
-	for _, table := range []string{"events", "transactions"} {
+	for _, table := range []string{"events", "transactions", "spans"} {
 		if err := ensureDays(ctx, db, table, days); err != nil {
 			return err
 		}
@@ -130,7 +130,7 @@ func partitionLock(ctx context.Context, db schedule.DB, table string, change fun
 		return withLock(ctx, db, "access exclusive", change)
 	}
 	return pgx.BeginFunc(ctx, db, func(tx pgx.Tx) error {
-		if _, err := tx.Exec(ctx, "set local lock_timeout = '400ms'; lock table only transactions in access exclusive mode"); err != nil {
+		if _, err := tx.Exec(ctx, "set local lock_timeout = '400ms'; lock table only "+table+" in access exclusive mode"); err != nil {
 			return err
 		}
 		return change(tx)
@@ -160,7 +160,10 @@ func withLock(ctx context.Context, db schedule.DB, mode string, change func(pgx.
 }
 
 func DeleteTransactions(ctx context.Context, db schedule.DB, days int) error {
-	return dropExpired(ctx, db, "transactions", days)
+	if err := dropExpired(ctx, db, "transactions", days); err != nil {
+		return err
+	}
+	return dropExpired(ctx, db, "spans", days)
 }
 
 func dropExpired(ctx context.Context, db schedule.DB, table string, days int) error {

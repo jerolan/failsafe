@@ -15,6 +15,7 @@ type bucket struct {
 type counts struct {
 	discarded, refused, filtered int64
 	lost, denied, ignored       int64
+	discardedSpans, refusedSpans, filteredSpans int64
 }
 
 type outcomes struct {
@@ -51,6 +52,9 @@ func (o *outcomes) add(project int64, delta counts) {
 	c.lost += delta.lost
 	c.denied += delta.denied
 	c.ignored += delta.ignored
+	c.discardedSpans += delta.discardedSpans
+	c.refusedSpans += delta.refusedSpans
+	c.filteredSpans += delta.filteredSpans
 	o.pending[key] = c
 }
 
@@ -86,6 +90,7 @@ func (s *Service) flush() {
 	}
 	var projects, discarded, refused, filtered []int64
 	var lost, denied, ignored []int64
+	var discardedSpans, refusedSpans, filteredSpans []int64
 	var hours []time.Time
 	for k, c := range pending {
 		projects = append(projects, k.project)
@@ -95,21 +100,27 @@ func (s *Service) flush() {
 		filtered = append(filtered, c.filtered)
 		lost = append(lost, c.lost)
 		denied = append(denied, c.denied)
+		discardedSpans = append(discardedSpans, c.discardedSpans)
+		refusedSpans = append(refusedSpans, c.refusedSpans)
+		filteredSpans = append(filteredSpans, c.filteredSpans)
 		ignored = append(ignored, c.ignored)
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
 	defer cancel()
 	// A failed commit may have reached PostgreSQL. Retrying could double it.
 	_, err := s.db.Exec(ctx, `insert into ingestion_outcomes as o
-		select p.id, n.hour, n.discarded, n.refused, n.filtered, n.lost, n.denied, n.ignored
-		from unnest($1::bigint[], $2::timestamptz[], $3::bigint[], $4::bigint[], $5::bigint[], $6::bigint[], $7::bigint[], $8::bigint[])
-			n(project, hour, discarded, refused, filtered, lost, denied, ignored)
+		select p.id, n.hour, n.discarded, n.refused, n.filtered, n.lost, n.denied, n.ignored, n.discarded_spans, n.refused_spans, n.filtered_spans
+		from unnest($1::bigint[], $2::timestamptz[], $3::bigint[], $4::bigint[], $5::bigint[], $6::bigint[], $7::bigint[], $8::bigint[], $9::bigint[], $10::bigint[], $11::bigint[])
+			n(project, hour, discarded, refused, filtered, lost, denied, ignored, discarded_spans, refused_spans, filtered_spans)
 		join active_projects p on p.id=n.project order by 1,2 for key share of p
 		on conflict(project_id,bucket) do update set discarded=o.discarded+excluded.discarded, refused=o.refused+excluded.refused, filtered=o.filtered+excluded.filtered,
 			discarded_transactions=o.discarded_transactions+excluded.discarded_transactions,
 			refused_transactions=o.refused_transactions+excluded.refused_transactions,
-			filtered_transactions=o.filtered_transactions+excluded.filtered_transactions`,
-		projects, hours, discarded, refused, filtered, lost, denied, ignored)
+			filtered_transactions=o.filtered_transactions+excluded.filtered_transactions,
+			discarded_spans=o.discarded_spans+excluded.discarded_spans,
+			refused_spans=o.refused_spans+excluded.refused_spans,
+			filtered_spans=o.filtered_spans+excluded.filtered_spans`,
+		projects, hours, discarded, refused, filtered, lost, denied, ignored, discardedSpans, refusedSpans, filteredSpans)
 	if err != nil {
 		slog.Warn("lost ingestion outcomes", "buckets", len(pending), "error", err)
 	}

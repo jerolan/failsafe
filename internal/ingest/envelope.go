@@ -42,6 +42,7 @@ func readHeader(b *body) (header, error) {
 }
 
 type item struct {
+	count int
 	kind string
 	data []byte
 }
@@ -51,6 +52,7 @@ type item struct {
 // shows where the next item starts. An incomplete event is empty.
 func readEvents(b *body) ([]item, error) {
 	var events []item
+	var container bool
 	left, performance := maxEvent, maxEvent
 	reportBytes := firstRead
 	for {
@@ -67,6 +69,8 @@ func readEvents(b *body) ([]item, error) {
 		}
 		var fields struct {
 			Type   string `json:"type"`
+			Content string `json:"content_type"`
+			Count json.RawMessage `json:"item_count"`
 			Length *int   `json:"length"`
 		}
 		valid := object(text) && json.Unmarshal(text, &fields) == nil
@@ -78,13 +82,25 @@ func readEvents(b *body) ([]item, error) {
 		if fields.Length != nil {
 			length = *fields.Length
 		}
-		keep := fields.Type == "transaction" || fields.Type == "event" || fields.Type == "user_report" || fields.Type == "feedback"
+		stream := fields.Type == "span" && fields.Content == "application/vnd.sentry.items.span.v2+json"
+		keep := stream || fields.Type == "transaction" || fields.Type == "event" || fields.Type == "user_report" || fields.Type == "feedback"
 		complete := fields.Length == nil || length >= 0
 		var event []byte
+		var count int
 		if complete {
 			switch {
+			case stream:
+				if container {
+					return nil, errTooLarge
+				}
+				container = true
+				_ = json.Unmarshal(fields.Count, &count)
+				event, err = b.takeTrace(length, 12<<20)
+				if len(event)/max(1, count) > 10<<20 {
+					return nil, errTooLarge
+				}
 			case fields.Type == "transaction":
-				event, err = b.take(length, performance)
+				event, err = b.takeTrace(length, performance)
 				performance -= len(event)
 			case keep:
 				event, err = b.take(length, left)
@@ -97,7 +113,7 @@ func readEvents(b *body) ([]item, error) {
 				if err == nil && !done {
 					err = b.skip(line)
 				} else if err == nil && len(data) <= reportBytes {
-					b.discarded, b.transactions = discardedCounts(data, b.discarded, b.transactions)
+					b.discarded, b.transactions, b.spans = discardedCounts(data, b.discarded, b.transactions, b.spans)
 				}
 				reportBytes -= len(data)
 			default:
@@ -113,8 +129,8 @@ func readEvents(b *body) ([]item, error) {
 			if len(events) >= 1024 && fields.Type != "event" {
 				return nil, errTooLarge
 			}
-			events = append(events, item{fields.Type, event})
-			if fields.Type != "transaction" {
+			events = append(events, item{count, fields.Type, event})
+			if !stream && fields.Type != "transaction" {
 				left -= len(event)
 			}
 		}
@@ -138,7 +154,7 @@ func object(text []byte) bool {
 const maxDiscarded = 10000
 
 
-func discardedCounts(data []byte, errors, transactions int64) (int64, int64) {
+func discardedCounts(data []byte, errors, transactions, spans int64) (int64, int64, int64) {
 	var report struct {
 		Discarded []struct {
 			Category string `json:"category"`
@@ -147,13 +163,17 @@ func discardedCounts(data []byte, errors, transactions int64) (int64, int64) {
 		} `json:"discarded_events"`
 	}
 	if !object(data) || json.Unmarshal(data, &report) != nil {
-		return errors, transactions
+		return errors, transactions, spans
 	}
 	for _, item := range report.Discarded {
 		if item.Quantity <= 0 || len(item.Reason) > 200 {
 			continue
 		}
 		switch item.Category {
+		case "span":
+			if item.Quantity <= maxDiscarded-spans {
+				spans += item.Quantity
+			}
 		case "transaction":
 			if item.Quantity <= maxDiscarded-transactions {
 				transactions += item.Quantity
@@ -164,5 +184,5 @@ func discardedCounts(data []byte, errors, transactions int64) (int64, int64) {
 			}
 		}
 	}
-	return errors, transactions
+	return errors, transactions, spans
 }

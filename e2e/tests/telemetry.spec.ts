@@ -61,7 +61,9 @@ for (const sdk of Object.keys(sent) as (keyof typeof sent)[]) {
 
     const issues = await listIssues(server, session);
     expect(issues.map((issue) => [issue.title.toLowerCase(), issue.event_count])).toEqual([[expect.stringContaining("checkout failed"), 1]]);
-    expect(await database.sql("select count(*) from transactions")).toBe(sent[sdk].includes("transaction") ? "1" : "0");
+    // A v2 segment and a legacy transaction both produce a root.
+    expect(await database.sql("select count(*) from transactions")).toBe("1");
+    expect(await database.sql("select count(*) from spans where span_id=segment_id")).toBe("1");
     expect(await database.sql("select count(*) from events")).toBe("1");
   });
 }

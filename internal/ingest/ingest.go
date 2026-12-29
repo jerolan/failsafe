@@ -117,32 +117,30 @@ func (s *Service) handle(receive receiver) http.Handler {
 			s.outcomes.record(project.id, 0, 1, 0)
 			return explain(w, err)
 		}
+		body.trace = &claim{memory: &s.tracing}
+		defer body.trace.release()
 		sent, err := receive(r, body, project)
 		_ = body.close()
-		// Queued transactions must not hold the error receiver's memory
-		// allowance, especially the decompressor's large window.
-		if err == nil {
-			trace := claim{memory: &s.tracing}
-			defer trace.release()
-			var errors, transactions int64
+		// Release the decompressor before any queue wait.
+		if err == nil && body.trace.size > 0 {
+			var kept int64
 			for _, item := range sent.events {
-				if item.kind == "transaction" {
-					transactions += int64(cap(item.data))
-				} else {
-					errors += int64(cap(item.data))
+				if item.kind != "transaction" && item.kind != "span" {
+					kept += int64(cap(item.data))
 				}
 			}
-			if transactions > 0 {
-				err = trace.set(transactions)
-				_ = claimed.set(errors)
-			}
+			_ = claimed.set(kept)
 		}
-		s.outcomes.performance(sent.project.id, body.transactions, 0, 0)
+		s.outcomes.add(sent.project.id, counts{lost: body.transactions, discardedSpans: body.spans})
 		if sent.project.id != 0 {
 			project = sent.project
 		}
 		if err != nil {
-			s.outcomes.record(project.id, body.discarded, 1, 0)
+			if body.trace.size > 0 {
+				s.outcomes.add(project.id, counts{discarded: body.discarded, refusedSpans: 1})
+			} else {
+				s.outcomes.record(project.id, body.discarded, 1, 0)
+			}
 			return explain(w, err)
 		}
 		// The events are complete. A browser often closes its page now, and they
@@ -152,8 +150,13 @@ func (s *Service) handle(receive receiver) http.Handler {
 		id, err := s.save(ctx, sent)
 		if err != nil {
 			var limited *transactionLimit
-			if errors.As(err, &limited) || len(sent.events) == 1 && sent.events[0].kind == "transaction" {
-				s.outcomes.performance(project.id, 0, 1, 0)
+			if errors.As(err, &limited) || len(sent.events) == 1 && (sent.events[0].kind == "transaction" || sent.events[0].kind == "span") {
+				if limited != nil {
+					s.outcomes.add(project.id, counts{refusedSpans: limited.quantity})
+				}
+				if limited != nil && limited.category == "transaction" || limited == nil && sent.events[0].kind == "transaction" {
+					s.outcomes.performance(project.id, 0, 1, 0)
+				}
 				s.outcomes.record(project.id, body.discarded, 0, 0)
 				return explain(w, err)
 			}
@@ -177,7 +180,7 @@ func explain(w http.ResponseWriter, err error) error {
 		category := "default;error;security"
 		var transaction *transactionLimit
 		if errors.As(err, &transaction) {
-			category = "transaction"
+			category = transaction.category
 		}
 		w.Header().Set("X-Sentry-Rate-Limits", seconds+":"+category+":"+limit.Scope+":"+limit.Scope+"_quota")
 		name := map[string]string{"key": "DSN", "project": "Project", "organization": "Organization"}[limit.Scope]
@@ -275,7 +278,7 @@ func (s *Service) legacy(_ *http.Request, b *body, project destination) (upload,
 		return upload{}, errDenied
 	}
 	event, err := b.take(rest, maxEvent)
-	return upload{project: project, events: []item{{"event", event}}}, err
+	return upload{project: project, events: []item{{kind: "event", data: event}}}, err
 }
 
 // save stores the events and returns the ID for the answer.
@@ -284,7 +287,7 @@ func (s *Service) save(ctx context.Context, sent upload) (string, error) {
 	var invalid error
 	var limited *events.Limit
 	for _, event := range sent.events {
-		if event.kind == "transaction" {
+		if event.kind == "transaction" || event.kind == "span" {
 			continue
 		}
 		if event.kind != "event" {
@@ -327,10 +330,10 @@ func (s *Service) save(ctx context.Context, sent upload) (string, error) {
 	}
 	// Process performance items last even when the SDK put them first.
 	for _, event := range sent.events {
-		if event.kind != "transaction" {
+		if event.kind != "transaction" && event.kind != "span" {
 			continue
 		}
-		added, err := s.transaction(ctx, sent.project, event.data, sent.id)
+		added, err := s.transaction(ctx, sent.project, event, sent.id)
 		if err != nil {
 			if errors.Is(err, errEvent) && len(sent.events) > 1 {
 				continue

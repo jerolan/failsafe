@@ -60,7 +60,8 @@ type body struct {
 	*bufio.Reader
 	close     func() error
 	claim     *claim
-	discarded, transactions int64
+	trace     *claim
+	discarded, transactions, spans int64
 }
 
 // These lengths tell take where the data ends.
@@ -129,6 +130,18 @@ func (b *body) take(length, limit int) ([]byte, error) {
 		data = append(data, piece...)
 	}
 	return data, nil
+}
+
+// Once the header identifies tracing data, even a slow upload charges
+// its growing payload to the tracing budget. Headers still use claim.
+func (b *body) takeTrace(length, limit int) ([]byte, error) {
+	if b.trace == nil {
+		return b.take(length, limit)
+	}
+	b.claim, b.trace = b.trace, b.claim
+	data, err := b.take(length, limit)
+	b.claim, b.trace = b.trace, b.claim
+	return data, err
 }
 
 // free gives back the memory of data from take.
