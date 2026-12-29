@@ -11,6 +11,7 @@ export interface Span {
 }
 
 const ms = new Intl.NumberFormat("en", { maximumFractionDigits: 3 });
+const percent = new Intl.NumberFormat("en", { style: "percent", maximumFractionDigits: 1 });
 const pageSize = 50;
 
 // Input is ordered by start. Walk an explicit stack so even a chain of
@@ -79,7 +80,7 @@ export function Waterfall({root, spans}: {root: Span; spans: Span[]}) {
       <h2>Time by operation</h2>
       <p>Share of transaction duration. Overlaps count once per operation. Different operations can run together.</p>
       <ul>{shares.slice(opStart, opStart + 8).map(([op, {time}]) => <li key={op}>
-        <strong>{op}</strong> {ms.format(time)} ms · {root.duration ? `${ms.format(100 * time / root.duration)}%` : "No elapsed time"}
+        <strong>{op}</strong> {ms.format(time)} ms · {root.duration ? percent.format(time / root.duration) : "No elapsed time"}
       </li>)}</ul>
       {shares.length > 8 && <div className="actions">
         <button disabled={!opStart} onClick={() => setOpPage(opStart / 8 - 1)}>Previous operations</button>
@@ -104,7 +105,7 @@ export function Waterfall({root, spans}: {root: Span; spans: Span[]}) {
         </div>
         <div>
           <div className="span-track" aria-hidden="true"><div style={{
-            marginInlineStart: `${100 * (span.start - first) / range}%`, width: `${100 * span.duration / range}%`,
+            marginInlineStart: `min(${100 * (span.start - first) / range}%, calc(100% - 2px))`, width: `${100 * span.duration / range}%`,
           }} /></div>
           <div className="span-values"><span>Start {ms.format(span.start)} ms</span><span>Duration {ms.format(span.duration)} ms</span><span>Status {span.status}</span></div>
         </div>
