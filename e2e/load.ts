@@ -1,12 +1,13 @@
 // Load test at the target volume: 1 million events per month, with peaks. It
-// needs about 5 GB of disk and 10 minutes.
+// needs about 7 GB of disk and 10 minutes.
 //
 //   FAILSAFE_IMAGE=ghcr.io/jerolan/failsafe:main node load.ts
 //
 // PostgreSQL writes to a real disk with its default settings. Each container
 // gets one CPU: PostgreSQL has 1 GB of memory, and Failsafe has 512 MB. The
-// database starts with 3 million events, the volume of the default retention.
+// database starts with 3 million events and 3,303,300 spans over 33 days.
 // Their payloads are small, so the size on disk is measured with new events.
+import { seedSpans } from "./span-history.ts";
 import { randomBytes } from "node:crypto";
 import { readFile } from "node:fs/promises";
 import { cpus } from "node:os";
@@ -40,7 +41,7 @@ async function measure() {
     return true;
   });
   const database = await Database.create();
-  const server = await Server.start(database, { memory: "512m" });
+  const server = await Server.start(database, { memory: "512m", env: { PERFORMANCE_RETENTION_DAYS: "33" } });
   await docker("update", "--cpus", "1", server.container);
   const session = await setUp(server);
   const project = await createProject(server, session);
@@ -61,9 +62,15 @@ async function measure() {
   await database.sql(`insert into issue_tags (issue_id, key, value, day)
     select i.id, k.key, k.key || '-' || (i.id * n % 200), current_date from issues i, (values ('environment'), ('release'), ('server_name'), ('url'), ('user')) k (key), generate_series(1, 5) n
     on conflict do nothing`);
+  await seedSpans(database);
   await database.sql("vacuum analyze");
   await database.sql("checkpoint"); // The seeded data is on disk before the test.
   const base = Number(await database.sql("select count(*) from events"));
+  const spanSize = async () => Number(await database.sql("select pg_total_relation_size('span_days') + sum(pg_total_relation_size(relid)) from pg_partition_tree('spans') where isleaf"));
+  const spanBase = Number(await database.sql("select count(*) from spans"));
+  if (spanBase !== 33 * 9100 * 11) throw Error("Incomplete span history");
+  const spanBytes = await spanSize();
+  console.log(`Stored before: ${spanBase} spans across 33 days`);
   const size = () => database.sql("select sum(pg_total_relation_size(inhrelid)) from pg_inherits where inhparent = 'events'::regclass").then(Number);
   const sizeBefore = await size();
   console.log(`${cpus().length} CPUs, ${cpus()[0]!.model.trim()}. Stored before: ${base} events, ${await database.sql("select pg_size_pretty(pg_database_size(current_database()))")}`);
@@ -175,8 +182,8 @@ async function measure() {
   const observed = Number(await database.sql("select count(*) from transactions"));
   console.log(`transactions accepted ${transactions}, stored ${observed}`);
   if (observed !== transactions || transactions !== accepted) problems.push("transactions are missing");
-  const spans = Number(await database.sql("select count(*) from spans"));
-  const bytes = Number(await database.sql("select sum(pg_total_relation_size(relid)) from pg_partition_tree('spans') where isleaf"));
+  const spans = Number(await database.sql("select count(*) from spans")) - spanBase;
+  const bytes = await spanSize() - spanBytes;
   console.log(`spans stored ${spans}, ${Math.round(bytes / spans)} bytes per span including indexes`);
   if (spans !== transactions * 11) problems.push("spans are missing");
   const stored = Number(await database.sql("select count(*) from events")) - base;
