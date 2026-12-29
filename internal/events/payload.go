@@ -3,6 +3,7 @@ package events
 import (
 	"bytes"
 	"cmp"
+	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"net/url"
@@ -132,6 +133,21 @@ func Read(data []byte) (Payload, error) {
 		return Payload{}, ErrNotObject
 	}
 	return payload, nil
+}
+
+// TraceID reads only the scrubbed context. Invalid IDs cannot join events.
+func (p Payload) TraceID() *[16]byte {
+	var trace struct {
+		ID string `json:"trace_id"`
+	}
+	if json.Unmarshal(p.Contexts["trace"], &trace) != nil || len(trace.ID) != 32 {
+		return nil
+	}
+	var id [16]byte
+	if _, err := hex.Decode(id[:], []byte(trace.ID)); err != nil || id == [16]byte{} {
+		return nil
+	}
+	return &id
 }
 
 // Since returns the first day that can have a copy of the event. An SDK that

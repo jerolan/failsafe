@@ -87,6 +87,10 @@ func (s *Store) DeleteExpired(ctx context.Context, db schedule.DB, days int) err
 		return err
 	}
 
+	if err := expireLinks(ctx, db, days, true); err != nil {
+		return err
+	}
+
 	// An event that arrives now can use a tag again. PostgreSQL then reads the
 	// new day of the row and keeps it.
 	for {
@@ -181,12 +185,40 @@ func withLock(ctx context.Context, db schedule.DB, mode string, change func(pgx.
 	}
 }
 
+func expireLinks(ctx context.Context, db schedule.DB, days int, errors bool) error {
+	for {
+		tag, err := db.Exec(ctx, `delete from trace_links where ctid = any(array(
+			select ctid from trace_links where day < (now() at time zone 'utc')::date - $1::int
+			and is_error=$2 limit 4096 for update skip locked))`, days, errors)
+		if err != nil || tag.RowsAffected() == 0 {
+			return err
+		}
+	}
+}
+
 func DeleteTransactions(ctx context.Context, db schedule.DB, days int) error {
 	if err := dropExpired(ctx, db, "transactions", days); err != nil {
 		return err
 	}
 	if err := dropExpired(ctx, db, "spans", days); err != nil {
 		return err
+	}
+	if err := expireLinks(ctx, db, days, false); err != nil {
+		return err
+	}
+	for {
+		tag, err := db.Exec(ctx, `with pending as (
+			delete from trace_backfill where day=(select day from trace_backfill order by day limit 1 for update skip locked) returning day
+		), added as (
+			insert into trace_links select trace_id,false,project_id,event_id,day,received_at from transactions
+			where day=(select day from pending) on conflict do nothing
+		) select day from pending`)
+		if err != nil {
+			return err
+		}
+		if tag.RowsAffected() == 0 {
+			break
+		}
 	}
 	// Remove lookup rows only after dropping their partitions. A crash
 	// between these steps leaves a harmless extra lookup until the next run.

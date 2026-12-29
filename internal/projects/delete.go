@@ -74,6 +74,7 @@ func deleteBatch(ctx context.Context, tx pgx.Tx) error {
 		// quota_usage keeps this month's spending via ON DELETE SET NULL.
 		`delete from spans where (project_id,trace_id,span_id,day) in
 			(select project_id,trace_id,span_id,day from spans where project_id=$1 limit 1024)`,
+		`delete from trace_links where ctid in (select ctid from trace_links where project_id=$1 limit 1024)`,
 		`delete from span_days where (project_id,trace_id,day) in
 			(select project_id,trace_id,day from span_days where project_id=$1 limit 1024)`,
 		`delete from transactions where (project_id,event_id,day) in

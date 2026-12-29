@@ -30,6 +30,7 @@ var ErrStopped = errors.New("the event store is stopping")
 
 // Event is one event from an SDK.
 type Event struct {
+	TraceID   *[16]byte
 	KeyID     int64
 	ProjectID int64
 	ID        [16]byte
@@ -223,10 +224,12 @@ func queueEvents(both *pgx.Batch, batch []pending) {
 	fingerprints, titles, culprits, levels := make([][16]byte, n), make([]string, n), make([]string, n), make([]string, n)
 	search, environments, versions := make([]string, n), make([]string, n), make([]string, n)
 	systems, custom, since := make([][16]byte, n), make([]bool, n), make([]time.Time, n)
+	traces := make([]*[16]byte, n)
 	tags := make([]string, n)
 	released := false
 	for i, e := range batch {
 		encoded, _ := json.Marshal(append([]Field{}, e.Tags...))
+		traces[i] = e.TraceID
 		tags[i] = string(encoded)
 		projects[i], ids[i], data[i], originals[i] = e.ProjectID, e.ID, e.data, e.originals
 		fingerprints[i], titles[i], culprits[i], levels[i] = e.Summary.Fingerprint, e.Summary.Title, e.Summary.Culprit, e.Summary.Level
@@ -254,7 +257,7 @@ func queueEvents(both *pgx.Batch, batch []pending) {
 	}
 	both.Queue(insertIssues, projects, ids, fingerprints, titles, culprits, levels, search, versions, systems, custom)
 	both.Queue(lockIssues, projects, fingerprints)
-	both.Queue(insertEvents, projects, ids, fingerprints, data, tagProjects, tagEvents, keys, values, originals, environments, titles, culprits, levels, search, since, tags, versions)
+	both.Queue(insertEvents, projects, ids, fingerprints, data, tagProjects, tagEvents, keys, values, originals, environments, titles, culprits, levels, search, since, tags, versions, traces)
 }
 
 // insertReleases creates the releases that no build created before.
@@ -348,8 +351,8 @@ const lockIssues = `
 const insertEvents = `
 	with sent as (
 		select distinct on (project_id, event_id) *
-		from unnest($1::bigint[], $2::uuid[], $3::uuid[], $4::bytea[], $9::bytea[], $10::text[], $11::text[], $12::text[], $13::text[], $14::text[], $15::date[], $16::jsonb[], $17::text[])
-			with ordinality as n(project_id, event_id, fingerprint, data, originals, environment, title, culprit, level, search, since, search_tags, version, pos)
+		from unnest($1::bigint[], $2::uuid[], $3::uuid[], $4::bytea[], $9::bytea[], $10::text[], $11::text[], $12::text[], $13::text[], $14::text[], $15::date[], $16::jsonb[], $17::text[], $18::uuid[])
+			with ordinality as n(project_id, event_id, fingerprint, data, originals, environment, title, culprit, level, search, since, search_tags, version, trace_id, pos)
 		order by project_id, event_id, pos
 	), fresh as (
 		insert into events (day, project_id, event_id, issue_id, received_at, data, originals, environment, grouping_hash, search_tags)
@@ -358,7 +361,12 @@ const insertEvents = `
 		where not exists (select from events e where e.project_id = n.project_id and e.event_id = n.event_id and e.day >= n.since)
 		order by n.event_id
 		on conflict do nothing
-		returning project_id, event_id, issue_id
+		returning project_id, event_id, issue_id, day, received_at
+	), linked as (
+		insert into trace_links
+		select trace_id,true,project_id,event_id,day,received_at from fresh join sent using(project_id,event_id)
+		where trace_id is not null on conflict(trace_id,is_error,project_id,day,event_id)
+		do update set received_at=excluded.received_at
 	), first_events as (
 		update projects set first_event_at = now()
 		where first_event_at is null and id in (select project_id from fresh)

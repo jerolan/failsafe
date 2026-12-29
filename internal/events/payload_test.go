@@ -116,6 +116,8 @@ func TestReadRejectsWhatIsNotAnObject(t *testing.T) {
 
 // Every JSON object is an event, and PostgreSQL can store its summary.
 func FuzzSummary(f *testing.F) {
+	f.Add([]byte(`{"contexts":{"trace":{"trace_id":"aa112233445566778899001122334455"}}}`))
+	f.Add([]byte(`{"contexts":{"trace":{"trace_id":"00000000000000000000000000000000"}}}`))
 	f.Add([]byte(`{"exception":{"values":[{"type":"E","value":"v","mechanism":{"synthetic":true},` + frames + `}]},"fingerprint":["{{ default }}",7,null]}`))
 	f.Add([]byte(`{"logentry":{"message":"%s {a} %%","params":["x"]},"threads":[{"id":1,"current":true}]}`))
 	f.Add([]byte(`{"message":{"message":"{a}","params":{"a":"\u0000"}},"level":"warning","request":{"url":"u"}}`))
@@ -128,6 +130,9 @@ func FuzzSummary(f *testing.F) {
 		}
 		if err != nil {
 			return
+		}
+		if id := payload.TraceID(); id != nil && *id == [16]byte{} {
+			t.Fatal("all-zero trace would join unrelated errors")
 		}
 		if detail, err := ReadDetail(text, nil); err != nil {
 			t.Fatalf("a reader cannot open the event: %v", err)

@@ -19,6 +19,7 @@ import (
 // large numbers stay exact, and unusual data from an SDK still has a place.
 // Exceptions, frames, and breadcrumbs have the most recent one first.
 type Detail struct {
+	TraceID     *[16]byte    `json:"-"`
 	Level       string       `json:"level"`
 	Message     string       `json:"message"`
 	Timestamp   *time.Time   `json:"timestamp"`
@@ -229,6 +230,7 @@ func ReadDetail(data, originals []byte) (Detail, error) {
 		Exceptions: d.raised(),
 		User:       payload.User,
 		Request:    payload.request(),
+		TraceID:    payload.TraceID(),
 		Contexts:   payload.contexts(),
 		Extra:      d.Extra,
 		CSP:        d.CSP,
