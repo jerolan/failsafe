@@ -316,3 +316,24 @@ test("usage and trends include the first UTC bucket and exclude the preceding on
     expect(points.reduce((total, [, value]) => total + value, 0)).toBe(count);
   }
 });
+
+test("trends do not read the days before their period", async ({ server, database }) => {
+  const session = await setUp(server);
+  await post(dsnFor(await createProject(server, session), server), envelope("Payment delayed"));
+  const [issue] = await listIssues(server, session);
+  const day = (await database.sql(`do $$ declare d date = (now() at time zone 'utc')::date - 20; begin
+    execute format('create table events_%s partition of events for values from (%L) to (%L)', to_char(d, 'YYYYMMDD'), d, d + 1);
+  end $$; select to_char((now() at time zone 'utc')::date - 20, 'YYYYMMDD')`)).split("\n").at(-1)!;
+  const held = "from pg_stat_activity where datname=current_database() and application_name='hold_day' and wait_event='PgSleep'";
+  const lock = database.sql(`begin; set application_name='hold_day'; lock table events_${day}; select pg_sleep(60); rollback`).catch(() => undefined);
+  await until("the old day is locked", async () => await database.sql(`select count(*) ${held}`) === "1");
+  for (const period of ["24h", "14d"]) {
+    const response = await fetch(`${server.url}/internal/issues?statsPeriod=${period}`, { headers: { cookie: session.cookie }, signal: AbortSignal.timeout(10_000) });
+    const { issues } = await response.json();
+    expect(issues[0].id).toBe(issue!.id);
+    expect(issues[0].stats[period].at(-1)[1]).toBe(1);
+  }
+  expect(await database.sql(`select count(*) ${held}`)).toBe("1");
+  await database.sql(`select pg_terminate_backend(pid) ${held}`);
+  await lock;
+});

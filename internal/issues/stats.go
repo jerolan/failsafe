@@ -6,6 +6,7 @@ import (
 
 	"github.com/jackc/pgx/v5"
 
+	"github.com/jerolan/failsafe/internal/events"
 	"github.com/jerolan/failsafe/internal/httpapi"
 	"github.com/jerolan/failsafe/internal/identity"
 )
@@ -42,30 +43,34 @@ func (s *Service) trends(r *http.Request, issues []Issue) error {
 		byID[ids[i]] = points
 		issues[i].Stats = series{period: points}
 	}
-	// Filtering on day would require a heap visit for every match, even
-	// on vacuumed partitions: only issue_id and received_at are covered
-	// by the issue index. Seek the time range in each partition instead.
-	rows, err := s.db.Query(r.Context(), `with owners as (
-		select id, id as source from unnest($1::bigint[]) id
-		union all select destination, source from issue_moves where destination=any($1) and not split
-	)
-	select o.id, date_bin($3::integer * interval '1 second', e.received_at, $2::timestamptz), count(*)
-	from owners o join events e on e.issue_id=o.source
-	where e.received_at >= $2 and e.received_at < $4
-	group by 1,2`, ids, start, int(step/time.Second), start.Add(time.Duration(n)*step))
-	if err != nil {
-		return err
-	}
-	defer rows.Close()
-	for rows.Next() {
-		var id, count int64
-		var at time.Time
-		if err := rows.Scan(&id, &at, &count); err != nil {
+	end := start.Add(time.Duration(n) * step)
+	return pgx.BeginFunc(r.Context(), s.db, func(tx pgx.Tx) error {
+		days, err := events.Days(r.Context(), tx, start, end)
+		if err != nil || days == "" {
 			return err
 		}
-		byID[id][at.Sub(start)/step][1] = count
-	}
-	return rows.Err()
+		rows, err := tx.Query(r.Context(), `with owners as (
+			select id, id as source from unnest($1::bigint[]) id
+			union all select destination, source from issue_moves where destination=any($1) and not split
+		)
+		select o.id, date_bin($3::integer * interval '1 second', e.received_at, $2::timestamptz), count(*)
+		from owners o join (`+days+`) e on e.issue_id=o.source
+		where e.received_at >= $2 and e.received_at < $4
+		group by 1,2`, ids, start, int(step/time.Second), end)
+		if err != nil {
+			return err
+		}
+		defer rows.Close()
+		for rows.Next() {
+			var id, count int64
+			var at time.Time
+			if err := rows.Scan(&id, &at, &count); err != nil {
+				return err
+			}
+			byID[id][at.Sub(start)/step][1] = count
+		}
+		return rows.Err()
+	})
 }
 
 type usage struct {

@@ -3,6 +3,7 @@ package events
 import (
 	"context"
 	"log/slog"
+	"strings"
 	"time"
 
 	"github.com/jackc/pgx/v5"
@@ -55,6 +56,27 @@ func ensureDays(ctx context.Context, db schedule.DB, table string, days int) err
 		}
 	}
 	return nil
+}
+
+// Days is a query for the issue and receipt time of the events in the daily
+// partitions of a period, or "" if there are none. PostgreSQL can skip the
+// other partitions only with a condition on day, but the issue index does not
+// contain day, so that condition needs a table read for each event. The lock
+// keeps the partitions until the transaction ends.
+func Days(ctx context.Context, tx pgx.Tx, start, end time.Time) (string, error) {
+	if _, err := tx.Exec(ctx, "lock table only events in access share mode"); err != nil {
+		return "", err
+	}
+	rows, err := tx.Query(ctx, `
+		select 'select issue_id, received_at from ' || c.relname from pg_inherits i join pg_class c on c.oid = i.inhrelid
+		where i.inhparent = 'events'::regclass and c.relname ~ '^events_\d{8}$'
+			and c.relname between 'events_' || $1 and 'events_' || $2
+		order by c.relname`, start.UTC().Format("20060102"), end.UTC().Format("20060102"))
+	if err != nil {
+		return "", err
+	}
+	days, err := pgx.CollectRows(rows, pgx.RowTo[string])
+	return strings.Join(days, " union all "), err
 }
 
 // DeleteExpired removes the events that are older than the number of days, by
