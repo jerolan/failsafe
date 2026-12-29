@@ -61,7 +61,7 @@ function TracingUsage({ rows, kind }: { rows: Totals[]; kind: "Transactions" | "
   const columns = [accepted, `discarded${kind}`, `refused${kind}`, `filtered${kind}`] as const;
   const labels = ["Accepted", "Discarded", "Refused", "Filtered"];
   if (!rows.some(row => columns.some(key => row[key]))) return null;
-  return <>
+  return <section className="limits">
     <h2>{kind}</h2>
     <p>{kind === "Spans" ? "Accepted includes each segment root and its children, whether streamed or sent together." : "Accepted counts observations received from SDKs. Filtered counts ignored health checks."}</p>
     <table className="list usage-table" aria-label={kind === "Transactions" ? "Transaction usage" : "Span usage"}>
@@ -71,5 +71,5 @@ function TracingUsage({ rows, kind }: { rows: Totals[]; kind: "Transactions" | "
         {columns.map((key, i) => <td key={key} className="number" data-label={labels[i]}>{row[key].toLocaleString("en")}</td>)}
       </tr>)}</tbody>
     </table>
-  </>;
+  </section>;
 }
