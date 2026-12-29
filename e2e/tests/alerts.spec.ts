@@ -260,7 +260,8 @@ test("replicas, restarts, and killed servers do not repeat or lose an alert", as
     await victim.kill();
     await victim.restart();
   }
-  await until("all alerts arrive", async () => new Set(receiver.titles()).size === names.length, 60_000);
+  // One message names at most 20 issues, so titles cannot show that all arrived. A killed server holds its delivery for a minute.
+  await expect.poll(() => database.sql("select (select count(*) from alert_issues) || ' issues, ' || (select count(*) from alert_deliveries where delivered_at is null) || ' waiting'"), { timeout: 90_000 }).toBe("60 issues, 0 waiting");
   await evaluated(database);
   await sleep(3000);
   expect(await database.sql("select count(*), count(distinct issue_id) from alert_issues")).toBe("60|60");
