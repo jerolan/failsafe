@@ -252,7 +252,7 @@ test("exact group statistics over a half-open interval", async ({ server, page, 
 });
 
 test("published and upgraded receivers recognize each other's transaction retries", async ({ database }) => {
-  // The last version before transaction groups.
+  // The last version before transaction groups. Transaction-only ingestion.
   const old = await Server.start(database, { image: "ghcr.io/jerolan/failsafe:b1e1584eac05c353dacdf01ffec24dae013dfe2b" });
   const session = await setUp(old);
   const project = await createProject(old, session);
@@ -308,4 +308,49 @@ test("a batch of roots resolves repeated keys and retains sampling per root", as
     expect((await post(dsnFor(project, server), retry)).status).toBe(200);
   }
   expect(await list()).toMatchObject(expected);
+});
+
+test("published span batches and upgraded receivers share receipts", async ({ database }) => {
+  // First published combined writer. CI skipped 1435c63; only an alerts test changed.
+  const old = await Server.start(database, { image: "ghcr.io/jerolan/failsafe:25c406d80ed196572d5b5a86b7e14fd4e1f6db2e" });
+  const session = await setUp(old);
+  const project = await createProject(old, session);
+  const send = async (receiver: Server, body: string) => expect((await post(dsnFor(project, receiver), body)).status).toBe(200);
+  const before = transaction("Checkout");
+  await send(old, before);
+  const current = await Server.start(database);
+  // Prove at least one statement projected multiple independent roots.
+  await database.sql(`create table batches(n int);
+    create function record_batch() returns trigger language plpgsql as $$ begin
+      insert into batches select count(*) from inserted; return null; end $$;
+    create trigger record_batch after insert on transactions referencing new table as inserted
+      for each statement execute function record_batch()`);
+  const legacy = Array.from({ length: 48 }, () => transaction("Checkout"));
+  await Promise.all(legacy.map(body => send(old, body)));
+  expect(Number(await database.sql("select max(n) from batches"))).toBeGreaterThan(1);
+  expect(await database.sql("select count(*) from transactions where group_id is not null")).toBe("48");
+  const fresh = transaction("Checkout");
+  await send(current, fresh);
+  await Promise.all([before, ...legacy].map(body => send(current, body)));
+  await Promise.all([fresh, ...legacy].map(body => send(old, body)));
+  await expect.poll(() => database.sql("select count(*) from transaction_receipts")).toBe("50");
+  expect(await database.sql(`select count(*),count(distinct t.event_id),count(distinct r.group_id)
+    from transactions t join transaction_receipts r using(project_id,event_id,day)
+    where t.group_id is null or t.group_id=r.group_id`)).toBe("50|50|1");
+  expect(await database.sql("select count(*) from spans")).toBe("50");
+  const groups = await fetch(`${current.url}/internal/performance?view=groups`, { headers: session });
+  expect(await groups.json()).toMatchObject([{ transaction: "Checkout", count: 50, avgDuration: 250 }]);
+});
+
+test("independent roots keep their envelope sampling flags", async ({ server, database }) => {
+  const session = await setUp(server);
+  const project = await createProject(server, session);
+  const dsn = dsnFor(project, server);
+  await Promise.all(Array.from({ length: 48 }, async (_, i) => {
+    const body = transaction(i % 2 ? "Partial" : "Full");
+    const payload = i % 2 ? body.replace("{", '{"trace":{"sample_rate":"0.2"},') : body;
+    expect((await post(dsn, payload)).status).toBe(200);
+  }));
+  expect(await database.sql(`select name,sampled,count(*) from transactions group by name,sampled order by name`))
+    .toBe("Full|f|24\nPartial|t|24");
 });
