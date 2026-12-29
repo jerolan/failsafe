@@ -82,6 +82,7 @@ const ingest: Record<string, Partial<Observation> & { why: string }> = {
 };
 
 const decisions = {
+  transactionDetail: { why: "Show individual recorded spans and related errors; GlitchTip lists aggregated span groups for a transaction group." },
   transactionGroups: { why: "Like Sentry, compute statistics over the selected time range, exclude ok, unknown and cancelled from failures and report exact stored percentiles instead of cumulative histogram estimates." },
   social: {
     setup: "Configure each instance app through environment secrets alongside OIDC. No Django admin, provider tokens in storage or automatic membership; a provider identifies a user, not an organization.",

@@ -15,6 +15,7 @@ import { Alerts } from "./pages/Alerts";
 import { IssuePage } from "./pages/IssuePage";
 import { History } from "./pages/History";
 import { Issues } from "./pages/Issues";
+import { TransactionDetail } from "./pages/TransactionDetail";
 import { Performance } from "./pages/Performance";
 import { OrganizationLogin } from "./pages/OrganizationLogin";
 import { Login } from "./pages/Login";
@@ -116,6 +117,7 @@ function Account() {
       <Route element={<Shell member={member} organizations={session.data.organizations} />}>
         <Route index element={<Navigate to="/issues" replace />} />
         <Route path="/issues" element={<Issues />} />
+        <Route path="/performance/:slug/:transaction" element={<TransactionDetail />} />
         <Route path="/performance" element={<Performance />} />
         <Route path="/issues/:issue" element={<IssuePage />} />
         <Route path="/issues/:issue/events" element={<History tags={false} />} />

@@ -140,7 +140,7 @@ export function Performance() {
         </> : <table className="list transactions" aria-label="Transactions">
           <thead><tr>{["Transaction", "Project", "Environment", "Operation", "Status", "Duration", "Started"].map(label => <th scope="col" key={label}>{label}</th>)}</tr></thead>
           <tbody>{list.data.slice(0, 50).map(t => "started" in t && <tr key={`${t.slug}:${t.id}`}>
-            <td><strong>{t.name}</strong><small>{t.method}</small></td>
+            <td><Link className="title" to={`/performance/${t.slug}/${t.id}`}>{t.name}</Link><small>{t.method}</small></td>
             <td data-label="Project"><Link to={`/projects/${t.slug}`}>{t.project}</Link></td>
             <td data-label="Environment">{t.environment || "None"}</td>
             <td data-label="Operation">{t.op}</td>

@@ -1208,3 +1208,56 @@ select[aria-label="Assign to"] {
   .groups :is(th, td) { font-size: 12px; padding-inline: 4px; }
 }
 .performance-note { margin-bottom: 0.5rem; color: var(--muted); }
+
+.transaction-detail {
+  overflow-wrap: anywhere;
+  font-variant-numeric: tabular-nums;
+}
+.transaction-detail h1 { margin-block: 8px 4px; }
+.transaction-detail h2 { margin-block: 20px 6px; }
+.transaction-detail p, .waterfall small, .waterfall-pages { color: var(--muted); }
+.op-shares ul, .waterfall {
+  list-style: none;
+  margin: 10px 0;
+  padding: 0;
+}
+.op-shares ul, .waterfall-pages, .span-values {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px 16px;
+}
+.op-shares li {
+  border-inline-start: 3px solid var(--accent);
+  padding-inline-start: 8px;
+}
+.waterfall-pages, .span-values { justify-content: space-between; }
+.waterfall {
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  background: var(--surface);
+}
+.waterfall li {
+  display: grid;
+  grid-template-columns: minmax(0, 2fr) minmax(0, 3fr);
+  align-items: center;
+  gap: 10px 20px;
+  padding: 10px 14px;
+}
+.waterfall li + li { border-top: 1px solid var(--line); }
+.span-track {
+  background: var(--raised);
+  border-radius: 3px;
+  overflow: hidden;
+  margin-bottom: 5px;
+}
+.span-track div {
+  background: var(--accent);
+  border-radius: 3px;
+  height: 10px;
+  min-width: 2px;
+}
+.span-values { font-size: 13px; }
+@media (max-width: 760px) {
+  .waterfall li { grid-template-columns: minmax(0, 1fr); }
+}

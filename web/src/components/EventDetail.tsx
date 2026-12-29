@@ -1,3 +1,4 @@
+import { Link } from "react-router";
 import { usePreferences } from "../preferences";
 import { type ReactNode, useId, useState } from "react";
 import type { Breadcrumb, Event, Exception, Field, Frame, HttpRequest } from "../api";
@@ -50,6 +51,10 @@ export function EventDetail({ event }: { event: Event }) {
         )}
       </div>
       <div>
+        {event.transactions?.length && <Section title="Transactions in this trace">
+          {event.transactions.slice(0,100).map(t => <p key={`${t.slug}:${t.id}`}><Link to={`/performance/${t.slug}/${t.id}`}>{t.slug} · {t.title}</Link></p>)}
+          {event.transactions.length > 100 && <p>Showing the first 100 transactions.</p>}
+        </Section>}
         <FieldSection title="Tags" fields={event.tags} />
         <FieldSection title="User" fields={event.user} />
         <FieldSection title="Event" fields={about} />

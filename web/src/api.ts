@@ -254,6 +254,7 @@ export interface Report {
 }
 
 export interface Event {
+  transactions?: {slug: string; id: string; title: string}[];
   commits?: IssueCommit[];
   suggestedUsers?: string[];
   report: Report | null;

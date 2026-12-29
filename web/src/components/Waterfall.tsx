@@ -1,0 +1,114 @@
+import { useMemo, useState } from "react";
+
+export interface Span {
+  id: string;
+  parent: string;
+  op: string;
+  description: string;
+  status: string;
+  start: number;
+  duration: number;
+}
+
+const ms = new Intl.NumberFormat("en", { maximumFractionDigits: 3 });
+const pageSize = 50;
+
+// Input is ordered by start. Walk an explicit stack so even a chain of
+// thousands of children needs no recursion in JS or in the accessibility tree.
+function layout(root: Span, spans: Span[]) {
+  const children = new Map<string, Span[]>();
+  const ids = new Set(spans.map(s => s.id));
+  const orphans: Span[] = [];
+  const operations = new Map<string, {end: number; time: number}>();
+  let first = 0, last = root.duration;
+  for (const s of spans) {
+    const end = s.start + s.duration;
+    first = Math.min(first, s.start);
+    last = Math.max(last, end);
+    if (s.parent !== root.id && !ids.has(s.parent)) orphans.push(s);
+    else {
+      const siblings = children.get(s.parent) ?? [];
+      siblings.push(s);
+      children.set(s.parent, siblings);
+    }
+    // Count each instant once per operation, inside the transaction only.
+    const op = operations.get(s.op) ?? {end: 0, time: 0};
+    op.time += Math.max(0, Math.min(end, root.duration) - Math.max(s.start, op.end));
+    op.end = Math.max(op.end, end);
+    operations.set(s.op, op);
+  }
+  const rows = [{span: root, level: 1, note: ""}];
+  const seen = new Set([root.id]);
+  function walk(span: Span, level: number, note = "") {
+    const stack = [{span, level, note}];
+    while (stack.length) {
+      const row = stack.pop()!;
+      if (seen.has(row.span.id)) continue;
+      seen.add(row.span.id);
+      rows.push(row);
+      const next = children.get(row.span.id) ?? [];
+      for (let i = next.length - 1; i >= 0; i--) stack.push({span: next[i]!, level: row.level + 1, note: ""});
+    }
+  }
+  for (const span of orphans) walk(span, 1, "Missing parent");
+  for (const span of children.get(root.id) ?? []) walk(span, 2);
+  // Only disconnected cycles and their descendants remain. Follow parents
+  // to break a cycle at a real member even when a child started earlier.
+  const unvisited = new Map(spans.filter(s => !seen.has(s.id)).map(s => [s.id, s]));
+  for (const span of unvisited.values()) {
+    if (seen.has(span.id)) continue;
+    let current = span;
+    const path = new Set<string>();
+    while (!path.has(current.id)) {
+      path.add(current.id);
+      current = unvisited.get(current.parent)!;
+    }
+    walk(current, 1, "Cycle");
+  }
+  return {rows, first, range: last - first || 1, shares: [...operations].sort((a,b) => b[1].time - a[1].time)};
+}
+
+export function Waterfall({root, spans}: {root: Span; spans: Span[]}) {
+  const {rows, first, range, shares} = useMemo(() => layout(root, spans), [root, spans]);
+  const [page, setPage] = useState(0);
+  const [opPage, setOpPage] = useState(0);
+  const offset = Math.min(page, Math.ceil(rows.length / pageSize) - 1) * pageSize;
+  const opStart = Math.max(0, Math.min(opPage, Math.ceil(shares.length / 8) - 1)) * 8;
+  return <>
+    {shares.length > 0 && <section className="op-shares">
+      <h2>Time by operation</h2>
+      <p>Share of transaction duration. Overlaps count once per operation. Different operations can run together.</p>
+      <ul>{shares.slice(opStart, opStart + 8).map(([op, {time}]) => <li key={op}>
+        <strong>{op}</strong> {ms.format(time)} ms · {root.duration ? `${ms.format(100 * time / root.duration)}%` : "No elapsed time"}
+      </li>)}</ul>
+      {shares.length > 8 && <div className="actions">
+        <button disabled={!opStart} onClick={() => setOpPage(opStart / 8 - 1)}>Previous operations</button>
+        <button disabled={opStart + 8 >= shares.length} onClick={() => setOpPage(opStart / 8 + 1)}>Next operations</button>
+      </div>}
+    </section>}
+    <h2>Span waterfall</h2>
+    <div className="waterfall-pages">
+      <span role="status">{offset + 1}–{Math.min(offset + pageSize, rows.length)} of {rows.length} spans</span>
+      {rows.length > pageSize && <nav aria-label="Span pages" className="actions">
+        <button disabled={!offset} onClick={() => setPage(0)}>First page</button>
+        <button disabled={!offset} onClick={() => setPage(offset / pageSize - 1)}>Previous</button>
+        <button disabled={offset + pageSize >= rows.length} onClick={() => setPage(offset / pageSize + 1)}>Next</button>
+        <button disabled={offset + pageSize >= rows.length} onClick={() => setPage(Math.ceil(rows.length / pageSize) - 1)}>Last page</button>
+      </nav>}
+    </div>
+    <ol className="waterfall" aria-label="Span waterfall" start={offset + 1}>
+      {rows.slice(offset, offset + pageSize).map(({span, level, note}) => <li key={span.id}>
+        <div style={{paddingInlineStart: `${Math.min(5, level - 1) * .8}rem`}}>
+          <small>Level {level}{note && ` · ${note}`}</small> <strong>{span.op}</strong>
+          <div>{span.description}</div>
+        </div>
+        <div>
+          <div className="span-track" aria-hidden="true"><div style={{
+            marginInlineStart: `${100 * (span.start - first) / range}%`, width: `${100 * span.duration / range}%`,
+          }} /></div>
+          <div className="span-values"><span>Start {ms.format(span.start)} ms</span><span>Duration {ms.format(span.duration)} ms</span><span>Status {span.status}</span></div>
+        </div>
+      </li>)}
+    </ol>
+  </>;
+}
