@@ -130,7 +130,7 @@ export function Performance() {
             </tr></thead>
             <tbody>{list.data.slice(0, 50).map(g => "transaction" in g && <tr key={g.id}>
               <td><Link className="title" to={view(g)}>{g.transaction}</Link>
-                <small>{g.projectName} · {g.op}{g.method && ` · ${g.method}`}</small></td>
+                <small>{g.method && <strong>{g.method} · </strong>}{g.projectName} · {g.op}</small></td>
               <td className="number" data-label="Count">{g.count.toLocaleString("en")}</td>
               {(["avgDuration", "p50", "p75", "p95", "p99"] as const).map(key =>
                 <td key={key} className="number" data-label={key === "avgDuration" ? "Average" : key}>{milliseconds.format(g[key])} ms</td>)}
