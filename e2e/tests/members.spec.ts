@@ -33,7 +33,7 @@ function changes() {
   add("POST", "/api/0/accept/{member}/{token}");
   add("POST", org + "/repos", "manager");
   for (const path of ["/internal/issues", org + "/issues"]) add("PUT DELETE", path);
-  // GET /internal/performance is read-only for every member with project access.
+  // GET /internal/performance and /internal/performance/{slug}/{transaction} are read-only for every member with project access.
   // GET transaction-groups and transaction-groups/{group} require event:read and project access.
   // GET /internal/assignees is read-only for all members. PUT checks event:write.
   add("PATCH", "/internal/issues");

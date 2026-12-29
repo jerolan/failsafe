@@ -73,6 +73,7 @@ func (s *Service) Register(mux httpapi.Registrar) {
 	mux.Handle("DELETE /internal/issues/{issue}/comments/{comment}", identity.Scoped(identity.WriteEvents, s.changeComment))
 	mux.Handle("GET /internal/assignees", httpapi.Handler(s.assignees))
 	mux.Handle("GET /internal/issues", httpapi.Handler(s.list))
+	mux.Handle("GET /internal/performance/{slug}/{transaction}", httpapi.Handler(s.waterfall))
 	mux.Handle("GET /internal/performance", httpapi.Handler(s.performance))
 	mux.Handle("GET /internal/usage", httpapi.Handler(s.usage))
 	mux.Handle("PUT /internal/issues", identity.Scoped(identity.WriteEvents, s.bulk))
@@ -335,13 +336,21 @@ func (s *Service) event(w http.ResponseWriter, r *http.Request) error {
 	if err != nil {
 		return err
 	}
+	var transactions []traceLink
+	if detail.TraceID != nil {
+		transactions, err = s.traceLinks(r, *detail.TraceID, false)
+		if err != nil {
+			return err
+		}
+	}
 	return httpapi.Write(w, http.StatusOK, struct {
 		events.Position
 		events.Detail
-		Report      *feedback `json:"report"`
-		Commits     []change  `json:"commits,omitempty"`
-		Suggestions []string  `json:"suggestedUsers,omitempty"`
-	}{position, detail, report, changes, suggestions})
+		Report       *feedback   `json:"report"`
+		Commits      []change    `json:"commits,omitempty"`
+		Suggestions  []string    `json:"suggestedUsers,omitempty"`
+		Transactions []traceLink `json:"transactions,omitempty"`
+	}{position, detail, report, changes, suggestions, transactions})
 }
 
 // Page is one part of the list. The cursors are empty at its ends.

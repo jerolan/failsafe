@@ -73,6 +73,7 @@ function decisions() {
   add("PATCH", "/internal/issues");
   add("GET", "/internal/assignees", { query: "?id={issue}" });
   add("GET", "/internal/issues", { query: "?project={slug}", empty: "issues" });
+  add("GET", "/internal/performance/{slug}/{transaction}");
   add("GET", "/internal/performance", { query: "?project={slug}", empty: "array" });
   add("GET", org + "/transaction-groups", { query: "?project={projectID}", empty: "array" });
   add("GET", org + "/transaction-groups/{group}");
@@ -175,9 +176,10 @@ for (const closed of [false, true]) test(closed ? "each route isolates closed pr
   const version = "private@1";
   const dsn = dsnFor(remote, server);
   const now = Date.now() / 1000;
-  expect((await post(dsn, `{}\n{"type":"transaction"}\n${JSON.stringify({ event_id: newId(), transaction: "classified-route", contexts: { trace: { trace_id: newId(), span_id: newId().slice(0,16) } }, start_timestamp: now - 1, timestamp: now })}\n`)).ok).toBe(true);
+  const sharedTrace = newId(), visibleTransaction = newId();
+  expect((await post(dsn, `{}\n{"type":"transaction"}\n${JSON.stringify({ event_id: newId(), transaction: "classified-route", contexts: { trace: { trace_id: sharedTrace, span_id: newId().slice(0,16) } }, start_timestamp: now - 1, timestamp: now })}\n`)).ok).toBe(true);
   expect(await beta("/performance")).toMatchObject([{ name: "classified-route" }]);
-  expect((await post(dsn, `{}\n{"type":"event"}\n${JSON.stringify({ event_id: event, message: "Beta issue", tags: { hidden: "classified-tag" }, release: version, environment: "classified-env" })}\n`)).status).toBe(200);
+  expect((await post(dsn, `{}\n{"type":"event"}\n${JSON.stringify({ event_id: event, message: "Beta issue", contexts: { trace: { trace_id: sharedTrace } }, tags: { hidden: "classified-tag" }, release: version, environment: "classified-env" })}\n`)).status).toBe(200);
   expect((await post(dsn, `{}\n{"type":"user_report"}\n${JSON.stringify({ event_id: event, name: "Ana", email: "ana@example.com", comments: "Beta feedback" })}\n`)).status).toBe(200);
   const issue = (await beta("/issues")).issues[0];
   const note = await beta(`/issues/${issue.id}/comments`, { text: "Beta comment" });
@@ -186,6 +188,7 @@ for (const closed of [false, true]) test(closed ? "each route isolates closed pr
   const upload = await runCli("2", { url: server.url, token, org: "beta", project: "private" }, "sourcemaps", "upload", "--release", version, await buildMinifiedApp());
   expect(upload.code).toBe(0);
   const values: Record<string, string> = {
+    transaction: (await beta("/performance"))[0].id,
     group: String((await beta("/performance?view=groups"))[0].id),
     team: "beta", member: (await beta("/members"))[0].id, org: "acme", slug: remote.slug, project: remote.slug, projectID: String(remote.id), issue: String(issue.id), event, version,
     rule: String(alert.id), comment: note.id, mapping: String(link.id), environment: "classified-env",
@@ -207,7 +210,8 @@ for (const closed of [false, true]) test(closed ? "each route isolates closed pr
   if (closed) {
     expect((await request("beta", `/api/0/organizations/beta/releases/${version}/`, "PUT", { commits: [{ id: "abc1234", message: "classified-commit" }] })).status).toBe(200);
     const visible = await beta("/projects", { name: "Shop" });
-    expect((await post(dsnFor(visible, server), `{}\n{"type":"event"}\n${JSON.stringify({ event_id: newId(), message: "Public issue" })}\n`)).status).toBe(200);
+    expect((await post(dsnFor(visible, server), `{}\n{"type":"event"}\n${JSON.stringify({ event_id: newId(), message: "Public issue", contexts: { trace: { trace_id: sharedTrace } } })}\n`)).status).toBe(200);
+    expect((await post(dsnFor(visible, server), `{}\n{"type":"transaction"}\n${JSON.stringify({ event_id: visibleTransaction, transaction: "public-route", contexts: { trace: { trace_id: sharedTrace, span_id: newId().slice(0,16) } }, start_timestamp: now - 1, timestamp: now })}\n`)).ok).toBe(true);
     local = (await beta("/issues?project=shop")).issues[0].id;
     values.org = "beta";
     expect((await request("beta", "/internal/teams", "POST", { slug: "sealed" })).status).toBe(201);
@@ -222,6 +226,9 @@ for (const closed of [false, true]) test(closed ? "each route isolates closed pr
   expect((await request("beta", `/api/0/issues/${issue.id}/`)).status).toBe(200);
   if (closed) {
     await database.sql("update members set role='admin' where organization_id=2");
+    const detail = await beta(`/performance/shop/${visibleTransaction}`);
+    expect(detail.errors).toMatchObject([{title: "Public issue"}]);
+    expect((await beta(`/issues/${local}/events/latest`)).transactions).toMatchObject([{title: "public-route"}]);
     const legacy = await fetch(`${server.url}/api/0/issues/${issue.id}/`, { headers: { authorization: `Bearer ${token}` } });
     expect(legacy.status).toBe(404);
     const destination = await fetch(`${server.url}/internal/session?from=/issues/${issue.id}`, { headers: session });

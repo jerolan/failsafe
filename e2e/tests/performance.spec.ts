@@ -338,6 +338,10 @@ test("published span batches and upgraded receivers share receipts", async ({ da
     from transactions t join transaction_receipts r using(project_id,event_id,day)
     where t.group_id is null or t.group_id=r.group_id`)).toBe("50|50|1");
   expect(await database.sql("select count(*) from spans")).toBe("50");
+  await expect.poll(() => database.sql("select count(*) from trace_links where not is_error")).toBe("50");
+  const original = JSON.parse(before.split("\n")[2]!);
+  const detail = await fetch(`${current.url}/internal/performance/${project.slug}/${original.event_id}`, {headers: session});
+  expect(await detail.json()).toMatchObject({trace: original.contexts.trace.trace_id, root: {description: "Checkout"}});
   const groups = await fetch(`${current.url}/internal/performance?view=groups`, { headers: session });
   expect(await groups.json()).toMatchObject([{ transaction: "Checkout", count: 50, avgDuration: 250 }]);
 });
