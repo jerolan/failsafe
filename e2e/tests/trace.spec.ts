@@ -108,18 +108,18 @@ test("a delayed error falls between requests by SDK time", async ({server, page,
   await expect(rows.last()).toContainText("Retry payment");
 });
 
-test("missing, invalid and far future times use receipt; small skew is preserved", async ({server, context, database}) => {
+test("missing, invalid, far past and far future times use receipt; small skew is preserved", async ({server, context, database}) => {
   const session = {cookie: await logIn(server, context)};
   const dsn = dsnFor(await createProject(server, session),server);
   const trace_id = newId();
   const soon = Math.floor(Date.now()/1000)+30;
-  for (const timestamp of [undefined, "bad", soon+3600, soon]) {
+  for (const timestamp of [undefined, "bad", 1, soon+3600, soon]) {
     const error = {event_id:newId(),message:"Timeout",timestamp,contexts:{trace:{trace_id}}};
     expect((await post(dsn, `{}\n{"type":"event"}\n${JSON.stringify(error)}\n`)).ok).toBe(true);
   }
   const response = await fetch(`${server.url}/internal/traces/${trace_id}`, {headers:session});
   const trace = await response.json();
-  expect(trace.parts).toHaveLength(4);
-  expect(Date.parse(trace.started)+trace.parts[3].start).toBeCloseTo(soon*1000, -1);
-  expect(await database.sql("select count(*) from trace_links where event_time=received_at")).toBe("3");
+  expect(trace.parts).toHaveLength(5);
+  expect(Date.parse(trace.started)+trace.parts[4].start).toBeCloseTo(soon*1000, -1);
+  expect(await database.sql("select count(*) from trace_links where event_time=received_at")).toBe("4");
 });

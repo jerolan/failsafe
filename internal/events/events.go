@@ -370,7 +370,8 @@ const insertEvents = `
 	), linked as (
 		insert into trace_links
 		select trace_id,true,project_id,event_id,day,received_at,
-			case when event_time <= received_at + interval '60 seconds' then event_time else received_at end
+			case when event_time between received_at - interval '90 days' and received_at + interval '60 seconds'
+				then event_time else received_at end
 		from fresh join sent using(project_id,event_id)
 		where trace_id is not null on conflict(trace_id,is_error,project_id,day,event_id)
 		do update set received_at=excluded.received_at,event_time=excluded.event_time
