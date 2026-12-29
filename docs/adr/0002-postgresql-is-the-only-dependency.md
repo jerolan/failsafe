@@ -34,3 +34,16 @@ On 2026-12-29, the mixed run on the same size host and containers passed with 3,
 | Recovery | 50 | 82 ms | 76 ms | 108 ms | 14 ms |
 
 The server stored 12,524 errors and 12,524 transactions. The Performance measurement covers the incoming transactions only. It does not measure group statistics over a month of history.
+
+## Mixed workload with spans
+
+On 2026-12-29, `e2e/load.ts` sent ten children per transaction (four SQL, three cache and three HTTP spans). It counted the segment root too. On the same size host and containers, starting with 3,000,001 errors, all 12,524 errors, 12,524 transactions and 137,764 spans were stored. The span partitions occupied 239 bytes per span including indexes, measured with `pg_total_relation_size` across all leaves. The estimate depends on description length and index occupancy.
+
+| Phase | Error p99 | Transaction p99 | Existing pages p95 | Performance p95 |
+| --- | ---: | ---: | ---: | ---: |
+| Average | 263 ms | 41 ms | 92 ms | 8 ms |
+| Peak | 128 ms | 94 ms | 109 ms | 44 ms |
+| Burst | 512 ms | 3,793 ms | 368 ms | 76 ms |
+| Recovery | 275 ms | 288 ms | 110 ms | 50 ms |
+
+The first run used JSON between Go and PostgreSQL and missed the burst limit at 5,255 ms for transactions. The second used binary arrays. The burst scheduled 500 requests per second per category for ten seconds. Including time to drain, the second run completed 395 per second per category. This measures a burst, not sustained throughput.

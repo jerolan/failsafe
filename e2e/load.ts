@@ -118,8 +118,16 @@ async function measure() {
       await sleep(due - performance.now());
       const id = newId();
       const timestamp = Date.now() / 1000;
-      const data = { event_id: id, transaction: `task ${i % 200}`, start_timestamp: timestamp - 0.1, timestamp,
-        environment: "production", contexts: { trace: { trace_id: newId(), span_id: id.slice(0, 16), op: "task", status: "ok" } } };
+      const trace_id = newId();
+      const spans = Array.from({length: 10}, (_, j) => ({
+        trace_id, span_id: newId().slice(0,16), parent_span_id: id.slice(0,16),
+        start_timestamp: timestamp - 0.1 + j * 0.01, timestamp: timestamp - 0.095 + j * 0.01, status: "ok",
+        ...[ {op:"db.sql", description:`SELECT price FROM products WHERE id = ${i+j}`},
+          {op:"cache.get",description:`GET cart:${i}`},
+          {op:"http.client",description:`GET https://inventory.example.com/store/${i}`} ][j % 3],
+      }));
+      const data = { spans, event_id: id, transaction: `task ${i % 200}`, start_timestamp: timestamp - 0.1, timestamp,
+        environment: "production", contexts: { trace: { trace_id, span_id: id.slice(0, 16), op: "task", status: "ok" } } };
       try {
         const answer = await post(dsn, `{"event_id":"${id}"}\n{"type":"transaction"}\n${JSON.stringify(data)}\n`);
         await answer.arrayBuffer();
@@ -167,6 +175,10 @@ async function measure() {
   const observed = Number(await database.sql("select count(*) from transactions"));
   console.log(`transactions accepted ${transactions}, stored ${observed}`);
   if (observed !== transactions || transactions !== accepted) problems.push("transactions are missing");
+  const spans = Number(await database.sql("select count(*) from spans"));
+  const bytes = Number(await database.sql("select sum(pg_total_relation_size(relid)) from pg_partition_tree('spans') where isleaf"));
+  console.log(`spans stored ${spans}, ${Math.round(bytes / spans)} bytes per span including indexes`);
+  if (spans !== transactions * 11) problems.push("spans are missing");
   const stored = Number(await database.sql("select count(*) from events")) - base;
   const counted = (await listIssues(server, session, "status=all")).reduce((sum, issue) => sum + issue.event_count, 0) - base;
   console.log(`accepted ${accepted}, stored ${stored}, counted ${counted}`);
