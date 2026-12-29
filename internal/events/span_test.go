@@ -119,3 +119,19 @@ func TestMySQLQuotesAcrossFormats(t *testing.T) {
 		t.Fatal("MySQL grouping depends on wire format")
 	}
 }
+
+func TestJSONOperatorsPreservePredicates(t *testing.T) {
+	for _, op := range []string{"#>", "#>>", "#-"} {
+		prefix := "SELECT data FROM records WHERE data " + op + " '{private}' = 'secret' AND "
+		a := querySpan("postgresql", prefix+"tenant = 1")
+		b := querySpan("postgresql", prefix+"owner = 2")
+		if a.Description != "SELECT data FROM records WHERE data "+op+" ? = ? AND tenant = ?" || string(a.Group) == string(b.Group) {
+			t.Fatalf("%q vs %q", a.Description, b.Description)
+		}
+		for _, system := range []string{"mysql", "mariadb"} {
+			if got := querySpan(system, "SELECT id FROM records "+op+" private").Description; got != "SELECT id FROM records" {
+				t.Fatalf("%s comment: %q", system, got)
+			}
+		}
+	}
+}

@@ -9,7 +9,7 @@ var (
 	sqlStart = regexp.MustCompile(`(?i)^\s*(select|update|insert|delete|with|replace|merge|call|create|alter|drop|truncate|begin|commit|rollback|explain|show|set|savepoint|release|/\*.*\*/\s*select)\b`)
 	sqlWord = regexp.MustCompile(`(?i)^[a-z_][a-z_0-9$]*`)
 	sqlValue = regexp.MustCompile(`(?i)^(?:\$\d+|@\w+|:\w+|%(?:\(\w+\))?s|0x[\da-f]+|(?:\d+\.?\d*|\.\d+)(?:e[+-]?\d+)?|\?)`)
-	sqlOperator = regexp.MustCompile(`^(?:->>|->|@>|<@|\|\||&&|!~\*?|~\*|<>|!=|<=|>=|::|[-+*/%=<>(),.;~&|^!\[\]{}])`)
+	sqlOperator = regexp.MustCompile(`^(?:#>>|#>|#-|->>|->|@>|<@|\|\||&&|!~\*?|~\*|<>|!=|<=|>=|::|[-+*/%=<>(),.;~&|^!\[\]{}])`)
 	dollarQuote = regexp.MustCompile(`^\$(?:[a-zA-Z_]\w*)?\$`)
 	valueCast = regexp.MustCompile(`(?i)\? :: [a-z_]\w*(?: \[ \])?`)
 	valueLists = regexp.MustCompile(`\b(IN|VALUES) \( \?(?: , \?)* \)(?: , \( \?(?: , \?)* \))*`)
@@ -46,7 +46,7 @@ func sqlDescription(text, system string) string {
 		}
 		var token string
 		switch {
-		case strings.HasPrefix(text, "--") || text[0] == '#':
+		case strings.HasPrefix(text, "--") || text[0] == '#' && (mysql || !sqlOperator.MatchString(text)):
 			_, text, _ = strings.Cut(text, "\n")
 			continue
 		case strings.HasPrefix(text, "/*"):
