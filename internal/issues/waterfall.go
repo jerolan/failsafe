@@ -127,7 +127,7 @@ func (s *Service) trace(w http.ResponseWriter, r *http.Request) error {
 		select s.* from visible p join span_days d on d.project_id=p.id
 		cross join lateral (select * from spans where (project_id,trace_id,day)=(d.project_id,d.trace_id,d.day) offset 0) s
 		where d.trace_id=$2
-	), parts as (
+	), parts as materialized (
 		select project_id,encode(span_id,'hex') id,coalesce(encode(t.parent_span_id,'hex'),encode(s.parent_span_id,'hex'),'') parent,
 			coalesce(t.op,s.op) op,coalesce(t.name,s.description) description,coalesce(t.status,s.status) status,
 			coalesce(t.started_at,s.started_at) started,coalesce(t.duration,s.duration) duration,t.event_id,0::bigint issue
