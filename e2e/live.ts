@@ -12,6 +12,7 @@ import { readFile } from "node:fs/promises";
 import { parseEnv } from "node:util";
 import { chromium } from "@playwright/test";
 import { createProject, createToken, dsnFor, listIssues, type Project, type Server, until } from "./harness.ts";
+import { sendTransactions } from "./transactions.ts";
 import { buildMinifiedApp, type CliVersion, cliVersions, openMinifiedApp, prepareSdks, runCli, runSdk } from "./sdks.ts";
 
 await prepareSdks();
@@ -62,6 +63,18 @@ if (code !== 0) throw new Error(output);
 await until("one more event", async () => (await events()) > total);
 if ((await events()) !== total + 1) throw new Error("The telemetry was stored as events");
 console.log(`telemetry of the Node.js SDK: ${total} -> ${total + 1} events`);
+
+// Two SDKs measure an operation each, and neither makes an issue.
+interface Observed { id: string; name: string; duration: number }
+const performance = `/performance?project=${slug}`;
+const known = new Set((await get<Observed[]>(performance)).map(({ id }) => id));
+await sendTransactions(dsnFor(project, server));
+const observed = await until("the transactions of two SDKs", async () => {
+  const added = (await get<Observed[]>(performance)).filter(({ id }) => !known.has(id));
+  return ["POST /orders", "Reserve inventory"].every((name) => added.some((item) => item.name === name)) && added;
+});
+if ((await events()) !== total + 1) throw new Error("A transaction was stored as an event");
+console.log(`transactions: ${observed.map(({ name, duration }) => `${name} ${duration} ms`).join(", ")}`);
 
 // A developer opens the first message, and moves to the last one.
 const browser = await chromium.launch();
