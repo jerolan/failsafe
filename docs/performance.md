@@ -1,6 +1,6 @@
 # Find transactions
 
-Enable tracing in a Sentry SDK. Failsafe accepts `transaction` items with child spans and `span` items in the v2 JSON container. Use the DSN from **Projects**. For example, set `traces_sample_rate=1.0` in Python SDK 1.x to report every transaction during development. Current JavaScript and Python SDKs can stream spans. A segment root appears here as one transaction, even if children arrive first or the SDK also sends a transaction. Child spans have no separate page yet.
+Enable tracing in a Sentry SDK. Failsafe accepts `transaction` items with child spans and `span` items in the v2 JSON container. Use the DSN from **Projects**. For example, set `traces_sample_rate=1.0` in Python SDK 1.x to report every transaction during development. Current JavaScript and Python SDKs can stream spans. A segment root appears here as one transaction, even if children arrive first or the SDK also sends a transaction.
 
 Open **Performance** in your organization. The initial view groups the last 14 days by project, transaction name, operation and HTTP method. Select an interval and order the groups by average duration, percentile, count or failure rate. For example, order by p95 to find operations with slow outliers. Select a name to see the matching individual transactions, or **Individual transactions** to see all matching operations.
 
@@ -33,3 +33,13 @@ With an `event:read` bearer token, request `GET /api/0/organizations/{org}/trans
 Hourly maintenance packs each completed UTC receipt day by project, environment and status. Each observation keeps its group ID, start time, duration and sampling flag. The server reads each day once, selects the requested start times and interpolates percentiles across all matching durations. Open or missing days use individual rows. A write crossing midnight invalidates the affected day. Maintenance also removes packs left behind by older receivers.
 
 `e2e/load.ts` exercises the 30-day view with one million transactions in 5,000 groups alongside error and transaction ingestion. It measures the HTTP response including the body and requires p95 below one second in each phase. It also checks the individual list and the existing issue pages.
+
+## Inspect one transaction
+
+Select a name in **Individual transactions**. The waterfall starts with the transaction. Each row gives the nesting level, operation, description, start offset in milliseconds, duration and status. Use the page buttons to move through 50 rows at a time. The level remains visible even when indentation stops increasing on a deep stack.
+
+A negative start means the span started before the transaction according to the SDK clocks. The timeline expands to include early and late spans. Missing parents and cycles are marked and shown separately. The page includes up to 20,000 children from the same project, trace and segment, ordered by start before nesting. A summary can survive even when span quota excluded its children.
+
+**Time by operation** measures the portion of the transaction covered by each child operation. Two SQL spans running from 300 to 500 ms and 400 to 600 ms cover 300 ms together. A concurrent HTTP operation gets its own time, so shares can add up to more than 100%. Time outside the transaction does not count.
+
+Under **Errors in this trace**, follow a link to the exact event. Its **Transactions in this trace** section links back. Each direction lists up to 100 matches across projects you can open in this organization. Errors received by older versions have no trace index entry. You can follow links from those errors once the transaction index catches up, but they won't appear on the transaction page.

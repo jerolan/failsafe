@@ -7,3 +7,9 @@
 5. Repeat in dark mode at 360 px. Check each label and value, including long names, without horizontal scrolling.
 
 `e2e/tests/performance.spec.ts` also exercises Node and Java (JDK 17 or later on PATH). On a fresh instance run `node sdks.ts node telemetry "$dsn"` and `node sdks.ts python telemetry "$dsn"`. Both stream spans. Check for two checkout roots on Performance and two accepted spans on Usage. Restart and reload: both rows remain.
+
+## Open a waterfall
+
+1. Select **Individual transactions**, focus a checkout name and press Enter. Check the transaction start, duration and status. For nested spans, compare the level and start offset with the timeline. Check that overlapping spans of one operation count once.
+2. Follow a linked error and use **Transactions in this trace** to return. Repeat at 360 px in dark mode. Tab through the controls and press Enter to change pages on a large transaction.
+3. Run `cd e2e && npx playwright test waterfall.spec.ts` against the built image. This sends a checkout with overlapping SQL, cache and HTTP spans, then a second checkout with 10,000 children. Check the printed navigation and longest task times.
