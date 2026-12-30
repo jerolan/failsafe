@@ -1,3 +1,5 @@
+// GlitchTip’s n-plus-one/ ranks average repetitions across transactions. The Performance findings view
+// requires an actual qualifying sequence within one segment, following Sentry (findings.spec.ts).
 // GlitchTip stores embedded spans with optional DuckDB. Failsafe stores both SDK formats in PostgreSQL (spans.spec.ts).
 // GlitchTip queues transactions for a worker. Failsafe commits each observation before replying,
 // and uses separate error and transaction capacities (performance.spec.ts).

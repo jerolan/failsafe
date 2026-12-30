@@ -9,6 +9,7 @@ import (
 	"github.com/jackc/pgx/v5"
 
 	"github.com/jerolan/failsafe/internal/events"
+	"github.com/jerolan/failsafe/internal/queryproblem"
 )
 
 type observation struct {
@@ -16,6 +17,8 @@ type observation struct {
 	project destination
 	id      *[16]byte
 	spans   []events.Span
+	findings []queryproblem.Finding
+	detector [][]byte
 	result  chan error
 	refusal error
 }
@@ -68,6 +71,16 @@ func (s *Service) transaction(ctx context.Context, project destination, event it
 	}
 	if len(p.spans) == 0 {
 		return envelope, nil
+	}
+	if p.id != nil {
+		p.findings = events.DetectQueries(p.spans)
+	} else {
+		p.detector = make([][]byte, len(p.spans))
+		for i := range p.spans {
+			if p.spans[i].SegmentID != nil {
+				p.detector[i] = s.store.StreamFacts(&p.spans[i])
+			}
+		}
 	}
 	select {
 	case s.queue <- p:
@@ -199,6 +212,9 @@ func (s *Service) commitTransactions(batch []observation) {
 				}
 				return rows.Err()
 			})
+		for j := i; j < i+n; j++ {
+			batch[j].queueDetection(&writes)
+		}
 		i += n
 	}
 	err := s.db.SendBatch(ctx, &writes).Close()
@@ -290,9 +306,13 @@ func (p *observation) queue(writes *pgx.Batch, batch []observation) *pgx.QueuedQ
 			status[i] = "error"
 		}
 	}
-	return writes.Queue(`select * from store_transaction_spans($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,$19,$20,$21,$22,$23)`,
-		p.project.id, p.project.key, p.id, trace, id, parent, segment, started, elapsed, op, category, status, description, group,
-		roots, event, name, method, environment, release, original, len(batch) > 1, sampled)
+	const store = `select * from store_transaction_spans($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,$19,$20,$21,$22,$23`
+	args := []any{p.project.id, p.project.key, p.id, trace, id, parent, segment, started, elapsed, op, category, status, description, group,
+		roots, event, name, method, environment, release, original, len(batch) > 1, sampled}
+	if p.detector == nil {
+		return writes.Queue(store+")", args...)
+	}
+	return writes.Queue(store+",$24)", append(args,p.detector)...)
 }
 
 type transactionLimit struct {

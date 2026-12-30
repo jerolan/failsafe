@@ -89,6 +89,9 @@ func ReadTransaction(data []byte, rules privacy.Settings) (Transaction, []Span, 
 	if len(trace.Data) != 0 {
 		_ = json.Unmarshal(trace.Data, &db)
 	}
+	if strings.HasPrefix(t.Op, "db") {
+		root.query = &queryFacts{text: input.Name, system: cmp.Or(db.Name, db.System)}
+	}
 	root.setGroup(description, cmp.Or(db.Name, db.System), "", rules)
 	if root.Category == "db" || root.Category == "cache" || sqlStart.MatchString(t.Name) {
 		t.Name, root.Name = root.Description, root.Description

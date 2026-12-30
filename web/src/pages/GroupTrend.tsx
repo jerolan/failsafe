@@ -1,3 +1,4 @@
+import { displaySQL } from "../sql";
 import { useQuery } from "@tanstack/react-query";
 import { Link, useSearchParams } from "react-router";
 import { api } from "../api";
@@ -92,7 +93,7 @@ export function GroupTrend() {
       <table className="list transactions" aria-label="Slow queries">
         <thead><tr><th scope="col">Query</th>{["Total time", "Average", "Count"].map(name => <th key={name} scope="col" className="number">{name}</th>)}</tr></thead>
         <tbody>{ranks.data.map((q, i) => <tr key={i}>
-          <td>{q.example ? <Link to={`/performance/${q.slug}/${q.example}`}><code>{q.description}</code></Link> : <code>{q.description}</code>}<small>{q.op}</small></td>
+          <td>{q.example ? <Link to={`/performance/${q.slug}/${q.example}`}><code>{displaySQL(q.description)}</code></Link> : <code>{displaySQL(q.description)}</code>}<small>{q.op}</small></td>
           <td className="number" data-label="Total time">{ms(q.totalTime)}</td><td className="number" data-label="Average">{ms(q.avgDuration)}</td>
           <td className="number" data-label="Count">{q.count.toLocaleString("en")}</td>
         </tr>)}</tbody>

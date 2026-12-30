@@ -67,3 +67,17 @@ On **Performance**, choose **Trend and queries** beside a transaction group. Com
 The interval applies to transaction starts in the chart and span starts in the ranking. A query belongs to its segment's transaction group, including when the child arrives first. Packing uses UTC receipt days and keeps exact timestamps and durations for partial intervals and p95. A missing day reads from span detail until the next maintenance run.
 
 With `event:read`, append `{id}/trend/` or `{id}/spans/` to the transaction group URL. Both default to seven days and accept `start` and `end`. The ranking accepts `order=total`, `order=average` or `order=count`. Run `node query-load.ts` in `e2e/` to compare 25 HTTP reads against PostgreSQL over ten million children.
+
+## Investigate query findings
+
+Open **Performance → Query findings**. Choose a project or compare all projects you can see. The list shows up to 100 query groups ranked by finding count. A run of six repeated queries counts as one finding. Select the SQL or an example to open the transaction. Choose a finding above the waterfall to jump to the affected rows and see the parent and source query when available.
+
+- **Slow query**: a complete `SELECT` lasting at least one second. The same operation and query appear once per transaction.
+- **N+1**: a different source query followed by at least five matching queries with the same parent. Their combined time must reach 50 ms. Overlapping time counts once. Cached queries do not count. A loop that puts different literal IDs in the SQL text does **not** match, even when the displayed SQL looks identical. Use parameterized queries to preserve a consistent description.
+- **Repeated pattern**: two to eight operations, including a database query, repeated at least three times under a common ancestor within three levels. The pattern must take at least 50 ms, including at least 5% in database calls. These findings also appear under N+1.
+
+Classic transactions are evaluated on receipt. For streamed spans, allow ten seconds after the latest span when the segment root is present. Without a root the server waits sixty seconds and leaves the segment off the list. Later arrivals trigger a new evaluation. Refresh the page to see changes. Findings start with the upgraded receiver and never create issues or send alerts.
+
+By default, counts cover 90 days of receipts. Up to three examples link to retained transactions. When detail expires (30 days by default), the count remains and the link disappears. Failsafe removes literal values from SQL for display. Streamed database spans retain a keyed comparison token and classification flags so the worker can compare descriptions without storing the original SQL.
+
+Failsafe evaluates streamed segments with up to 20,000 spans, including the root. If another span takes the segment over that limit, the waterfall retains the spans and the worker removes any earlier findings. Evaluating a partial tree could make unrelated queries look consecutive. A failed evaluation is retried after one minute while other segments continue.

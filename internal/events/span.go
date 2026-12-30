@@ -19,6 +19,7 @@ type Span struct {
 	Filtered bool
 	Category, Description string
 	Group []byte
+	query *queryFacts
 }
 
 type wireSpan struct {
@@ -30,6 +31,7 @@ type wireSpan struct {
 	End moment `json:"end_timestamp"`
 	Timestamp moment `json:"timestamp"`
 	Name, Status, Op, Description string
+	Tags json.RawMessage
 	Attributes, Data map[string]json.RawMessage
 }
 
@@ -191,6 +193,9 @@ func (w wireSpan) normalize(root *Transaction, rules privacy.Settings) (Span, bo
 	}
 	if w.Description == "" && s.Method != "" && attr("url.full") != "" {
 		description = s.Method + " " + attr("url.full")
+	}
+	if strings.HasPrefix(s.Op, "db") || s.Op == "default" {
+		s.query = w.queryFacts(description, system)
 	}
 	s.setGroup(description, system, attr("sentry.category"), rules)
 	if s.Category == "" {

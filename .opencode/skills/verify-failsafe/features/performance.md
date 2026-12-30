@@ -26,3 +26,10 @@ For a trace index upgrade, run `cd e2e && npx playwright test waterfall.spec.ts 
 2. Open **Performance**, then **Trend and queries**. Expand **Daily values** with Enter. Check daily counts, average durations, release and deploy names against the chart.
 3. Order **Slow queries** by count, average and total time. Follow a query to its waterfall. Check that different argument lists share one description with no literal values.
 4. Repeat with a 360 px dark viewport. Run `cd e2e && node query-load.ts` with `FAILSAFE_IMAGE` set for the ten-million-span check.
+
+## Verify query findings
+
+1. Set `FAILSAFE_IMAGE` to the image under test. From `e2e/`, run `EVIDENCE_556=1 npx playwright test findings.spec.ts --workers=1`. The SQLAlchemy app reads six teams with lazy loading, literal IDs and eager loading. Only the parameterized lazy loads should produce an N+1 finding.
+2. Open **Performance → Query findings**. Check the project selector, counts and examples. Check that commas and function calls read `price, stock` and `count(*)` and that no literal values appear.
+3. Follow an example with Enter. Choose **N+1** above the waterfall. Check the source, parent, repeated rows and total time. Check the slow query separately. Confirm the issues list stays empty.
+4. Review the light desktop and dark phone screenshots in `.tmp/evidence/556/`. The streamed case also kills a worker during replacement, restarts it alongside a replica, and breaks the sequence with a late child.

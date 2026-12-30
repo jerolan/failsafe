@@ -72,6 +72,9 @@ func deleteBatch(ctx context.Context, tx pgx.Tx) error {
 	}
 	for _, query := range []string{
 		// quota_usage keeps this month's spending via ON DELETE SET NULL.
+		`delete from finding_queue where ctid in (select ctid from finding_queue where project_id=$1 limit 512)`,
+		`delete from query_findings where (tableoid,ctid) in (select tableoid,ctid from query_findings where project_id=$1 limit 512)`,
+		`delete from finding_days where ctid in (select ctid from finding_days where project_id=$1 limit 512)`,
 		`delete from spans where (project_id,trace_id,span_id,day) in
 			(select project_id,trace_id,span_id,day from spans where project_id=$1 limit 1024)`,
 		`delete from trace_links where ctid in (select ctid from trace_links where project_id=$1 limit 1024)`,

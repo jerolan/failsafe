@@ -3,12 +3,13 @@ import { Link, useParams } from "react-router";
 import { api, ApiError } from "../api";
 import { ErrorMessage, Loading } from "../components/feedback";
 import { Time } from "../components/Time";
-import { Waterfall, type Span } from "../components/Waterfall";
+import { Waterfall, type Finding, type Span } from "../components/Waterfall";
 import { useTitle } from "../title";
 import { NotFound } from "./NotFound";
 
 interface Detail {
   root: Span;
+  findings: Finding[];
   spans: Span[];
   started: string;
   project: string;
@@ -38,7 +39,7 @@ export function TransactionDetail() {
     {data.errors.slice(0,100).map(e => <p key={`${e.slug}:${e.id}`}><Link to={`/issues/${e.issue}/events/${e.id}`}>{e.slug} · {e.title}</Link></p>)}
     {data.errors.length > 100 && <p>Showing the first 100 errors.</p>}
     {data.truncated && <p className="notice">Only the first 20,000 children are shown and included in operation times.</p>}
-    <Waterfall key={path} root={data.root} spans={data.spans} />
+    <Waterfall key={path} root={data.root} findings={data.findings} spans={data.spans} />
   </div>;
 }
 

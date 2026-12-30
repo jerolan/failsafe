@@ -26,7 +26,7 @@ func (s *Store) Partitions(ctx context.Context, db schedule.DB) error {
 }
 
 func createPartitions(ctx context.Context, db schedule.DB, days int) error {
-	for _, table := range []string{"events", "transactions", "spans"} {
+	for _, table := range []string{"events", "transactions", "spans", "query_findings"} {
 		if err := ensureDays(ctx, db, table, days); err != nil {
 			return err
 		}
@@ -206,6 +206,9 @@ func DeleteTransactions(ctx context.Context, db schedule.DB, days, retention int
 		{`select to_date(right(c.relname,8),'YYYYMMDD') from pg_inherits i join pg_class c on c.oid=i.inhrelid
 		where i.inhparent='spans'::regclass and c.relname ~ '^spans_[0-9]{8}$'
 		and c.relname < 'spans_' || to_char(now() at time zone 'UTC','YYYYMMDD') except select day from query_packs`, `select pack_query_day($1)`},
+		{`select to_date(right(c.relname,8),'YYYYMMDD') from pg_inherits i join pg_class c on c.oid=i.inhrelid
+		where i.inhparent='query_findings'::regclass and c.relname ~ '^query_findings_[0-9]{8}$'
+		and c.relname < 'query_findings_' || to_char(now() at time zone 'UTC','YYYYMMDD') except select day from finding_packs`, `select pack_finding_day($1)`},
 	} {
 		rows, err := db.Query(ctx, job.days)
 		if err != nil {
@@ -221,10 +224,13 @@ func DeleteTransactions(ctx context.Context, db schedule.DB, days, retention int
 			}
 		}
 	}
-	for _, table := range []string{"transaction_days", "query_packs", "query_roots"} {
+	for _, table := range []string{"transaction_days", "query_packs", "query_roots", "finding_packs"} {
 		if _, err := db.Exec(ctx, `delete from `+table+` where day < (now() at time zone 'UTC')::date - $1::int`, retention); err != nil {
 			return err
 		}
+	}
+	if err := dropExpired(ctx, db, "query_findings", days); err != nil {
+		return err
 	}
 	if err := dropExpired(ctx, db, "transactions", days); err != nil {
 		return err

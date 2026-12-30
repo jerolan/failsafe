@@ -1,3 +1,4 @@
+import { displaySQL } from "../sql";
 import { useMemo, useState } from "react";
 
 import { Link } from "react-router";
@@ -74,13 +75,39 @@ function layout(root: Span | undefined, spans: Span[]) {
   return {rows, first, range: last - first || 1, shares: [...operations].sort((a,b) => b[1].time - a[1].time)};
 }
 
-export function Waterfall({root, spans}: {root?: Span; spans: Span[]}) {
+export interface Finding {
+  kind: string;
+  query: string;
+  source: string;
+  parent: string;
+  spans: string[];
+  count: number;
+  duration: number;
+}
+
+export function Waterfall({root, spans, findings = []}: {root?: Span; spans: Span[]; findings?: Finding[]}) {
   const {rows, first, range, shares} = useMemo(() => layout(root, spans), [root, spans]);
   const [page, setPage] = useState(0);
+  const [selected, select] = useState(0);
+  const active = findings[selected];
+  const labels = new Map<string, string>();
+  if (active) {
+    labels.set(active.parent, "Parent");
+    labels.set(active.source, "Source query");
+    for (const id of active.spans) labels.set(id, active.kind === "slow" ? "Slow query" : active.source ? "Repeated query" : "Repeated pattern");
+  }
+  const positions = useMemo(() => new Map(rows.map(({span}, i) => [span.id, i])), [rows]);
   const [opPage, setOpPage] = useState(0);
   const offset = Math.min(page, Math.ceil(rows.length / pageSize) - 1) * pageSize;
   const opStart = Math.max(0, Math.min(opPage, Math.ceil(shares.length / 8) - 1)) * 8;
   return <>
+    {findings.length > 0 && <section>
+      <h2>Query findings</h2>
+      <div className="actions">{findings.map((f,i) => <button key={i} aria-pressed={i === selected} onClick={() => {
+        select(i);
+        setPage(Math.floor((positions.get(f.query) ?? 0)/pageSize));
+      }}>{f.kind === "slow" ? "Slow query" : `N+1 · ${f.count} repetitions`} · {ms.format(f.duration)} ms</button>)}</div>
+    </section>}
     {root && shares.length > 0 && <section className="op-shares">
       <h2>Time by operation</h2>
       <p>Share of transaction duration. Overlaps count once per operation. Different operations can run together.</p>
@@ -103,10 +130,11 @@ export function Waterfall({root, spans}: {root?: Span; spans: Span[]}) {
       </nav>}
     </div>
     <ol className="waterfall" aria-label="Span waterfall" start={offset + 1}>
-      {rows.slice(offset, offset + pageSize).map(({span, level, note}) => <li key={span.id}>
+      {rows.slice(offset, offset + pageSize).map(({span, level, note}) => <li key={span.id} className={labels.has(span.id) ? "finding" : undefined}>
         <div style={{paddingInlineStart: `${Math.min(5, level - 1) * .8}rem`}}>
+          {labels.has(span.id) && <div><strong>{labels.get(span.id)}</strong></div>}
           <small>Level {level}{note && ` · ${note}`}</small> {span.project && <>{span.project} · </>}<strong>{span.op}</strong>
-          <div>{span.href ? <Link to={span.href}>{span.description}</Link> : span.description}</div>
+          <div>{span.href ? <Link to={span.href}>{span.description}</Link> : span.op.startsWith("db") ? displaySQL(span.description) : span.description}</div>
         </div>
         <div>
           <div className="span-track" aria-hidden="true"><div style={{

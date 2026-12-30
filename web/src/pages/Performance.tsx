@@ -1,3 +1,4 @@
+import { QueryFindings } from "./QueryFindings";
 import { useQuery } from "@tanstack/react-query";
 import { Link, useSearchParams } from "react-router";
 import { api, projectsQuery } from "../api";
@@ -41,6 +42,7 @@ const milliseconds = new Intl.NumberFormat("en", { maximumFractionDigits: 3 });
 
 export function Performance() {
   const [params] = useSearchParams();
+  if (params.get("view") === "findings") return <QueryFindings />;
   return params.get("view") === "trend" ? <GroupTrend /> : <PerformanceList />;
 }
 
@@ -89,6 +91,7 @@ function PerformanceList() {
   const filtered = ["project", "environment", "name", "op", "status", "group", "start", "end"].some(key => params.has(key));
   return <>
     <div className="page-header"><h1>Performance</h1>
+      <Link to={`/performance?view=findings&project=${encodeURIComponent(params.get("project") ?? "")}`}>Query findings</Link>
       <Link to={view()}>{groups ? "Individual transactions" : "Transaction groups"}</Link>
     </div>
     <form className="filters performance" key={params.toString()} onSubmit={event => {

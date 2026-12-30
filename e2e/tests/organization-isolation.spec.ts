@@ -75,6 +75,7 @@ function decisions() {
   add("GET", "/internal/issues", { query: "?project={slug}", empty: "issues" });
   add("GET", "/internal/traces/{trace}");
   add("GET", "/internal/performance/{slug}/{transaction}");
+  add("GET", "/internal/performance/findings", { query: "?project={slug}", empty: "array" });
   add("GET", "/internal/performance", { query: "?project={slug}", empty: "array" });
   add("GET", org + "/transaction-groups", { query: "?project={projectID}", empty: "array" });
   add("GET", org + "/transaction-groups/{group}");
@@ -180,7 +181,8 @@ for (const closed of [false, true]) test(closed ? "each route isolates closed pr
   const dsn = dsnFor(remote, server);
   const now = Date.now() / 1000;
   const sharedTrace = newId(), visibleTransaction = newId();
-  expect((await post(dsn, `{}\n{"type":"transaction"}\n${JSON.stringify({ event_id: newId(), transaction: "classified-route", contexts: { trace: { trace_id: sharedTrace, span_id: newId().slice(0,16) } }, start_timestamp: now - 1, timestamp: now })}\n`)).ok).toBe(true);
+  expect((await post(dsn, `{}\n{"type":"transaction"}\n${JSON.stringify({ event_id: newId(), transaction: "classified-route", spans:[{span_id:newId().slice(0,16),op:"db",description:"SELECT classified FROM records",start_timestamp:now-1,timestamp:now}], contexts: { trace: { trace_id: sharedTrace, span_id: newId().slice(0,16) } }, start_timestamp: now - 1, timestamp: now })}\n`)).ok).toBe(true);
+  expect(await beta("/performance/findings")).toMatchObject([{kind:"slow"}]);
   expect(await beta("/performance")).toMatchObject([{ name: "classified-route" }]);
   expect((await post(dsn, `{}\n{"type":"event"}\n${JSON.stringify({ event_id: event, message: "Beta issue", contexts: { trace: { trace_id: sharedTrace } }, tags: { hidden: "classified-tag" }, release: version, environment: "classified-env" })}\n`)).status).toBe(200);
   expect((await post(dsn, `{}\n{"type":"user_report"}\n${JSON.stringify({ event_id: event, name: "Ana", email: "ana@example.com", comments: "Beta feedback" })}\n`)).status).toBe(200);
@@ -273,7 +275,7 @@ for (const closed of [false, true]) test(closed ? "each route isolates closed pr
       expect(response.status, path).toBe(200);
       expect(await response.text(), path).not.toMatch(forbidden);
     }
-    for (const path of ["/internal/issues", "/internal/issues?query=Beta", "/internal/performance", "/internal/environments", "/internal/feedback", "/internal/teams/beta", "/internal/teams/sealed", "/api/0/teams/beta/sealed/projects/", "/api/0/teams/beta/beta/projects/", "/api/0/organizations/beta/releases/", "/api/0/organizations/beta/issues/"]) {
+    for (const path of ["/internal/issues", "/internal/issues?query=Beta", "/internal/performance", "/internal/performance/findings", "/internal/environments", "/internal/feedback", "/internal/teams/beta", "/internal/teams/sealed", "/api/0/teams/beta/sealed/projects/", "/api/0/teams/beta/beta/projects/", "/api/0/organizations/beta/releases/", "/api/0/organizations/beta/issues/"]) {
       const response = await request(active, path);
       expect(response.status, path).toBe(200);
       expect(await response.text(), path).not.toMatch(forbidden);

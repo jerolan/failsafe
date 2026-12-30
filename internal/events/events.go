@@ -49,6 +49,7 @@ type Event struct {
 // Store writes events in batches. Events that arrive together share one
 // commit, so one slow disk write or one busy row does not limit the rate.
 type Store struct {
+	detectorKey []byte
 	days    atomic.Pointer[[]eventDay]
 	db      *pgxpool.Pool
 	encoder *zstd.Encoder
@@ -76,6 +77,9 @@ func Open(ctx context.Context, db *pgxpool.Pool) (*Store, error) {
 	// The schedule creates the other days. A backup can block them for a long
 	// time, and that must not stop the start.
 	if err := createPartitions(ctx, db, 1); err != nil {
+		return nil, err
+	}
+	if err := db.QueryRow(ctx, `select uuid_send(secret) from detector_key`).Scan(&s.detectorKey); err != nil {
 		return nil, err
 	}
 	s.loadHistory(ctx)

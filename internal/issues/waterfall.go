@@ -88,12 +88,18 @@ func (s *Service) waterfall(w http.ResponseWriter, r *http.Request) error {
 	if err != nil {
 		return err
 	}
+	rows, err = s.db.Query(ctx, `select kind,encode(query_id,'hex'),encode(source_id,'hex'),encode(parent_id,'hex'),
+		array(select encode(substr(offenders,i,8),'hex') from generate_series(1,length(offenders),8) i),repetitions,elapsed
+		from query_findings where project_id=$1 and event_id=$2 order by kind,query_id`,project,event)
+	if err != nil { return err }
+	findings, err := pgx.CollectRows(rows, pgx.RowToStructByPos[findingDetail])
+	if err != nil { return err }
 	links, err := s.traceLinks(r, trace.Bytes, true)
 	if err != nil {
 		return err
 	}
 	return httpapi.Write(w, 200, map[string]any{
-		"root": root, "started": started, "project": name, "environment": environment,
+		"root": root, "findings": findings, "started": started, "project": name, "environment": environment,
 		"trace": strings.ReplaceAll(trace.String(), "-", ""), "errors": links,
 		"spans": spans[:min(len(spans), 20000)], "truncated": len(spans) > 20000,
 	})

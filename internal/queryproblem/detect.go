@@ -14,6 +14,7 @@ type Span struct {
 	ID, Parent, Op, Hash, Description string
 	System, MongoGroup string
 	Cached bool
+	Recorded Flags // Streamed spans use an opaque Description and the original classification.
 	Start, End time.Duration
 }
 
@@ -25,10 +26,13 @@ const (
 // Query, Source, Parent and Spans are span IDs. Count counts complete
 // repetitions; Spans includes context within a pattern but excludes Source.
 type Finding struct {
-	Kind, Query, Source, Parent string
-	Spans []string
-	Count int
-	Time time.Duration
+	Kind string `json:"kind"`
+	Query string `json:"query"`
+	Source string `json:"source"`
+	Parent string `json:"parent"`
+	Spans []string `json:"spans"`
+	Count int `json:"count"`
+	Time time.Duration `json:"time"`
 }
 
 // Detect visits the segment root first, then disconnected trees. The first
@@ -41,8 +45,7 @@ func Detect(root string, input []Span) []Finding {
 	for _, s := range spans {
 		text := strings.TrimSpace(s.Description)
 		key := [2]string{s.Op, text}
-		if strings.HasPrefix(s.Op, "db") && s.End-s.Start >= time.Second && len(text) >= 6 &&
-			strings.EqualFold(text[:6], "select") && !strings.HasSuffix(text, "...") && !slow[key] {
+		if strings.HasPrefix(s.Op, "db") && s.End-s.Start >= time.Second && s.Classify()&(isSelect|isTruncated) == isSelect && !slow[key] {
 			slow[key] = true
 			f := Finding{Kind: Slow, Query: s.ID, Spans: []string{s.ID}, Count: 1, Time: s.End-s.Start}
 			if byID[s.Parent] != nil {
@@ -110,15 +113,46 @@ func depthFirst(root string, input []Span) ([]*Span, map[string]*Span) {
 	return spans, byID
 }
 
+// Flags is the byte stored with streamed DB comparison tokens. Keep bit
+// positions stable across versions. Zero also describes an ordinary query.
+type Flags byte
+
+const (
+	isCached Flags = 1 << iota
+	isRedis
+	isMongo
+	invalidMongo
+	isSelect
+	isTruncated
+	isConnection
+	isPool
+)
+
+func (s Span) Classify() Flags {
+	if s.Recorded != 0 { return s.Recorded }
+	text := strings.TrimSpace(s.Description)
+	var flags Flags
+	if s.Cached { flags |= isCached }
+	if strings.ToLower(s.System) == "redis" { flags |= isRedis }
+	if strings.Contains(strings.ToLower(s.System), "mongo") && !strings.Contains(text, "{") { flags |= invalidMongo }
+	if s.System == "mongodb" { flags |= isMongo }
+	if len(text) >= 6 && strings.EqualFold(text[:6], "select") { flags |= isSelect }
+	if strings.HasSuffix(text, "...") { flags |= isTruncated }
+	if strings.Contains(text, "pg-pool.connect") { flags |= isPool }
+	switch text {
+	case "connect", "pg.connect", "pg-pool.connect", "prisma:engine:connection":
+		flags |= isConnection
+	}
+	return flags
+}
+
 func (s *Span) redis() bool {
-	return strings.HasPrefix(s.Op, "db.redis") || strings.EqualFold(s.System, "redis")
+	return strings.HasPrefix(s.Op, "db.redis") || s.Classify()&isRedis != 0
 }
 
 func (s *Span) validQuery(source bool) bool {
-	text := strings.TrimSpace(s.Description)
-	return text != "" && !strings.Contains(text, "pg-pool.connect") &&
-		(source || !strings.HasSuffix(text, "...")) &&
-		(!strings.Contains(strings.ToLower(s.System), "mongo") || strings.Contains(text, "{"))
+	flags := s.Classify()
+	return strings.TrimSpace(s.Description) != "" && flags&(isPool|invalidMongo) == 0 && (source || flags&isTruncated == 0)
 }
 
 func repeated(root string, spans []*Span) []Finding {
@@ -149,13 +183,13 @@ func repeated(root string, spans []*Span) []Finding {
 			}
 			continue
 		}
-		if s.Cached {
+		if s.Classify()&isCached != 0 {
 			continue
 		}
 		if len(run) > 0 {
 			last := run[len(run)-1]
 			if s.Parent != last.Parent || s.Hash != last.Hash || s.Description != last.Description ||
-				(s.System == "mongodb" && s.MongoGroup != last.MongoGroup) {
+				(s.Classify()&isMongo != 0 && s.MongoGroup != last.MongoGroup) {
 				finish()
 				source = last // The boundary query can explain the next run.
 			}
@@ -211,11 +245,7 @@ func (s *Span) dbTime() bool {
 	if !strings.HasPrefix(s.Op, "db") || strings.HasPrefix(s.Op, "db.connection") {
 		return false
 	}
-	switch strings.TrimSpace(s.Description) {
-	case "connect", "pg.connect", "pg-pool.connect", "prisma:engine:connection":
-		return false
-	}
-	return true
+	return s.Classify()&isConnection == 0
 }
 
 func patternQuery(pattern []*Span) *Span {
@@ -224,7 +254,7 @@ func patternQuery(pattern []*Span) *Span {
 	for _, s := range pattern {
 		different = different || !equivalent(pattern[0], s)
 		text := strings.TrimSpace(s.Description)
-		if query == nil && s.dbTime() && !s.redis() && text != "" && !strings.HasSuffix(text, "...") {
+		if query == nil && s.dbTime() && !s.redis() && text != "" && s.Classify()&isTruncated == 0 {
 			query = s
 		}
 	}
