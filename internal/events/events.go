@@ -181,14 +181,7 @@ func (s *Store) insert(batch []pending) error {
 		}
 		// The client may leave, but its event still gets stored.
 		ctx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
-		if slices.ContainsFunc(batch, func(p pending) bool { return p.KeyID != 0 }) {
-			err = s.limited(ctx, batch)
-		} else {
-			var both pgx.Batch
-			lockBatch(&both, batch)
-			queueEvents(&both, batch)
-			err = s.db.SendBatch(ctx, &both).Close()
-		}
+		err = s.write(ctx, batch)
 		cancel()
 		if err == nil || !temporary(err) {
 			return err
@@ -219,12 +212,45 @@ func lockBatch(both *pgx.Batch, batch []pending) {
 		order by id for no key update`, projects)
 }
 
-func queueEvents(both *pgx.Batch, batch []pending) {
+// Check the history in a new statement after lockEvents: a concurrent
+// delivery may have committed while we waited. The advisory locks protect
+// the answer until commit, without holding issue rows during disk reads.
+// admit_events already checks the IDs of limited keys under the same locks.
+func checkDuplicates(checks *pgx.Batch, batch []pending, duplicate []bool) {
+	var projects []int64
+	var ids [][16]byte
+	var since []time.Time
+	var positions []int
+	for i, p := range batch {
+		if p.KeyID == 0 {
+			projects = append(projects, p.ProjectID)
+			ids = append(ids, p.ID)
+			since = append(since, p.Since)
+			positions = append(positions, i)
+		}
+	}
+	if len(ids) == 0 {
+		return
+	}
+	checks.Queue(`select n.pos from unnest($1::bigint[], $2::uuid[], $3::date[]) with ordinality n(pid,eid,since_day,pos)
+		where exists (select from events where project_id=n.pid and event_id=n.eid and day>=n.since_day)`, projects, ids, since).Query(func(rows pgx.Rows) error {
+		for rows.Next() {
+			var pos int
+			if err := rows.Scan(&pos); err != nil {
+				return err
+			}
+			duplicate[positions[pos-1]] = true
+		}
+		return rows.Err()
+	})
+}
+
+func queueEvents(both *pgx.Batch, batch []pending, duplicate []bool) {
 	n := len(batch)
 	projects, ids, data, originals := make([]int64, n), make([][16]byte, n), make([][]byte, n), make([][]byte, n)
 	fingerprints, titles, culprits, levels := make([][16]byte, n), make([]string, n), make([]string, n), make([]string, n)
 	search, environments, versions := make([]string, n), make([]string, n), make([]string, n)
-	systems, custom, since := make([][16]byte, n), make([]bool, n), make([]time.Time, n)
+	systems, custom := make([][16]byte, n), make([]bool, n)
 	traces := make([]*[16]byte, n)
 	times := make([]*time.Time, n)
 	tags := make([]string, n)
@@ -239,7 +265,7 @@ func queueEvents(both *pgx.Batch, batch []pending) {
 		projects[i], ids[i], data[i], originals[i] = e.ProjectID, e.ID, e.data, e.originals
 		fingerprints[i], titles[i], culprits[i], levels[i] = e.Summary.Fingerprint, e.Summary.Title, e.Summary.Culprit, e.Summary.Level
 		systems[i], custom[i] = e.Summary.System, e.Summary.Variants == "custom_client_fingerprint"
-		search[i], versions[i], since[i] = e.Summary.Search, e.Release, e.Since
+		search[i], versions[i] = e.Summary.Search, e.Release
 		released = released || e.Release != ""
 	}
 	// One row for each tag.
@@ -262,7 +288,7 @@ func queueEvents(both *pgx.Batch, batch []pending) {
 	}
 	both.Queue(insertIssues, projects, ids, fingerprints, titles, culprits, levels, search, versions, systems, custom)
 	both.Queue(lockIssues, projects, fingerprints)
-	both.Queue(insertEvents, projects, ids, fingerprints, data, tagProjects, tagEvents, keys, values, originals, environments, titles, culprits, levels, search, since, tags, versions, traces, times)
+	both.Queue(insertEvents, projects, ids, fingerprints, data, tagProjects, tagEvents, keys, values, originals, environments, titles, culprits, levels, search, duplicate, tags, versions, traces, times)
 }
 
 // insertReleases creates the releases that no build created before.
@@ -345,9 +371,8 @@ const lockIssues = `
 // insertEvents stores the events and counts only the new ones.
 //
 // The primary key stops duplicates in one day, also between replicas. The
-// search in the partitions since its own day stops an event that is sent again
-// on another day. A search in all of them reads about 90 indexes for each event,
-// and that is too slow when they do not fit in memory.
+// duplicate flag belongs to the first delivery selected by distinct on.
+// Keep retries in the preceding grouping and release statements as before.
 //
 // Only a new event opens a resolved issue again.
 //
@@ -356,14 +381,14 @@ const lockIssues = `
 const insertEvents = `
 	with sent as (
 		select distinct on (project_id, event_id) *
-		from unnest($1::bigint[], $2::uuid[], $3::uuid[], $4::bytea[], $9::bytea[], $10::text[], $11::text[], $12::text[], $13::text[], $14::text[], $15::date[], $16::jsonb[], $17::text[], $18::uuid[], $19::timestamptz[])
-			with ordinality as n(project_id, event_id, fingerprint, data, originals, environment, title, culprit, level, search, since, search_tags, version, trace_id, event_time, pos)
+		from unnest($1::bigint[], $2::uuid[], $3::uuid[], $4::bytea[], $9::bytea[], $10::text[], $11::text[], $12::text[], $13::text[], $14::text[], $15::boolean[], $16::jsonb[], $17::text[], $18::uuid[], $19::timestamptz[])
+			with ordinality as n(project_id, event_id, fingerprint, data, originals, environment, title, culprit, level, search, duplicate, search_tags, version, trace_id, event_time, pos)
 		order by project_id, event_id, pos
 	), fresh as (
 		insert into events (day, project_id, event_id, issue_id, received_at, data, originals, environment, grouping_hash, search_tags)
 		select (now() at time zone 'utc')::date, n.project_id, n.event_id, i.issue_id, now(), n.data, n.originals, nullif(n.environment, ''), n.fingerprint, n.search_tags
 		from sent n join issue_hashes i on i.project_id = n.project_id and i.hash = n.fingerprint
-		where not exists (select from events e where e.project_id = n.project_id and e.event_id = n.event_id and e.day >= n.since)
+		where not n.duplicate
 		order by n.event_id
 		on conflict do nothing
 		returning project_id, event_id, issue_id, day, received_at

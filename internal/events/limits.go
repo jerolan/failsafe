@@ -15,10 +15,9 @@ type Limit struct {
 
 func (l *Limit) Error() string { return l.Scope + " event limit reached" }
 
-// Only configured senders need a round trip before grouping. Lock all
-// organizations in order before touching counters. A separate statement
-// gives the next writer a fresh snapshot after waiting for the commit.
-func (s *Store) limited(ctx context.Context, batch []pending) error {
+// Lock organizations in order before touching counters. Keep the ID locks
+// across both batches so the duplicate decisions still apply at insert.
+func (s *Store) write(ctx context.Context, batch []pending) error {
 	return pgx.BeginFunc(ctx, s.db, func(tx pgx.Tx) error {
 		var projects []int64
 		for i := range batch {
@@ -28,10 +27,14 @@ func (s *Store) limited(ctx context.Context, batch []pending) error {
 			}
 		}
 		var checks pgx.Batch
-		checks.Queue(`select pg_advisory_xact_lock(527, n) from (
+		if len(projects) > 0 {
+			checks.Queue(`select pg_advisory_xact_lock(527, n) from (
 			select distinct hashint8(organization_id) n from projects where id=any($1) order by 1
 		) ordered`, projects)
+		}
 		lockBatch(&checks, batch)
+		duplicate := make([]bool, len(batch))
+		checkDuplicates(&checks, batch, duplicate)
 		// Reserve once per DSN, even in a burst. Positions refer to the
 		// sorted batch, so PostgreSQL can skip individual retries.
 		type group struct {
@@ -76,9 +79,10 @@ func (s *Store) limited(ctx context.Context, batch []pending) error {
 		if err := tx.SendBatch(ctx, &checks).Close(); err != nil {
 			return err
 		}
-		var accepted []pending
+		accepted := make([]pending, 0, len(batch))
 		for i, omitted := range skip {
 			if !omitted {
+				duplicate[len(accepted)] = duplicate[i]
 				accepted = append(accepted, batch[i])
 			}
 		}
@@ -86,7 +90,7 @@ func (s *Store) limited(ctx context.Context, batch []pending) error {
 			return nil
 		}
 		var writes pgx.Batch
-		queueEvents(&writes, accepted)
+		queueEvents(&writes, accepted, duplicate[:len(accepted)])
 		return tx.SendBatch(ctx, &writes).Close()
 	})
 }
