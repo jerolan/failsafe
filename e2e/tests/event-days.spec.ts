@@ -196,3 +196,36 @@ test("retention removes the summary with its partition and accepts the expired I
   expect((await post(dsnFor(project, cleaner), body)).status).toBe(200);
   expect(await database.sql("select count(*) from events where day=current_date")).toBe("1");
 });
+
+test("a restarted server loads the summaries before it accepts events", async ({ database, server }) => {
+  const { partition, close } = await seed(database, server);
+  await database.sql(close);
+  await built(database, partition);
+  await server.kill();
+  let ready = false;
+  let restarted: Promise<void> | undefined;
+  await hold(database, "lock event_days in access exclusive mode", async () => {
+    restarted = server.restart().then(() => { ready = true; });
+    restarted.catch(() => undefined);
+    // A server that reads the summaries in the background is ready long
+    // before its read has waited this long.
+    await expect.poll(() => database.sql(`select count(*) from pg_locks l join pg_stat_activity a using(pid)
+      where not l.granted and l.relation='event_days'::regclass and a.datname=current_database()
+        and clock_timestamp()-a.query_start > interval '4 seconds'`), schedule).toBe("1");
+    expect(ready).toBe(false);
+  });
+  await restarted;
+});
+
+test("a server starts and counts once when the summaries cannot be read", async ({ database, server }) => {
+  const { project, body, partition, close } = await seed(database, server);
+  await database.sql(close);
+  await built(database, partition);
+  await server.kill();
+  await hold(database, "lock event_days in access exclusive mode", async () => {
+    await server.restart();
+    expect(await server.logs()).toContain("cannot load event ID summaries before the start");
+  });
+  expect((await post(dsnFor(project, server), body)).status).toBe(200);
+  await countedOnce(database);
+});

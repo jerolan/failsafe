@@ -78,6 +78,7 @@ func Open(ctx context.Context, db *pgxpool.Pool) (*Store, error) {
 	if err := createPartitions(ctx, db, 1); err != nil {
 		return nil, err
 	}
+	s.loadHistory(ctx)
 	s.done.Go(func() { s.history(ctx) })
 	for range writers {
 		s.done.Go(s.run)

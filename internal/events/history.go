@@ -26,7 +26,7 @@ func (s *Store) history(ctx context.Context) {
 	ticker := time.NewTicker(10 * time.Second)
 	defer ticker.Stop()
 	for {
-		if err := s.refresh(ctx); err != nil && ctx.Err() == nil {
+		if err := s.refresh(ctx, true); err != nil && ctx.Err() == nil {
 			slog.Error("cannot summarize event IDs", "error", err)
 		}
 		select {
@@ -39,7 +39,18 @@ func (s *Store) history(ctx context.Context) {
 	}
 }
 
-func (s *Store) refresh(ctx context.Context) error {
+// loadHistory reads the stored summaries before the server accepts events.
+// Without them, the first events after a restart search every retained day.
+// Summaries only save time, so a slow or failed read does not stop the start.
+func (s *Store) loadHistory(ctx context.Context) {
+	ctx, cancel := context.WithTimeout(ctx, 10*time.Second)
+	defer cancel()
+	if err := s.refresh(ctx, false); err != nil {
+		slog.Warn("cannot load event ID summaries before the start; loading continues in the background", "error", err)
+	}
+}
+
+func (s *Store) refresh(ctx context.Context, build bool) error {
 	rows, err := s.db.Query(ctx, `with leaves as (
 		select c.oid, to_date(right(c.relname,8),'YYYYMMDD') as day
 		from pg_inherits i join pg_class c on c.oid=i.inhrelid
@@ -64,6 +75,9 @@ func (s *Store) refresh(ctx context.Context) error {
 	for i := range days {
 		d := &days[i]
 		building := d.digest == nil
+		if building && !build {
+			continue
+		}
 		if building {
 			err = pgx.BeginFunc(ctx, s.db, func(tx pgx.Tx) error { return buildDay(ctx, tx, d) })
 			if schedule.GaveWay(err) || errors.Is(err, errDayGone) {
