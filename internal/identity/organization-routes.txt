@@ -80,6 +80,8 @@ allow GET /api/0/organizations/{org}/repos
 allow POST /api/0/organizations/{org}/repos
 allow GET /api/0/organizations/{org}/transaction-groups
 allow GET /api/0/organizations/{org}/transaction-groups/{group}
+allow GET /api/0/organizations/{org}/transaction-groups/{group}/spans
+allow GET /api/0/organizations/{org}/transaction-groups/{group}/trend
 allow GET /api/0/organizations/{org}/shortids/{issue}
 allow GET /api/0/organizations/{org}/teams
 allow POST /api/0/organizations/{org}/teams

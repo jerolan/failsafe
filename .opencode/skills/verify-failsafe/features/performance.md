@@ -19,3 +19,10 @@
 Run `cd e2e && TRACE_EVIDENCE=1 npx playwright test trace.spec.ts` against the built image. Open **View trace** from checkout, then reload after the payments service reports. Check the SQL child and follow the error back to the same trace. Check the screenshots under `.tmp/evidence/554/`. Repeat from an error without a transaction and check that late spans appear on reload.
 
 For a trace index upgrade, run `cd e2e && npx playwright test waterfall.spec.ts performance.spec.ts`. The rolling-upgrade case follows links in both receivers, retries each delivery on the other one, and deletes the project. The restart case kills a replica during the concurrent build and starts two replacements.
+
+## Compare duration and database time
+
+1. Send checkout transactions with SQL children on several days. Finalize a release and record a deployment in the same project.
+2. Open **Performance**, then **Trend and queries**. Expand **Daily values** with Enter. Check daily counts, average durations, release and deploy names against the chart.
+3. Order **Slow queries** by count, average and total time. Follow a query to its waterfall. Check that different argument lists share one description with no literal values.
+4. Repeat with a 360 px dark viewport. Run `cd e2e && node query-load.ts` with `FAILSAFE_IMAGE` set for the ten-million-span check.

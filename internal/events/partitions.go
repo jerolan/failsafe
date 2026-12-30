@@ -196,7 +196,36 @@ func expireLinks(ctx context.Context, db schedule.DB, days int, errors bool) err
 	}
 }
 
-func DeleteTransactions(ctx context.Context, db schedule.DB, days int) error {
+func DeleteTransactions(ctx context.Context, db schedule.DB, days, retention int) error {
+	// Finish both summaries before dropping either side of the segment join.
+	for _, job := range []struct{ days, operation string }{
+		{`select day from query_backfill order by day`, `select index_query_day($1)`},
+		{`select to_date(right(c.relname,8),'YYYYMMDD') from pg_inherits i join pg_class c on c.oid=i.inhrelid
+		where i.inhparent='transactions'::regclass and c.relname ~ '^transactions_[0-9]{8}$'
+		and c.relname < 'transactions_' || to_char(now() at time zone 'UTC','YYYYMMDD') except select day from transaction_days`, `select pack_transaction_day($1)`},
+		{`select to_date(right(c.relname,8),'YYYYMMDD') from pg_inherits i join pg_class c on c.oid=i.inhrelid
+		where i.inhparent='spans'::regclass and c.relname ~ '^spans_[0-9]{8}$'
+		and c.relname < 'spans_' || to_char(now() at time zone 'UTC','YYYYMMDD') except select day from query_packs`, `select pack_query_day($1)`},
+	} {
+		rows, err := db.Query(ctx, job.days)
+		if err != nil {
+			return err
+		}
+		pending, err := pgx.CollectRows(rows, pgx.RowTo[time.Time])
+		if err != nil {
+			return err
+		}
+		for _, day := range pending {
+			if _, err := db.Exec(ctx, job.operation, day); err != nil {
+				return err
+			}
+		}
+	}
+	for _, table := range []string{"transaction_days", "query_packs", "query_roots"} {
+		if _, err := db.Exec(ctx, `delete from `+table+` where day < (now() at time zone 'UTC')::date - $1::int`, retention); err != nil {
+			return err
+		}
+	}
 	if err := dropExpired(ctx, db, "transactions", days); err != nil {
 		return err
 	}
@@ -233,13 +262,6 @@ func DeleteTransactions(ctx context.Context, db schedule.DB, days int) error {
 			return err
 		}
 	}
-	// Older receivers drop partitions without touching the packs. Also
-	// finish the published receiver's retry index one day per commit.
-	if _, err := db.Exec(ctx, `delete from transaction_days where day in (
-		select d from (select distinct day as d from transaction_days) dates
-		where to_regclass('transactions_' || to_char(d,'YYYYMMDD')) is null)`); err != nil {
-		return err
-	}
 	rows, err := db.Query(ctx, `select day from transaction_backfill order by day`)
 	if err != nil {
 		return err
@@ -250,23 +272,6 @@ func DeleteTransactions(ctx context.Context, db schedule.DB, days int) error {
 	}
 	for _, day := range pending {
 		if _, err := db.Exec(ctx, `select index_transaction_day($1)`, day); err != nil {
-			return err
-		}
-	}
-	// Materialize only closed days. Reads fall back to individual rows
-	// while a day is missing or an interval cuts through it.
-	rows, err = db.Query(ctx, `select distinct day from transaction_receipts
-		where day < (now() at time zone 'UTC')::date and day >= (now() at time zone 'UTC')::date - $1::int
-		except select day from transaction_days`, days)
-	if err != nil {
-		return err
-	}
-	missing, err := pgx.CollectRows(rows, pgx.RowTo[time.Time])
-	if err != nil {
-		return err
-	}
-	for _, day := range missing {
-		if _, err := db.Exec(ctx, `select pack_transaction_day($1)`, day); err != nil {
 			return err
 		}
 	}
@@ -288,7 +293,7 @@ func DeleteTransactions(ctx context.Context, db schedule.DB, days int) error {
 	// the lock. Writers hold a key share lock until the observation commits.
 	return pgx.BeginFunc(ctx, db, func(tx pgx.Tx) error {
 		rows, err := tx.Query(ctx, `select id from transaction_groups g where not exists
-			(select from transaction_receipts where group_id=g.id) limit 1024 for update skip locked`)
+			(select from transaction_receipts where group_id=g.id) and not exists (select from query_roots where group_id=g.id) limit 1024 for update skip locked`)
 		if err != nil {
 			return err
 		}
@@ -297,7 +302,7 @@ func DeleteTransactions(ctx context.Context, db schedule.DB, days int) error {
 			return err
 		}
 		_, err = tx.Exec(ctx, `delete from transaction_groups g where id=any($1) and not exists
-			(select from transaction_receipts where group_id=g.id)`, ids)
+			(select from transaction_receipts where group_id=g.id) and not exists (select from query_roots where group_id=g.id)`, ids)
 		return err
 	})
 }
@@ -319,11 +324,6 @@ func dropExpired(ctx context.Context, db schedule.DB, table string, days int) er
 		if err := partitionLock(ctx, db, table, func(tx pgx.Tx) error {
 			if table == "events" {
 				if _, err := tx.Exec(ctx, `delete from event_days where day=to_date($1,'YYYYMMDD')`, partition[len("events_"):]); err != nil {
-					return err
-				}
-			}
-			if table == "transactions" {
-				if _, err := tx.Exec(ctx, `delete from transaction_days where day=to_date($1,'YYYYMMDD')`, partition[len("transactions_"):]); err != nil {
 					return err
 				}
 			}

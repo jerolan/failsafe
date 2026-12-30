@@ -177,12 +177,12 @@ func (g *transactionGroup) summarize() {
 	g.durations = nil
 }
 
-// Read each day once regardless of group cardinality. The catalog join
-// excludes a day dropped by an older receiver even before maintenance.
+// Read each day once regardless of group cardinality. Use the catalog
+// only for unpacked days. Packed samples outlive their partitions.
 const observations = `with days as materialized (
 	select to_date(right(c.relname,8),'YYYYMMDD') as day from pg_inherits i join pg_class c on c.oid=i.inhrelid
 	where i.inhparent='transactions'::regclass and c.relname ~ '^transactions_[0-9]{8}$')
-	select status,samples from transaction_days b join days using(day)
+	select status,samples from transaction_days b
 	where project_id=any($1) and ($2='' or status=$2) and ($3='' or environment=$3)
 	union all
 	select r.status,r.samples from days d cross join lateral (

@@ -2,6 +2,7 @@ import { useQuery } from "@tanstack/react-query";
 import { Link, useSearchParams } from "react-router";
 import { api, projectsQuery } from "../api";
 import { Empty, ErrorMessage, Loading } from "../components/feedback";
+import { GroupTrend } from "./GroupTrend";
 import { Time } from "../components/Time";
 import { useTitle } from "../title";
 
@@ -39,18 +40,23 @@ interface Group {
 const milliseconds = new Intl.NumberFormat("en", { maximumFractionDigits: 3 });
 
 export function Performance() {
+  const [params] = useSearchParams();
+  return params.get("view") === "trend" ? <GroupTrend /> : <PerformanceList />;
+}
+
+function PerformanceList() {
   useTitle("Performance");
   const [params, setParams] = useSearchParams();
   const projects = useQuery(projectsQuery);
   const groups = params.get("view") !== "transactions";
   const query = new URLSearchParams(params);
   if (groups) query.set("view", "groups");
-  function view(group?: Group) {
+  function view(group?: Group, destination = "transactions") {
     const next = new URLSearchParams(params);
     next.delete("page");
     next.delete("sort");
     next.delete("group");
-    if (groups) next.set("view", "transactions");
+    if (groups) next.set("view", destination);
     else next.delete("view");
     if (group) {
       next.set("group", String(group.id));
@@ -97,7 +103,7 @@ export function Performance() {
         {params.has("end") && <option value={params.get("start") ?? ""}>Custom interval</option>}
         <option value="now-1h">Last hour</option><option value="now-24h">Last 24 hours</option>
         <option value="now-7d">Last 7 days</option><option value="">Last 14 days</option>
-        <option value="now-30d">Last 30 days</option>
+        <option value="now-30d">Last 30 days</option><option value="now-90d">Last 90 days</option>
       </select></label>
       <label>Order<select name="sort" value={params.get("sort") ?? ""} onChange={e => apply(e.currentTarget.form!)}>
         {groups ? <>
@@ -130,7 +136,8 @@ export function Performance() {
             </tr></thead>
             <tbody>{list.data.slice(0, 50).map(g => "transaction" in g && <tr key={g.id}>
               <td><Link className="title" to={view(g)}>{g.transaction}</Link>
-                <small>{g.method && <strong>{g.method} · </strong>}{g.projectName} · {g.op}</small></td>
+                <small>{g.method && <strong>{g.method} · </strong>}{g.projectName} · {g.op}</small>
+                <Link to={view(g, "trend")}>Trend and queries</Link></td>
               <td className="number" data-label="Count">{g.count.toLocaleString("en")}</td>
               {(["avgDuration", "p50", "p75", "p95", "p99"] as const).map(key =>
                 <td key={key} className="number" data-label={key === "avgDuration" ? "Average" : key}>{milliseconds.format(g[key])} ms</td>)}

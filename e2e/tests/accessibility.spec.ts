@@ -74,6 +74,8 @@ test("axe finds no accessibility problem on any screen", async ({ server, page, 
   const rule = await create("/alert-rules", { name: "Many errors", project: "shop", quantity: 1, minutes: 5, recipients: [{ kind: "webhook", address: "https://example.com/hook" }] });
   const latest = await (await fetch(`${server.url}/internal/issues/${issue.id}/events/latest`, { headers })).json();
   const values: Record<string, string> = { trace: id, transaction: (await (await fetch(`${server.url}/internal/performance`, { headers })).json())[0].id, issue: String(issue.id), event: latest.id, slug: "shop", team: "acme", rule: String(rule.id) };
+  const group = (await (await fetch(`${server.url}/internal/performance?view=groups`, { headers })).json())[0].id;
+  await visit(`/organizations/acme/performance?view=trend&group=${group}`, "Duration and queries");
   const source = await readFile(new URL("../../web/src/App.tsx", import.meta.url), "utf8");
   const routes = [...new Set([...source.matchAll(/<Route path="(\/[^"]+)"/g)].map(([, path]) => path!))].filter((path) => !["/setup", "/login", "/login/:slug", "/register"].includes(path));
   expect(routes.length).toBeGreaterThan(15);

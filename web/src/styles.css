@@ -1261,3 +1261,15 @@ select[aria-label="Assign to"] {
 @media (max-width: 760px) {
   .waterfall li { grid-template-columns: minmax(0, 1fr); }
 }
+
+.group-trend { overflow-wrap: anywhere; }
+.group-trend .page-header { margin-top: 1rem; flex-wrap: wrap; }
+.duration-chart { padding: 1rem; background: var(--surface); border: 1px solid var(--line); border-radius: 8px; }
+.duration-chart .trend { width: 100%; height: 74px; color: var(--accent); }
+.duration-chart > div + div { margin-top: .75rem; }
+.duration-chart > div:nth-child(2) .trend { color: var(--muted); }
+.chart-scale { display: flex; justify-content: space-between; flex-wrap: wrap; gap: .25rem; }
+.chart-scale span { color: var(--muted); font-size: .9rem; }
+.change-marker { margin-top: .5rem; border-left: 2px dashed var(--warning); padding-left: .5rem; color: var(--warning); }
+.duration-chart summary { cursor: pointer; color: var(--accent); margin-top: .75rem; }
+.group-trend code { white-space: normal; overflow-wrap: anywhere; }

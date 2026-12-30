@@ -15,15 +15,20 @@ export function Trend({ stats }: Pick<Issue, "stats">) {
   const daily = points.length === 14;
   const counts = points.map(([, count]) => count);
   const total = counts.reduce((a, b) => a + b, 0);
-  const peak = Math.max(1, ...counts);
   const start = usePreferences().format(points[0]![0] * 1000, daily ? "day" : "hour");
   const label = `${total} ${total === 1 ? "event" : "events"} in ${daily ? "14 days" : "24 hours"}. Counts per ${daily ? "day" : "hour"} from ${start}: ${counts.join(", ")}`;
-  return <svg className="trend" role="img" aria-label={label} viewBox={`0 0 ${points.length * 6} 26`} preserveAspectRatio="none">
+  return <Bars counts={counts} label={label} />;
+}
+
+export function Bars({ counts, label, marks = [] }: { counts: number[]; label: string; marks?: boolean[] }) {
+  const peak = Math.max(1, ...counts);
+  return <svg className="trend" role="img" aria-label={label} viewBox={`0 0 ${counts.length * 6} 26`} preserveAspectRatio="none">
     <title>{label}</title>
-    <path d={`M0 25.5 H${points.length * 6}`} stroke="currentColor" />
-    {points.map(([time, count], i) => {
+    <path d={`M0 25.5 H${counts.length * 6}`} stroke="currentColor" />
+    {counts.map((count, i) => {
       const height = count ? Math.max(2, 24 * count / peak) : 0;
-      return <rect key={time} x={6 * i} y={25 - height} width={5} height={height} fill="currentColor" />;
+      return <rect key={i} x={6 * i} y={25 - height} width={5} height={height} fill="currentColor" />;
     })}
+    {marks.map((marked, i) => marked && <path key={i} d={`M${6 * i + 2.5} 0 V25`} stroke="var(--warning)" strokeWidth="2" strokeDasharray="4 2" vectorEffect="non-scaling-stroke" />)}
   </svg>;
 }

@@ -78,6 +78,8 @@ function decisions() {
   add("GET", "/internal/performance", { query: "?project={slug}", empty: "array" });
   add("GET", org + "/transaction-groups", { query: "?project={projectID}", empty: "array" });
   add("GET", org + "/transaction-groups/{group}");
+  add("GET", org + "/transaction-groups/{group}/trend", { empty: "array" });
+  add("GET", org + "/transaction-groups/{group}/spans", { empty: "array" });
   add("GET", "/internal/environments", { query: "?project={slug}", empty: "array" });
   add("GET", "/internal/feedback", { query: "?before={feedback}", empty: "items" });
   add("GET", org + "/issues", { query: "?project={slug}", empty: "array" });

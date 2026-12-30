@@ -84,6 +84,7 @@ async function measure() {
   await database.sql("select pack_transaction_day(current_date-n) from generate_series(1,30) n");
   if (Number(await database.sql("select count(*) from transactions")) !== seededTransactions) throw Error("Missing transaction history");
   await seedSpans(database);
+  await database.sql("select pack_query_day(current_date-n) from generate_series(1,32) n");
   await database.sql("vacuum analyze");
   await database.sql("checkpoint"); // The seeded data is on disk before the test.
   const base = Number(await database.sql("select count(*) from events"));
@@ -104,6 +105,16 @@ async function measure() {
   let phase = "";
   const pages: Record<string, number[]> = {};
   const groupPages: Record<string, number[]> = {};
+  const group = await database.sql("select id from transaction_groups where name='task 0'");
+  const views = ["trend", "spans"];
+  const details: Record<string, number[]> = {};
+  async function readDetail(view: string, label: string) {
+    const start = performance.now();
+    const response = await fetch(`${server.url}/internal/performance?view=${view}&group=${group}&start=now-30d`, { headers: session });
+    const items = await response.json();
+    (details[label + view] ??= []).push(performance.now() - start);
+    if (!response.ok || !Array.isArray(items) || !items.length) problems.push(`${view}: HTTP ${response.status}`);
+  }
   const performancePages: Record<string, number[]> = {};
   let active = true;
   async function readGroups(path: string, times: number[]) {
@@ -135,6 +146,9 @@ async function measure() {
         if (path === groupPage) {
           await readGroups(path, groupPages[phase] ??= []);
           continue;
+        }
+        if (path === "performance") {
+          for (const view of views) await readDetail(view, phase);
         }
         const start = performance.now();
         const response = await fetch(`${server.url}/internal/${path}`, { headers: { cookie: session.cookie } });
@@ -171,6 +185,7 @@ async function measure() {
     const extraReads = seconds <= 30 ? Array.from({ length: 20 }, async (_, i) => {
       await sleep(begin + i * seconds * 1000 / 20 - performance.now());
       await readGroups(groupPage, groupPages[name] ??= []);
+      for (const view of views) await readDetail(view, name);
     }) : [];
     const times: number[] = [];
     // Events start on a fixed schedule, also when the server is slow, and the
@@ -223,6 +238,12 @@ async function measure() {
     })]);
     await checkpoint;
     checkGroups(name, groupPages[name] ?? []);
+    for (const view of views) {
+      const samples = details[name + view] ?? [];
+      const p95 = percentile(samples, 0.95);
+      console.log(`${name}: ${samples.length} ${view} pages, p95 ${p95} ms`);
+      if (p95 >= limits.page || samples.length < 20) problems.push(`${name}: ${view} p95 ${p95} ms from ${samples.length} samples`);
+    }
     const pageLatency = percentile(performancePages[name] ?? [], 0.95);
     if (pageLatency > limits.page || !performancePages[name]?.length) problems.push(`${name}: Performance page p95 ${pageLatency} ms`);
     const latency = percentile(tracing, 0.99);

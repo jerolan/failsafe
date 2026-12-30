@@ -186,7 +186,7 @@ func serve() error {
 		// One failure does not stop the others.
 		return errors.Join(
 			store.DeleteExpired(ctx, db, cfg.RetentionDays),
-			events.DeleteTransactions(ctx, db, cfg.PerformanceDays),
+			events.DeleteTransactions(ctx, db, cfg.PerformanceDays, cfg.RetentionDays),
 			alerting.DeleteExpired(ctx, db, cfg.RetentionDays),
 			maps.DeleteExpired(ctx, db, cfg.RetentionDays),
 			versions.DeleteUnused(ctx, db, cfg.RetentionDays),

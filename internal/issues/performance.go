@@ -27,6 +27,12 @@ type transaction struct {
 
 func (s *Service) performance(w http.ResponseWriter, r *http.Request) error {
 	q := r.URL.Query()
+	switch q.Get("view") {
+	case "trend":
+		return s.durationTrend(w, r)
+	case "spans":
+		return s.slowQueries(w, r)
+	}
 	if q.Get("view") == "groups" {
 		return s.transactionGroups(w, r)
 	}

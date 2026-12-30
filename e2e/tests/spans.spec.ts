@@ -1,5 +1,5 @@
 import { newId, post } from "../corpus.ts";
-import { createProject, dsnFor, expect, logIn, Server, setUp, test } from "../harness.ts";
+import { createProject, createToken, dsnFor, expect, logIn, Server, setUp, test } from "../harness.ts";
 import { runSdk } from "../sdks.ts";
 
 function stream(...items: object[]) {
@@ -189,4 +189,93 @@ test("a late retry finds the original receipt partition", async ({server,databas
   expect((await post(dsn,stream(span,{...span,span_id:newId().slice(0,16)}))).ok).toBe(true);
   expect(await database.sql("select count(*) from spans")).toBe("2");
   expect(await database.sql("select count(*) from spans where day=current_date-29")).toBe("1");
+});
+
+test("rank a packed child, a late root and a retried query across replicas", async ({ database, server, context, page }) => {
+  const session = { cookie: await logIn(server, context) };
+  const project = await createProject(server, session);
+  const second = await Server.start(database);
+  const trace_id = newId(), span_id = newId().slice(0, 16);
+  const end_timestamp = Math.floor(Date.now() / 1000);
+  const base = { trace_id, start_timestamp: end_timestamp - 1, end_timestamp, status: "ok" };
+  const attr = (value: string) => ({ type: "string", value });
+  const child = (sql: string) => stream({ ...base, span_id: newId().slice(0, 16), parent_span_id: span_id, name: "lookup", is_segment: false,
+    attributes: { "sentry.op": attr("db.sql"), "sentry.segment.id": attr(span_id), "db.query.text": attr(sql) } });
+  const first = child("SELECT name FROM users WHERE id IN (123,456)");
+  const send = async (body: string) => {
+    const results = await Promise.all([server, second].map(s => post(dsnFor(project, s), body)));
+    expect(results.every(r => r.ok)).toBe(true);
+  };
+  await send(first);
+  await database.sql(`do $$ declare d date := current_date-2; begin
+    execute format('create table spans_%s partition of spans for values from (%L) to (%L)',to_char(d,'YYYYMMDD'),d,d+1);
+    update spans set day=d;
+    update span_days set day=d;
+    perform pack_query_day(d);
+  end $$`);
+  await send(stream({ ...base, span_id, name: "checkout", is_segment: true }));
+  await send(first);
+  await send(child("SELECT name FROM users WHERE id IN ('secret')"));
+  await send(child("INSERT INTO audit VALUES (1,'private'),(2,'private')"));
+  await send(child("INSERT INTO audit VALUES (3,'private')"));
+  const group = await database.sql("select id from transaction_groups");
+  const token = await createToken(server, session, ["project:releases", "event:read"]);
+  const headers = { authorization: `Bearer ${token}` };
+  const releases = `${server.url}/api/0/organizations/acme/releases/`;
+  const date = new Date(end_timestamp * 1000).toISOString();
+  expect((await fetch(releases, { method: "POST", headers, body: JSON.stringify({ version: "shop@2", projects: [project.slug], dateReleased: date }) })).ok).toBe(true);
+  expect((await fetch(`${releases}shop@2/deploys/`, { method: "POST", headers, body: JSON.stringify({ environment: "production", dateFinished: date }) })).ok).toBe(true);
+  const api = `${server.url}/api/0/organizations/acme/transaction-groups/${group}/`;
+  expect(await (await fetch(api + "trend/", { headers })).json()).toMatchObject([{ markers: expect.arrayContaining(["Release shop@2", "Deploy shop@2 · production"]) }]);
+  const url = `${server.url}/internal/performance?group=${group}&view=`;
+  const read = async (view: string) => (await fetch(url + view, { headers: session })).json();
+  expect(await read("trend")).toMatchObject([{ count: 1, transactionCount: 1, avgDuration: 1000 }]);
+  const rows = await read("spans");
+  expect(await (await fetch(api + "spans/", { headers })).json()).toEqual(rows);
+  expect(rows).toMatchObject(["INSERT INTO audit VALUES (?)", "SELECT name FROM users WHERE id IN (?)"].map(description =>
+    ({ description, count: 2, totalTime: 2000, avgDuration: 1000, p95Duration: 1000, example: expect.any(String) })));
+  expect(await database.sql("select count(*),sum(duration) from spans where category='db'")).toBe("4|4000");
+  await page.goto(`${server.url}/organizations/acme/performance`);
+  await page.getByRole("link", { name: "Trend and queries" }).click();
+  await page.getByText("Daily values", { exact: true }).press("Enter");
+  await expect(page.getByRole("table", { name: "Daily values" })).toBeVisible();
+  await page.getByRole("link", { name: /SELECT name/ }).click();
+  await expect(page).toHaveURL(new RegExp(`/performance/${project.slug}/${rows[1].example}`));
+});
+
+test("a segment retried after UTC midnight keeps one root and counts next-day children once", async ({database, server}) => {
+  const session = await setUp(server);
+  const project = await createProject(server, session);
+  const second = await Server.start(database);
+  const trace_id = newId(), span_id = newId().slice(0, 16);
+  const end_timestamp = Math.floor(Date.now()/1000) - 86400;
+  const base = {trace_id, start_timestamp: end_timestamp-1, end_timestamp, status: "ok"};
+  const root = stream({...base, span_id, name: "checkout", is_segment: true});
+  const attr = (value: string) => ({type:"string", value});
+  const child = () => stream({...base, span_id:newId().slice(0,16), parent_span_id:span_id, name:"lookup", is_segment:false,
+    attributes:{"sentry.op":attr("db.sql"), "sentry.segment.id":attr(span_id), "db.query.text":attr("SELECT price FROM products WHERE id=42")}});
+  const first = child(), late = child();
+  const send = async (receiver: Server, body: string) => expect((await post(dsnFor(project, receiver), body)).ok).toBe(true);
+  // Only move the receipt boundary. Span timestamps and identities stay fixed.
+  await database.sql(`do $$ declare d date := current_date-1; begin
+    execute format('create table if not exists transactions_%s partition of transactions for values from (%L) to (%L)',to_char(d,'YYYYMMDD'),d,d+1);
+    execute format('create table if not exists spans_%s partition of spans for values from (%L) to (%L)',to_char(d,'YYYYMMDD'),d,d+1);
+    end $$;
+    alter table transactions alter day set default current_date-1;
+    alter table spans alter day set default current_date-1`);
+  await send(server, root);
+  await send(server, first);
+  await database.sql(`alter table transactions alter day set default (now() at time zone 'UTC')::date;
+    alter table spans alter day set default (now() at time zone 'UTC')::date;
+    select pack_query_day(current_date-1)`);
+  const group = await database.sql("select id from transaction_groups");
+  const read = async (view: string) => (await fetch(`${server.url}/internal/performance?group=${group}&view=${view}`, {headers:session})).json();
+  for (const body of [root, first, late]) {
+    await Promise.all([send(server, body), send(second, body)]);
+    const count = body === late ? 2 : 1;
+    expect(await read("spans")).toMatchObject([{count, totalTime:count*1000, example:expect.any(String)}]);
+  }
+  expect(await read("trend")).toMatchObject([{count:1, avgDuration:1000}]);
+  expect(await database.sql("select count(*),min(current_date-day) from query_roots")).toBe("1|1");
+  expect(await database.sql("select current_date-day,count(*),sum(duration) from spans where category='db' group by day order by day")).toBe("1|1|1000\n0|1|1000");
 });

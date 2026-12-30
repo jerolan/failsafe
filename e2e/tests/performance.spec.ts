@@ -275,7 +275,9 @@ test("published and upgraded receivers recognize each other's transaction retrie
   expect(await groups.json()).toMatchObject([{ transaction: "Checkout", count: 3, p50: 250, avgDuration: 250, sampled: false }]);
 });
 
-test("maintenance removes packs orphaned by a published receiver", async ({ database, server }) => {
+test("maintenance keeps aggregates after a published receiver drops detail", async ({ database }) => {
+  // The last version before duration trends and query packs.
+  const server = await Server.start(database, { image: "ghcr.io/jerolan/failsafe:d5a3ed0f6540e91db54731075233a248325e930f" });
   const session = await setUp(server);
   const project = await createProject(server, session);
   expect((await post(dsnFor(project, server), transaction("Before cleanup"))).status).toBe(200);
@@ -288,8 +290,8 @@ test("maintenance removes packs orphaned by a published receiver", async ({ data
     execute format('drop table transactions_%s',to_char(d,'YYYYMMDD'));
     end $$`);
   expect(await database.sql("select count(*) from transaction_days")).toBe("1");
-  await server.restart();
-  await expect.poll(() => database.sql("select count(*) from transaction_days")).toBe("0");
+  await Server.start(database);
+  await expect.poll(() => database.sql("select count(*) from transaction_days")).toBe("1");
   await expect.poll(() => database.sql("select count(*) from transaction_receipts")).toBe("0");
 });
 
@@ -357,4 +359,67 @@ test("independent roots keep their envelope sampling flags", async ({ server, da
   }));
   expect(await database.sql(`select name,sampled,count(*) from transactions group by name,sampled order by name`))
     .toBe("Full|f|24\nPartial|t|24");
+});
+
+test("recover interrupted daily packing and retain totals beyond detail", async ({ database, server }) => {
+  const session = await setUp(server);
+  const project = await createProject(server, session);
+  const data = JSON.parse(transaction("Checkout").split("\n")[2]!);
+  // Route the original inserts to old partitions, including all insert triggers.
+  await database.sql(`do $$ declare d date := current_date-31; begin
+    execute format('create table transactions_%s partition of transactions for values from (%L) to (%L)',to_char(d,'YYYYMMDD'),d,d+1);
+    execute format('create table spans_%s partition of spans for values from (%L) to (%L)',to_char(d,'YYYYMMDD'),d,d+1);
+    end $$;
+    alter table transactions alter day set default current_date-31;
+    alter table spans alter day set default current_date-31`);
+  data.start_timestamp -= 31 * 86400;
+  data.timestamp -= 31 * 86400;
+  const root = data.contexts.trace;
+  data.spans = [{ trace_id: root.trace_id, parent_span_id: root.span_id, span_id: newId().slice(0, 16),
+    op: "db.sql", description: "SELECT * FROM orders WHERE id=42", start_timestamp: data.start_timestamp, timestamp: data.timestamp }];
+  expect((await post(dsnFor(project, server), `{}\n{"type":"transaction"}\n${JSON.stringify(data)}\n`)).ok).toBe(true);
+  await server.kill();
+  expect(await database.sql("select count(*),min(current_date-day) from query_roots")).toBe("1|31");
+  const holding = "from pg_stat_activity where datname=current_database() and application_name='hold_pack' and wait_event='PgSleep'";
+  const holder = database.sql("begin; set application_name='hold_pack'; lock query_days in share mode; select pg_sleep(60); rollback").catch(() => undefined);
+  try {
+    await expect.poll(() => database.sql(`select count(*) ${holding}`)).toBe("1");
+    await server.restart();
+    await expect.poll(() => database.sql(`select count(*) from pg_stat_activity where datname=current_database() and wait_event_type='Lock' and query like '%pack_query_day%'`)).toBe("1");
+    await server.kill();
+  } finally {
+    await database.sql(`select pg_terminate_backend(pid) ${holding}`);
+    await holder;
+  }
+  await server.restart();
+  await expect.poll(() => database.sql("select count(*) from spans")).toBe("0");
+  const group = await database.sql("select id from transaction_groups");
+  const read = async (view: string) => (await fetch(`${server.url}/internal/performance?group=${group}&start=now-90d&view=${view}`, { headers: session })).json();
+  expect(await read("trend")).toMatchObject([{ count: 1, avgDuration: 250 }]);
+  const rows = await read("spans");
+  expect(rows).toMatchObject([{ totalTime: 250, count: 1 }]);
+  expect(rows[0]).not.toHaveProperty("example");
+});
+
+test("rank queries received before and during a rolling upgrade", async ({ database }) => {
+  // The last version before duration trends and query packs.
+  const old = await Server.start(database, { image: "ghcr.io/jerolan/failsafe:d5a3ed0f6540e91db54731075233a248325e930f" });
+  const session = await setUp(old);
+  const project = await createProject(old, session);
+  async function send(receiver: Server, table: string, count: number, seconds: number) {
+    const data = JSON.parse(transaction("Checkout", 2).split("\n")[2]!);
+    data.spans = Array.from({ length: count }, () => ({ trace_id: data.contexts.trace.trace_id, parent_span_id: data.contexts.trace.span_id,
+      span_id: newId().slice(0, 16), op: "db.sql", description: `SELECT * FROM ${table} WHERE id=123`,
+      start_timestamp: data.start_timestamp, timestamp: data.start_timestamp + seconds }));
+    expect((await post(dsnFor(project, receiver), `{}\n{"type":"transaction"}\n${JSON.stringify(data)}\n`)).ok).toBe(true);
+  }
+  await send(old, "items", 3, 0.125);
+  const current = await Server.start(database);
+  await send(old, "payments", 1, 0.75);
+  await send(current, "orders", 2, 0.5);
+  const group = await database.sql("select id from transaction_groups");
+  const rank = async (order: string) => (await fetch(`${current.url}/internal/performance?view=spans&group=${group}&order=${order}`, { headers: session })).json();
+  await expect.poll(() => rank("total")).toMatchObject([{ totalTime: 1000 }, { totalTime: 750 }, { totalTime: 375 }]);
+  expect(await rank("average")).toMatchObject([{ avgDuration: 750 }, { avgDuration: 500 }, { avgDuration: 125 }]);
+  expect(await rank("count")).toMatchObject([{ count: 3 }, { count: 2 }, { count: 1 }]);
 });

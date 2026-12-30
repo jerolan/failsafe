@@ -30,7 +30,7 @@ With an `event:read` bearer token, request `GET /api/0/organizations/{org}/trans
 
 ## How the monthly view stays exact
 
-Hourly maintenance packs each completed UTC receipt day by project, environment and status. Each observation keeps its group ID, start time, duration and sampling flag. The server reads each day once, selects the requested start times and interpolates percentiles across all matching durations. Open or missing days use individual rows. A write crossing midnight invalidates the affected day. Maintenance also removes packs left behind by older receivers.
+Hourly maintenance packs each completed UTC receipt day by project, environment and status. Each observation keeps its group ID, start time, duration and sampling flag. The server reads each day once, selects the requested start times and interpolates percentiles across all matching durations. Open or missing days use individual rows. A write crossing midnight invalidates the affected day. Packed transactions and query summaries follow `RETENTION_DAYS` (90 by default), even after the detail expires.
 
 `e2e/load.ts` exercises the 30-day view with one million transactions in 5,000 groups alongside error and transaction ingestion. It measures the HTTP response including the body and requires p95 below one second in each phase. It also checks the individual list and the existing issue pages.
 
@@ -57,3 +57,13 @@ An unavailable parent or a service outside your project access can leave a gap. 
 After migration 0052, one replica builds a replacement primary key on `trace_links` while ingestion continues. Allow disk space for a second index during the build. The key starts with the UTC receipt day so new links touch only today's part of the index. A trace lookup checks each stored receipt day. Existing links stay in place.
 
 The final switch needs an exclusive table lock. If it cannot acquire the lock within 200 ms, the scheduler retries at the next minute. After an interruption it reuses a completed index or rebuilds an incomplete one. Check `select pg_get_indexdef('trace_links_pkey'::regclass)` for `(day, trace_id, is_error, project_id, event_id)` to confirm the switch.
+
+## Find a slowdown
+
+On **Performance**, choose **Trend and queries** beside a transaction group. Compare daily average duration with the number of transactions. Dates are UTC. The vertical lines mark finalized releases and completed deploys for the project. Expand **Daily values** for the numbers and marker names.
+
+**Slow queries** starts with the most total database time. Choose **Average duration** for expensive individual calls or **Count** for frequent ones. Time spent is the sum of stored span durations, including concurrent calls. Select a query to open an example waterfall. After the transaction expires the query remains as text.
+
+The interval applies to transaction starts in the chart and span starts in the ranking. A query belongs to its segment's transaction group, including when the child arrives first. Packing uses UTC receipt days and keeps exact timestamps and durations for partial intervals and p95. A missing day reads from span detail until the next maintenance run.
+
+With `event:read`, append `{id}/trend/` or `{id}/spans/` to the transaction group URL. Both default to seven days and accept `start` and `end`. The ranking accepts `order=total`, `order=average` or `order=count`. Run `node query-load.ts` in `e2e/` to compare 25 HTTP reads against PostgreSQL over ten million children.
