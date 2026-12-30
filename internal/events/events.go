@@ -264,7 +264,7 @@ func queueEvents(both *pgx.Batch, batch []pending, duplicate []bool) {
 		both.Queue(lockReleases, projects, versions)
 		both.Queue(useReleases, projects, versions)
 	}
-	both.Queue(insertIssues, projects, ids, fingerprints, titles, culprits, levels, search, versions, systems, custom)
+	both.Queue(insertIssues, projects, ids, fingerprints, titles, culprits, levels, search, versions, systems, custom, duplicate)
 	both.Queue(lockIssues, projects, fingerprints)
 	both.Queue(insertEvents, projects, ids, fingerprints, data, tagProjects, tagEvents, keys, values, originals, environments, titles, culprits, levels, search, duplicate, tags, versions, traces, times)
 }
@@ -327,16 +327,19 @@ const lockEvents = `
 		from unnest($1::bigint[], $2::uuid[]) n(project_id, event_id) order by 1
 	) ordered`
 
+// Use the same winning position and duplicate decision as insertEvents.
+// Limited batches supply the flags left after removing refused deliveries.
 const insertIssues = `
-	select resolve_issue(project_id, event_id, fingerprint, other_hash, title, culprit, level, search, version, custom)
+	select resolve_fresh_issue(project_id, fingerprint, other_hash, title, culprit, level, search, version, custom)
 	from (
 		select distinct on (project_id, event_id) *
-		from unnest($1::bigint[], $2::uuid[], $3::uuid[], $4::text[], $5::text[], $6::text[], $7::text[], $8::text[], $9::uuid[], $10::boolean[])
-			with ordinality as n(project_id, event_id, fingerprint, title, culprit, level, search, version, other_hash, custom, pos)
+		from unnest($1::bigint[], $2::uuid[], $3::uuid[], $4::text[], $5::text[], $6::text[], $7::text[], $8::text[], $9::uuid[], $10::boolean[],
+			coalesce($11::boolean[],current_setting('failsafe.duplicates')::boolean[]))
+			with ordinality as n(project_id, event_id, fingerprint, title, culprit, level, search, version, other_hash, custom, duplicate, pos)
 		order by project_id, event_id, pos
 	) sent
-	where not exists (select from issue_hashes h where h.project_id = sent.project_id and h.hash = sent.fingerprint)
-		or not exists (select from issue_hashes h where h.project_id = sent.project_id and h.hash = sent.other_hash)
+	where not sent.duplicate and (not exists (select from issue_hashes h where h.project_id = sent.project_id and h.hash = sent.fingerprint)
+		or not exists (select from issue_hashes h where h.project_id = sent.project_id and h.hash = sent.other_hash))
 	order by project_id, fingerprint`
 
 // lockIssues locks the issues of the batch for insertEvents. See lockReleases.
@@ -350,7 +353,7 @@ const lockIssues = `
 //
 // The primary key stops duplicates in one day, also between replicas. The
 // duplicate flag belongs to the first delivery selected by distinct on.
-// Keep retries in the preceding grouping and release statements as before.
+// Release tracking still includes retries.
 //
 // Only a new event opens a resolved issue again.
 //
