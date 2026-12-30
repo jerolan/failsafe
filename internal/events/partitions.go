@@ -317,6 +317,11 @@ func dropExpired(ctx context.Context, db schedule.DB, table string, days int) er
 	}
 	for _, partition := range expired {
 		if err := partitionLock(ctx, db, table, func(tx pgx.Tx) error {
+			if table == "events" {
+				if _, err := tx.Exec(ctx, `delete from event_days where day=to_date($1,'YYYYMMDD')`, partition[len("events_"):]); err != nil {
+					return err
+				}
+			}
 			if table == "transactions" {
 				if _, err := tx.Exec(ctx, `delete from transaction_days where day=to_date($1,'YYYYMMDD')`, partition[len("transactions_"):]); err != nil {
 					return err

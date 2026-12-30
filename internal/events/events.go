@@ -9,6 +9,7 @@ import (
 	"log/slog"
 	"slices"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"github.com/jackc/pgx/v5"
@@ -48,6 +49,7 @@ type Event struct {
 // Store writes events in batches. Events that arrive together share one
 // commit, so one slow disk write or one busy row does not limit the rate.
 type Store struct {
+	days    atomic.Pointer[[]eventDay]
 	db      *pgxpool.Pool
 	encoder *zstd.Encoder
 	queue   chan pending
@@ -76,6 +78,7 @@ func Open(ctx context.Context, db *pgxpool.Pool) (*Store, error) {
 	if err := createPartitions(ctx, db, 1); err != nil {
 		return nil, err
 	}
+	s.done.Go(func() { s.history(ctx) })
 	for range writers {
 		s.done.Go(s.run)
 	}
@@ -181,7 +184,15 @@ func (s *Store) insert(batch []pending) error {
 		}
 		// The client may leave, but its event still gets stored.
 		ctx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
-		err = s.write(ctx, batch)
+		if slices.ContainsFunc(batch, func(p pending) bool { return p.KeyID != 0 }) {
+			err = s.write(ctx, batch)
+		} else {
+			var q pgx.Batch
+			lockBatch(&q, batch)
+			s.lookup(&q, batch, nil)
+			queueEvents(&q, batch, nil)
+			err = s.db.SendBatch(ctx, &q).Close()
+		}
 		cancel()
 		if err == nil || !temporary(err) {
 			return err
@@ -210,39 +221,6 @@ func lockBatch(both *pgx.Batch, batch []pending) {
 	// will update the project later in this transaction.
 	both.Queue(`select from active_projects where id=any($1) and first_event_at is null
 		order by id for no key update`, projects)
-}
-
-// Check the history in a new statement after lockEvents: a concurrent
-// delivery may have committed while we waited. The advisory locks protect
-// the answer until commit, without holding issue rows during disk reads.
-// admit_events already checks the IDs of limited keys under the same locks.
-func checkDuplicates(checks *pgx.Batch, batch []pending, duplicate []bool) {
-	var projects []int64
-	var ids [][16]byte
-	var since []time.Time
-	var positions []int
-	for i, p := range batch {
-		if p.KeyID == 0 {
-			projects = append(projects, p.ProjectID)
-			ids = append(ids, p.ID)
-			since = append(since, p.Since)
-			positions = append(positions, i)
-		}
-	}
-	if len(ids) == 0 {
-		return
-	}
-	checks.Queue(`select n.pos from unnest($1::bigint[], $2::uuid[], $3::date[]) with ordinality n(pid,eid,since_day,pos)
-		where exists (select from events where project_id=n.pid and event_id=n.eid and day>=n.since_day)`, projects, ids, since).Query(func(rows pgx.Rows) error {
-		for rows.Next() {
-			var pos int
-			if err := rows.Scan(&pos); err != nil {
-				return err
-			}
-			duplicate[positions[pos-1]] = true
-		}
-		return rows.Err()
-	})
 }
 
 func queueEvents(both *pgx.Batch, batch []pending, duplicate []bool) {
@@ -381,7 +359,7 @@ const lockIssues = `
 const insertEvents = `
 	with sent as (
 		select distinct on (project_id, event_id) *
-		from unnest($1::bigint[], $2::uuid[], $3::uuid[], $4::bytea[], $9::bytea[], $10::text[], $11::text[], $12::text[], $13::text[], $14::text[], $15::boolean[], $16::jsonb[], $17::text[], $18::uuid[], $19::timestamptz[])
+		from unnest($1::bigint[], $2::uuid[], $3::uuid[], $4::bytea[], $9::bytea[], $10::text[], $11::text[], $12::text[], $13::text[], $14::text[], coalesce($15::boolean[],current_setting('failsafe.duplicates')::boolean[]), $16::jsonb[], $17::text[], $18::uuid[], $19::timestamptz[])
 			with ordinality as n(project_id, event_id, fingerprint, data, originals, environment, title, culprit, level, search, duplicate, search_tags, version, trace_id, event_time, pos)
 		order by project_id, event_id, pos
 	), fresh as (

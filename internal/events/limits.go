@@ -34,14 +34,12 @@ func (s *Store) write(ctx context.Context, batch []pending) error {
 		}
 		lockBatch(&checks, batch)
 		duplicate := make([]bool, len(batch))
-		checkDuplicates(&checks, batch, duplicate)
+		s.lookup(&checks, batch, &duplicate)
 		// Reserve once per DSN, even in a burst. Positions refer to the
 		// sorted batch, so PostgreSQL can skip individual retries.
 		type group struct {
 			project int64
-			ids     [][16]byte
-			since   []time.Time
-			indices []int
+			positions []int64
 		}
 		groups := make(map[int64]*group)
 		skip := make([]bool, len(batch))
@@ -54,12 +52,12 @@ func (s *Store) write(ctx context.Context, batch []pending) error {
 				g = &group{project: p.ProjectID}
 				groups[p.KeyID] = g
 			}
-			g.ids = append(g.ids, p.ID)
-			g.since = append(g.since, p.Since)
-			g.indices = append(g.indices, i)
+			g.positions = append(g.positions, int64(i+1))
 		}
 		for key, g := range groups {
-			checks.Queue(`select * from admit_events($1,$2,$3,$4)`, g.project, key, g.ids, g.since).Query(func(rows pgx.Rows) error {
+			checks.Queue(`select * from admit_fresh_events($1,$2,array(
+				select pos from unnest($3::bigint[]) pos
+				where not (current_setting('failsafe.duplicates')::boolean[])[pos] order by pos))`, g.project, key, g.positions).Query(func(rows pgx.Rows) error {
 				for rows.Next() {
 					var pos int
 					var scope string
@@ -67,7 +65,7 @@ func (s *Store) write(ctx context.Context, batch []pending) error {
 					if err := rows.Scan(&pos, &scope, &resets); err != nil {
 						return err
 					}
-					i := g.indices[pos-1]
+					i := pos-1
 					skip[i] = true
 					if resets != nil {
 						batch[i].refusal = &Limit{scope, *resets}
@@ -81,7 +79,7 @@ func (s *Store) write(ctx context.Context, batch []pending) error {
 		}
 		accepted := make([]pending, 0, len(batch))
 		for i, omitted := range skip {
-			if !omitted {
+			if !omitted && !(batch[i].KeyID != 0 && duplicate[i]) {
 				duplicate[len(accepted)] = duplicate[i]
 				accepted = append(accepted, batch[i])
 			}

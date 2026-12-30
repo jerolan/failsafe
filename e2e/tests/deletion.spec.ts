@@ -28,7 +28,7 @@ test("the last operator keeps access", async ({ context, server }) => {
 });
 
 // A new table needs an explicit decision even if this fixture leaves it empty.
-const instance = `alert_progress api_tokens authenticators environment_backfill failsafe_migrations identity_mail login_identities oidc_flows
+const instance = `alert_progress api_tokens authenticators environment_backfill event_days failsafe_migrations identity_mail login_identities oidc_flows
   operator_audit passkey_logins password_links pending_logins rate_limits recovery_codes secondary_emails sessions setup trace_backfill transaction_backfill users`;
 const organization = `alert_deliveries alert_issues alert_recipients alert_rules alerts archive_copy archive_objects assignment_activity
   deploy_projects deploys events feedback fixing_commits ingestion_outcomes invitation_teams invitations issue_assignments issue_comments
