@@ -1,6 +1,6 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useState } from "react";
-import { Link, useNavigate, useParams } from "react-router";
+import { Link, useNavigate, useParams, useSearchParams } from "react-router";
 import { api, projectsQuery } from "../api";
 import { Empty, ErrorMessage, Loading } from "../components/feedback";
 import { Field, useForm } from "../components/forms";
@@ -19,23 +19,30 @@ const date = (value: string) => <time dateTime={value}>{new Date(value).toLocale
 export function Uptime({ canEdit }: { canEdit: boolean }) {
   const { monitor } = useParams();
   useTitle("Uptime");
-  const [sort, setSort] = useState("-created");
-  const list = useQuery({ queryKey: ["monitors", sort], enabled: !monitor, refetchInterval: 5000,
-    queryFn: ({ signal }) => api<Monitor[]>(`/monitors?sort=${sort}`, { signal }) });
+  const [params, setParams] = useSearchParams();
+  const sort = params.get("sort") ?? "-created";
+  const cursor = params.get("cursor") ?? "";
+  const list = useQuery({ queryKey: ["monitors", sort, cursor], enabled: !monitor, refetchInterval: 5000,
+    queryFn: ({ signal }) => api<{ items: Monitor[]; previous: string; next: string }>(
+      `/monitors?${new URLSearchParams({ sort, cursor, pageInfo: "1" })}`, { signal }) });
   if (monitor === "new" && canEdit) return <Editor />;
   if (monitor) return <Detail key={monitor} id={monitor} canEdit={canEdit} />;
   return <>
     <div className="page-header"><h1>Uptime</h1>{canEdit && <Link className="button primary" to="/uptime/new">Create monitor</Link>}</div>
-    {list.error ? <ErrorMessage error={list.error} onRetry={() => list.refetch()} /> : !list.data ? <Loading /> : !list.data.length ?
+    {list.error ? <ErrorMessage error={list.error} onRetry={() => list.refetch()} /> : !list.data ? <Loading /> : !list.data.items.length && cursor ? <Link to="/uptime">Return to the first page</Link> : !list.data.items.length ?
       <Empty title="No monitors"><p>Check whether a website or TCP service responds.</p></Empty> : <>
-        <label>Sort by <select value={sort} onChange={e => setSort(e.target.value)}>
+        <label>Sort by <select value={sort} onChange={e => setParams({ sort: e.target.value })}>
           <option value="-created">Newest first</option><option value="created">Oldest first</option><option value="name">Name</option>
-          <option value="project">Project</option><option value="status">Down first</option><option value="-status">Up first</option>
+          <option value="-name">Name (Z–A)</option><option value="project">Project</option><option value="-project">Project (Z–A)</option><option value="status">Down first</option><option value="-status">Up first</option>
         </select></label>
         <table className="list uptime"><thead><tr><th>Monitor</th><th>Status</th></tr></thead><tbody>
-          {list.data.map(m => <tr key={m.id}><td><Link to={`/uptime/${m.id}`}>{m.name}</Link><br />{m.projectName ?? "Organization"} · {m.monitorType}</td>
+          {list.data.items.map(m => <tr key={m.id}><td><Link to={`/uptime/${m.id}`}>{m.name}</Link><br />{m.projectName ?? "Organization"} · {m.monitorType}</td>
             <td>{state(m.isUp)}{m.lastChange && <><br />Since {date(m.lastChange)}</>}</td></tr>)}
         </tbody></table>
+        <nav aria-label="Monitor pages">
+          <button disabled={!list.data.previous} onClick={() => setParams({ sort, cursor: list.data!.previous })}>Previous</button>{" "}
+          <button disabled={!list.data.next} onClick={() => setParams({ sort, cursor: list.data!.next })}>Next</button>
+        </nav>
       </>}
   </>;
 }

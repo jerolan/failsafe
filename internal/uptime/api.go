@@ -173,18 +173,6 @@ func (s *Service) handle(w http.ResponseWriter, r *http.Request) error {
 			}
 		}
 		q := r.URL.Query()
-		order := map[string]string{"created": "m.created", "project": "coalesce(p.name,'')", "name": "m.config->>'name'", "status": "case m.is_up when false then 0 when true then 2 else 1 end"}
-		sort := q.Get("sort")
-		if sort == "" {
-			sort = "-created"
-		}
-		by := order[strings.TrimPrefix(sort, "-")]
-		if by == "" {
-			return httpapi.Invalid("sort", "Unknown sort field")
-		}
-		if strings.HasPrefix(sort, "-") {
-			by += " desc"
-		}
 		checks := `select coalesce(jsonb_agg(item order by started_at desc),'[]') from (
 			select started_at,jsonb_build_object('startCheck',started_at,'isUp',is_up,'responseTime',duration_ms,
 			'reason',case reason when 'Timeout' then 1 when 'Wrong status' then 2 when 'Missing text' then 3 when 'TLS error' then 4 when 'Network error' then 5 else 0 end,
@@ -201,7 +189,9 @@ func (s *Service) handle(w http.ResponseWriter, r *http.Request) error {
 		if id > 0 {
 			return tx.QueryRow(ctx, query+` and m.id=$2`, org, id).Scan(&response)
 		}
-		return tx.QueryRow(ctx, `select coalesce(jsonb_agg(item),'[]') from (`+query+` order by `+by+`,m.id) items`, org).Scan(&response)
+		var err error
+		response, err = list(w, r, tx, org, query)
+		return err
 	})
 	if errors.Is(err, pgx.ErrNoRows) {
 		return httpapi.ErrNotFound
