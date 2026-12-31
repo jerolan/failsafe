@@ -1,3 +1,4 @@
+import { withBlockedLogReads } from "../blocked-log-read.ts";
 import { AxeBuilder } from "@axe-core/playwright";
 import type { Page } from "@playwright/test";
 import { runSdk, serveBrowserApp } from "../sdks.ts";
@@ -290,8 +291,10 @@ test("a numeric underflow cannot poison a sibling or a queued sender",async ({se
   const pending:Promise<Response>[] = [];
   try {
     await expect.poll(()=>database.sql(`select count(*) ${holding}`)).toBe("1");
-    pending.push(post(dsn,batch([row])),post(dsn,batch([row])));
-    await expect.poll(()=>database.sql("select count(*) from pg_stat_activity where datname=current_database() and wait_event='advisory'")).toBe("2");
+    for (const count of ["1", "2"]) {
+      pending.push(post(dsn,batch([row])));
+      await expect.poll(()=>database.sql("select count(*) from pg_stat_activity where datname=current_database() and wait_event='advisory'")).toBe(count);
+    }
     for(let i=0;i<12;i++) pending.push(post(dsn,numericLog("Bad","1e-99999")),post(dsn,batch([{...row,body:`Other ${i}`}])));
   } finally {
     await database.sql(`select pg_terminate_backend(pid) ${holding}`);
@@ -639,19 +642,13 @@ test("log read budgets end lock waits and return an explicit error",async({serve
   const session=await setUp(server);
   await createProject(server,session);
   const token=await createToken(server,session,["event:read"]);
-  const holding="from pg_stat_activity where datname=current_database() and application_name='hold_search' and wait_event='PgSleep'";
-  const hold=database.sql(`begin; set application_name='hold_search'; lock only logs in access exclusive mode;select pg_sleep(30);rollback`).catch(()=>undefined);
-  try {
-    await expect.poll(()=>database.sql(`select count(*) ${holding}`)).toBe("1");
+  await withBlockedLogReads(database, async () => {
     for(const path of ["/internal/logs","/api/0/organizations/acme/logs/","/api/0/organizations/acme/logs/resources/","/internal/logs/stats","/api/0/organizations/acme/logs/stats/"]){
       const r=await fetch(server.url+path,{headers:path.startsWith("/internal")?session:{Authorization:`Bearer ${token}`}});
       expect(r.status).toBe(503);
       expect((await r.json()).detail).toContain("timed out");
     }
-  } finally {
-    await database.sql(`select pg_terminate_backend(pid) ${holding}`);
-    await hold;
-  }
+  });
   expect((await fetch(server.url+"/internal/logs",{headers:session})).status).toBe(200);
 });
 
@@ -742,7 +739,7 @@ test("one Apply searches oldest logs sequentially and follows an old trace",asyn
   await capture(page,"old-trace");
 });
 
-for(const action of ["Stop","filter","leave","503"])test(`later log request: ${action}`,async({server,page,context})=>{
+for(const action of ["Stop","filter","leave","503"])test(`later log request: ${action}`,async({server,page,context,database})=>{
   const dsn=dsnFor(await createProject(server,{cookie:await logIn(server,context)}),server);
   const items=[0,2].map(age=>({timestamp:Date.now()/1000-age*86400,body:age?"Order completed":"Order started",trace_id:newId(),level:"info"}));
   expect((await post(dsn,batch(items))).ok).toBe(true);
@@ -754,7 +751,6 @@ for(const action of ["Stop","filter","leave","503"])test(`later log request: ${a
     if(params.get("query")==="Order"){
       cursors.push(params.get("cursor")??"");
       if(cursors.length===2){
-        if(action==="503")return route.fulfill({status:503,json:{detail:"Log search timed out. Choose a shorter interval or a single project."}});
         await gate;
       }
     }
@@ -765,7 +761,12 @@ for(const action of ["Stop","filter","leave","503"])test(`later log request: ${a
     await expect(page.getByText("Order started")).toBeVisible();
     await expect.poll(()=>cursors.length,{timeout:3000}).toBe(2);
     if(action==="503"){
-      await expect(page.getByRole("alert")).toContainText("shorter interval");
+      await withBlockedLogReads(database, async () => {
+        const response = page.waitForResponse(r => r.url().includes("/internal/logs?") && r.url().includes("cursor="));
+        release();
+        expect((await response).status()).toBe(503);
+        await expect(page.getByRole("alert")).toContainText("shorter interval");
+      });
       await expect(page.getByText("Order started")).toBeVisible();
       await capture(page,"retry");
       await page.getByRole("button",{name:/Retry|Try again/}).press("Enter");
