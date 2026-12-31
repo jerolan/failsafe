@@ -1,11 +1,10 @@
 package issues
 
 import (
-	"encoding/base64"
+	"context"
 	"encoding/hex"
 	"encoding/json"
 	"fmt"
-	"math"
 	"net/http"
 	"strconv"
 	"strings"
@@ -18,6 +17,7 @@ import (
 )
 
 type logRow struct {
+	Hits        int             `json:"-"`
 	Project     string          `json:"project"`
 	ProjectID   int64           `json:"projectId"`
 	Trace       string          `json:"trace"`
@@ -61,13 +61,12 @@ func (l logRow) public() map[string]any {
 		"traceID": trace, "spanID": span, "service": l.Service, "host": l.Host, "environment": l.Environment, "data": data}
 }
 
-type logPosition struct {
-	Start, End, NS, ID, Watermark int64
-}
-
 func (s *Service) logs(w http.ResponseWriter, r *http.Request) error {
 	ctx := r.Context()
-	q := r.URL.Query()
+	q, err := logParams(r)
+	if err != nil {
+		return err
+	}
 	public := r.PathValue("org") != ""
 	detail := r.PathValue("log")
 	limit := 50
@@ -79,41 +78,17 @@ func (s *Service) logs(w http.ResponseWriter, r *http.Request) error {
 				return httpapi.Invalid("limit", "Choose 1 to 200 logs")
 			}
 		}
-		if !q.Has("start") {
-			q.Set("start", "now-7d")
-		}
 	}
-	start, end, err := transactionInterval(q, time.Now())
+	pos, err := logRange(q, detail)
 	if err != nil {
 		return err
 	}
-	pos := logPosition{start.UnixNano(), end.UnixNano(), math.MaxInt64, math.MaxInt64, math.MaxInt64}
-	if detail != "" {
-		x := strings.ReplaceAll(detail, "-", "")
-		if len(x) != 32 {
-			return httpapi.ErrNotFound
-		}
-		pos.Start, _ = strconv.ParseInt(x[:16], 16, 64)
-		pos.Watermark, _ = strconv.ParseInt(x[16:], 16, 64)
-		pos.End = pos.Start + 1
-	} else if q.Has("cursor") {
-		data, err := base64.RawURLEncoding.DecodeString(q.Get("cursor"))
-		if err != nil || json.Unmarshal(data, &pos) != nil || pos.Start < 0 || pos.Start >= pos.End || pos.ID <= 0 || pos.NS <= 0 {
-			return httpapi.Invalid("cursor", "Choose a log position")
-		}
-	} else {
-		if !q.Has("start") && q.Get("trace") != "" && !q.Has("viewer") {
-			pos.Start = 0
-		}
-		if err := s.db.QueryRow(ctx, `select last_value from logs_id_seq`).Scan(&pos.Watermark); err != nil {
-			return err
-		}
+	lower := max(pos.Start, pos.End-int64(7*24*time.Hour))
+	capacity := limit + 1
+	if public && detail == "" && !q.Has("cursor") {
+		capacity = 1000
 	}
-	lower := pos.Start
-	if !public && q.Has("page") && (q.Has("start") || q.Get("query") != "" || q.Has("host") || q.Has("service") || q.Has("environment") || q.Has("level")) {
-		lower = max(lower, pos.End-int64(7*24*time.Hour))
-	}
-	a := logArgs{identity.From(ctx).Organization.ID, lower, pos.End, pos.NS, pos.ID, pos.Watermark, limit + 1}
+	a := logArgs{identity.From(ctx).Organization.ID, lower, pos.End, pos.NS, pos.ID, capacity, limit}
 	project := ""
 	if q.Get("project") != "" {
 		if public {
@@ -124,7 +99,7 @@ func (s *Service) logs(w http.ResponseWriter, r *http.Request) error {
 	}
 	filters := ""
 	if detail != "" {
-		filters = " and id=$6"
+		filters = " and id=$5"
 	}
 	for _, key := range []string{"service", "environment", "host"} {
 		if v := q.Get(key); v != "" {
@@ -139,11 +114,15 @@ func (s *Service) logs(w http.ResponseWriter, r *http.Request) error {
 		filters += " and trace=" + a.bind(trace) + "::text::uuid"
 	}
 	var levels []string
+	var seen [6]bool
 	for _, level := range q["level"] {
 		found := false
 		for i, name := range logLevels {
 			if strings.EqualFold(level, name) || name == "warn" && strings.EqualFold(level, "warning") {
-				levels = append(levels, fmt.Sprintf("severity between %d and %d", i*4+1, i*4+4))
+				if !seen[i] {
+					levels = append(levels, fmt.Sprintf("severity between %d and %d", i*4+1, i*4+4))
+					seen[i] = true
+				}
 				found = true
 			}
 		}
@@ -163,16 +142,31 @@ func (s *Service) logs(w http.ResponseWriter, r *http.Request) error {
 		}
 		filters += search
 	}
-	match := ` from logs where project_id=p.id and event_ns >= $2 and event_ns < $3 and (event_ns,id)<($4,$5)
-		and id <= $6` + filters
-	rows, err := s.db.Query(ctx, `select p.name,p.id,coalesce(replace(l.trace::text,'-',''),''),coalesce(l.span,''),
-		l.event_ns::text,l.severity,l.service,l.environment,l.host,l.body,l.attributes,l.id from `+identity.Projects(ctx)+` p cross join lateral (
-		select *`+match+` order by event_ns desc,id desc limit $7) l
-		where p.organization_id=$1`+project+` order by l.event_ns desc,l.id desc limit $7`, a...)
-	if err != nil {
+	// Keep the lookahead and bounded count in PostgreSQL. A record may be
+	// 2 MiB. Stop before sending another row once the page has used 6 MiB.
+	var items []logRow
+	err = s.logRead(ctx, func(ctx context.Context, tx pgx.Tx) error {
+		rows, err := tx.Query(ctx, `with matches as (
+			select p.name,l.* from `+identity.Projects(ctx)+` p cross join lateral (
+				select * from logs where project_id=p.id and event_ns >= $2 and event_ns < $3
+				and (event_ns,id)<($4,$5)`+filters+` order by event_ns desc,id desc limit $6) l
+			where p.organization_id=$1`+project+` order by l.event_ns desc,l.id desc limit $6
+		), page as (
+			select count(*) over () hits, * from matches order by event_ns desc,id desc limit $7
+		), sized as (
+			select *,sum(octet_length(body)+octet_length(attributes::text)+octet_length(service)+
+				octet_length(host)+octet_length(environment)) over (order by event_ns desc,id desc) used,
+				row_number() over (order by event_ns desc,id desc) ordinal from page
+		)
+		select hits,name,project_id,coalesce(replace(trace::text,'-',''),''),coalesce(span,''),
+			event_ns::text,severity,service,environment,host,body,attributes,id
+		from sized where used<=6291456 or ordinal=1 order by ordinal`, a...)
+		if err != nil {
+			return err
+		}
+		items, err = pgx.CollectRows(rows, pgx.RowToStructByPos[logRow])
 		return err
-	}
-	items, err := pgx.CollectRows(rows, pgx.RowToStructByPos[logRow])
+	})
 	if err != nil {
 		return err
 	}
@@ -183,40 +177,28 @@ func (s *Service) logs(w http.ResponseWriter, r *http.Request) error {
 		return httpapi.Write(w, 200, items[0].public())
 	}
 	next := ""
-	more := len(items) > limit
+	hits := 0
+	if len(items) > 0 {
+		hits = items[0].Hits
+	}
+	partial := lower > pos.Start
+	more := hits > len(items)
 	if more || lower > pos.Start {
 		if more {
-			items = items[:limit]
-			last := items[limit-1]
+			last := items[len(items)-1]
 			pos.NS, _ = strconv.ParseInt(last.Time, 10, 64)
 			pos.ID = last.ID
 			lower = pos.NS
 		} else {
 			pos.End = lower
 		}
-		data, _ := json.Marshal(pos)
-		next = base64.RawURLEncoding.EncodeToString(data)
+		next = pos.encode()
 	}
+	if q.Has("cursor") || !public {
+		hits = len(items)
+	}
+	s.logLinks(w, r, q, next, hits, partial)
 	if public {
-		hits := len(items)
-		if !q.Has("cursor") && more {
-			a[6] = 1000
-			err := s.db.QueryRow(ctx, `select count(*) from (select 1 from `+identity.Projects(ctx)+` p
-				cross join lateral (select 1`+match+` limit $7) l
-				where p.organization_id=$1`+project+` limit $7) bounded`, a...).Scan(&hits)
-			if err != nil {
-				return err
-			}
-		}
-		w.Header().Set("X-Hits", strconv.Itoa(hits))
-		w.Header().Set("X-Max-Hits", "1000")
-		q.Del("cursor")
-		base := s.publicURL + r.URL.EscapedPath() + "?"
-		previous := `<` + base + q.Encode() + `>; rel="previous"; results="false"`
-		if next != "" {
-			q.Set("cursor", next)
-		}
-		w.Header().Set("Link", fmt.Sprintf(`%s, <%s%s>; rel="next"; results="%t"; cursor="%s"`, previous, base, q.Encode(), more, next))
 		out := make([]map[string]any, len(items))
 		for i, item := range items {
 			out[i] = item.public()
@@ -233,7 +215,7 @@ func (s *Service) logs(w http.ResponseWriter, r *http.Request) error {
 		out[i] = row{item, item.uuid(), string(item.Attributes)}
 	}
 	if q.Has("page") {
-		return httpapi.Write(w, 200, map[string]any{"items": out, "next": next, "more": more, "from": time.Unix(0, lower).UTC(), "until": end.UTC()})
+		return httpapi.Write(w, 200, map[string]any{"items": out, "next": next, "more": more, "from": time.Unix(0, lower).UTC(), "until": time.Unix(0, pos.Until).UTC()})
 	}
 	return httpapi.Write(w, 200, out)
 }
@@ -245,40 +227,70 @@ func (s *Service) logResources(w http.ResponseWriter, r *http.Request) error {
 		Type     string    `json:"type"`
 		LastSeen time.Time `json:"lastSeen"`
 	}
-	kind := r.URL.Query().Get("resource_type")
+	q, err := logParams(r)
+	if err != nil {
+		return err
+	}
+	kind := q.Get("resource_type")
 	if kind != "" && kind != "environment" && kind != "service" && kind != "host" {
 		return httpapi.Write(w, 200, []resource{})
 	}
-	// Once the newest prefix has 100 names, older rows cannot improve it.
-	// Include ties at the boundary so alphabetical tie-breaking stays exact.
-	source := `select l.* from ` + identity.Projects(ctx) + ` p cross join lateral (
-		select service,environment,host,event_ns from logs where project_id=p.id
-		order by event_ns desc fetch first 1024 rows with ties) l where p.organization_id=$1
-		order by l.event_ns desc fetch first 1024 rows with ties`
-	for _, recent := range []bool{true, false} {
-		if !recent {
-			source = `select service,environment,host,event_ns from logs where project_id in
-				(select id from ` + identity.Projects(ctx) + ` where organization_id=$1)`
+	// Bound fallback scans by receipt day. A short page can still have a
+	// continuation if older partitions exist. A later row may have arrived late.
+	var items []resource
+	var next string
+	err = s.logRead(ctx, func(ctx context.Context, tx pgx.Tx) error {
+		end := time.Now().UTC().Truncate(24 * time.Hour).AddDate(0, 0, 1)
+		if q.Has("cursor") {
+			var err error
+			end, err = time.Parse(time.DateOnly, q.Get("cursor"))
+			if err != nil {
+				return httpapi.Invalid("cursor", "Choose a resource position")
+			}
 		}
-		query := `select name,kind,to_timestamp(max(ns)/1e9) from (
-			select service,environment,host,max(event_ns) ns from (` + source + `) visible group by 1,2,3) x
-			cross join lateral (values ('service',service),('environment',environment),('host',host)) v(kind,name)
-			where name<>'' group by name,kind order by max(ns) desc,kind,name limit 100`
-		if kind != "" {
-			query = `select ` + kind + `,'` + kind + `',to_timestamp(max(event_ns)/1e9) from (` + source + `) visible
-				where ` + kind + `<>'' group by 1 order by max(event_ns) desc,1 limit 100`
+		start := end.AddDate(0, 0, -2)
+		for _, recent := range []bool{true, false} {
+			source := `select l.* from ` + identity.Projects(ctx) + ` p cross join lateral (
+				select service,environment,host,event_ns from logs where project_id=p.id and day >= $2 and day < $3
+				order by event_ns desc fetch first 1024 rows with ties) l where p.organization_id=$1
+				order by l.event_ns desc fetch first 1024 rows with ties`
+			if !recent {
+				source = `select service,environment,host,event_ns from logs where day >= $2 and day < $3 and project_id in
+					(select id from ` + identity.Projects(ctx) + ` where organization_id=$1)`
+			}
+			query := `select name,kind,to_timestamp(max(ns)/1e9) from (
+				select service,environment,host,max(event_ns) ns from (` + source + `) visible group by 1,2,3) x
+				cross join lateral (values ('service',service),('environment',environment),('host',host)) v(kind,name)
+				where name<>'' group by name,kind order by max(ns) desc,kind,name limit 100`
+			if kind != "" {
+				query = `select ` + kind + `,'` + kind + `',to_timestamp(max(event_ns)/1e9) from (` + source + `) visible
+					where ` + kind + `<>'' group by 1 order by max(event_ns) desc,1 limit 100`
+			}
+			rows, err := tx.Query(ctx, query, identity.From(ctx).Organization.ID, start, end)
+			if err != nil {
+				return err
+			}
+			items, err = pgx.CollectRows(rows, pgx.RowToStructByPos[resource])
+			if err != nil {
+				return err
+			}
+			if len(items) == 100 {
+				break
+			}
 		}
-		rows, err := s.db.Query(ctx, query, identity.From(ctx).Organization.ID)
-		if err != nil {
+		var older bool
+		if err := tx.QueryRow(ctx, `select exists(select from pg_inherits h join pg_class c on c.oid=h.inhrelid
+			where h.inhparent='logs'::regclass and c.relname < $1)`, "logs_"+start.Format("20060102")).Scan(&older); err != nil {
 			return err
 		}
-		items, err := pgx.CollectRows(rows, pgx.RowToStructByPos[resource])
-		if err != nil {
-			return err
+		if older {
+			next = start.Format(time.DateOnly)
 		}
-		if !recent || len(items) == 100 {
-			return httpapi.Write(w, 200, items)
-		}
+		return nil
+	})
+	if err != nil {
+		return err
 	}
-	return nil
+	s.logLinks(w, r, q, next, len(items), next != "")
+	return httpapi.Write(w, 200, items)
 }
