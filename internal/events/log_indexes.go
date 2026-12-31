@@ -3,6 +3,7 @@ package events
 import (
 	"context"
 	"errors"
+	"time"
 
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgconn"
@@ -12,8 +13,8 @@ import (
 
 // schedule.Every holds the replica lock on this connection. A cancelled
 // concurrent build can leave an invalid index that IF NOT EXISTS would skip.
-func IndexLogs(ctx context.Context, db schedule.DB) error {
-	rows, err := db.Query(ctx, `select c.relname,kind,coalesce(i.indisvalid,false),i.indexrelid is not null
+func IndexLogs(ctx context.Context, db schedule.DB) (result error) {
+	rows, err := db.Query(ctx, `select c.relname,kind,i.indexrelid is not null
 		from pg_inherits h join pg_class c on c.oid=h.inhrelid
 		cross join (values ('attributes'),('body')) k(kind)
 		left join pg_index i on i.indrelid=c.oid and i.indexrelid=to_regclass(c.relname||'_'||kind||'_gin')
@@ -25,18 +26,36 @@ func IndexLogs(ctx context.Context, db schedule.DB) error {
 		return err
 	}
 	type build struct {
-		Table, Kind   string
-		Valid, Exists bool
+		Table, Kind string
+		Exists      bool
 	}
 	pending, err := pgx.CollectRows(rows, pgx.RowToStructByPos[build])
 	if err != nil {
 		return err
 	}
+	if len(pending) == 0 {
+		return nil
+	}
+	// Concurrent builds run outside transactions. Restore the session setting
+	// even when shutdown cancels the build.
+	if _, err := db.Exec(ctx, "set lock_timeout='3s'"); err != nil {
+		return err
+	}
+	defer func() {
+		reset, cancel := context.WithTimeout(context.WithoutCancel(ctx), 5*time.Second)
+		defer cancel()
+		_, err := db.Exec(reset, "reset lock_timeout")
+		result = errors.Join(result, err)
+	}()
 	for _, b := range pending {
+		if ctx.Err() != nil {
+			return errors.Join(result, ctx.Err())
+		}
 		name := b.Table + "_" + b.Kind + "_gin"
 		if b.Exists {
 			if _, err := db.Exec(ctx, "drop index concurrently if exists "+name); err != nil {
-				return err
+				result = errors.Join(result, err)
+				continue
 			}
 		}
 		expression := "attributes jsonb_path_ops"
@@ -49,8 +68,8 @@ func IndexLogs(ctx context.Context, db schedule.DB) error {
 			if errors.As(err, &pgErr) && pgErr.Code == "42P01" {
 				continue
 			}
-			return err
+			result = errors.Join(result, err)
 		}
 	}
-	return nil
+	return result
 }
