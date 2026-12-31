@@ -25,6 +25,7 @@ export async function prepareSdks() {
       logLevel: "error",
     }),
     exec("go", ["build", "-o", join(built, "go-app"), "."], { cwd: join(sources, "go") }),
+    installPython("otel", "opentelemetry-exporter-otlp-proto-http==1.37.0"),
     installPython("python", "sentry-sdk==3.1.0"),
     installPython("python-1", "sentry-sdk==1.39.2"),
   ]);
