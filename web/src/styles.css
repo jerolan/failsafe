@@ -1274,3 +1274,8 @@ select[aria-label="Assign to"] {
 .change-marker { margin-top: .5rem; border-left: 2px dashed var(--warning); padding-left: .5rem; color: var(--warning); }
 .duration-chart summary { cursor: pointer; color: var(--accent); margin-top: .75rem; }
 .group-trend code { white-space: normal; overflow-wrap: anywhere; }
+
+.uptime { overflow-wrap: anywhere; min-width: 0; }
+.uptime .field, .uptime input, .uptime select { min-width: 0; max-width: 100%; }
+.uptime.list, .uptime .list { table-layout: fixed; width: 100%; }
+.uptime th, .uptime td { white-space: normal; }

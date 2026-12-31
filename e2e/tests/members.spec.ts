@@ -62,6 +62,10 @@ function changes() {
     add("DELETE", release + "/files/{file}");
   }
   for (const suffix of ["/chunk-upload", "/artifactbundle/assemble", "/releases/{version}/commits", "/releases/{version}/deploys"]) add("POST", org + suffix);
+  for (const base of ["/internal", org]) {
+    add("POST", base + "/monitors", "admin");
+    add("PUT DELETE", base + "/monitors/{monitor}", "admin");
+  }
   add("POST", "/internal/alert-rules");
   add("PUT DELETE", "/internal/alert-rules/{rule}");
   add("POST", "/internal/alert-tests");

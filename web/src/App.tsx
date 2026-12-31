@@ -1,3 +1,4 @@
+import { Uptime } from "./pages/Uptime";
 import { Logs } from "./pages/Logs";
 import { ConfirmEmail, Register } from "./pages/Registration";
 import { PreferencesProvider } from "./preferences";
@@ -133,6 +134,8 @@ function Account() {
         <Route path="/projects/:slug/settings/source-links" element={<ProjectSettings canEdit={canEditProjects} links />} />
         <Route path="/projects/:slug/settings/keys" element={<ProjectSettings canEdit={canEditProjects} keys />} />
         <Route path="/projects/:slug/settings/environments" element={<ProjectSettings canEdit={canEditProjects} environments />} />
+        <Route path="/uptime" element={<Uptime canEdit={canEditProjects} />} />
+        <Route path="/uptime/:monitor" element={<Uptime canEdit={canEditProjects} />} />
         <Route path="/alerts" element={<Alerts />} />
         <Route path="/alerts/:rule" element={<AlertRulePage />} />
         <Route path="/releases" element={<Releases />} />

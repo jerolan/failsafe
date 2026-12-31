@@ -12,6 +12,7 @@ One file for each feature that a person or an SDK can use. A file explains how t
 | Create, rename and switch organizations | [organizations.md](organizations.md) |
 | Manage users and organizations as an operator | [operators.md](operators.md) |
 | Create projects and get a DSN | [projects.md](projects.md) |
+| Monitor HTTP and TCP services | [uptime.md](uptime.md) |
 | Send errors, transactions and spans | [ingestion.md](ingestion.md) |
 | Group events into issues | [issues.md](issues.md) |
 | Find issues | [search.md](search.md) |

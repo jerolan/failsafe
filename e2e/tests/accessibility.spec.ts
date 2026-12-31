@@ -45,7 +45,7 @@ test("axe finds no accessibility problem on any screen", async ({ server, page, 
     await expect(page.getByRole("heading", { level: 1 })).toBeVisible();
     found.push(...await check(page, name));
   };
-  for (const path of ["/issues", "/logs", "/performance", "/performance?view=transactions", "/performance?view=findings", "/projects", "/feedback", "/alerts", "/releases", "/usage"]) await visit(path, `empty ${path}`);
+  for (const path of ["/uptime", "/issues", "/logs", "/performance", "/performance?view=transactions", "/performance?view=findings", "/projects", "/feedback", "/alerts", "/releases", "/usage"]) await visit(path, `empty ${path}`);
   for (const path of ["/operator", "/operator/users", "/operator/organizations", "/operator/organizations/1"]) await visit(path);
   await visit("/reset-password#sample");
   await visit("/confirm-email#sample");
@@ -75,15 +75,16 @@ test("axe finds no accessibility problem on any screen", async ({ server, page, 
   const issue = issues.find(({ title }) => title.includes("Cannot charge"))!;
   await create(`/issues/${issue.id}/comments`, { text: "I look at **this**" });
   await create("/projects/shop/source-links", { repository: "acme/shop", url: "https://github.com/acme/shop", provider: "GitHub", branch: "main", stack: "app/", source: "src/" });
+  const monitor = await create("/monitors", { name: "Website", url: "https://shop.example.invalid/" });
   const rule = await create("/alert-rules", { name: "Many errors", project: "shop", quantity: 1, minutes: 5, recipients: [{ kind: "webhook", address: "https://example.com/hook" }] });
   const latest = await (await fetch(`${server.url}/internal/issues/${issue.id}/events/latest`, { headers })).json();
-  const values: Record<string, string> = { trace: id, transaction: (await (await fetch(`${server.url}/internal/performance`, { headers })).json())[0].id, issue: String(issue.id), event: latest.id, slug: "shop", team: "acme", rule: String(rule.id) };
+  const values: Record<string, string> = { monitor: String(monitor.id), trace: id, transaction: (await (await fetch(`${server.url}/internal/performance`, { headers })).json())[0].id, issue: String(issue.id), event: latest.id, slug: "shop", team: "acme", rule: String(rule.id) };
   const group = (await (await fetch(`${server.url}/internal/performance?view=groups`, { headers })).json())[0].id;
   await visit(`/organizations/acme/performance?view=trend&group=${group}`, "Duration and queries");
   const source = await readFile(new URL("../../web/src/App.tsx", import.meta.url), "utf8");
   const routes = [...new Set([...source.matchAll(/<Route path="(\/[^"]+)"/g)].map(([, path]) => path!))].filter((path) => !["/setup", "/login", "/login/:slug", "/register"].includes(path));
   expect(routes.length).toBeGreaterThan(15);
-  for (const route of [...routes, "/alerts/new", "/nowhere"]) {
+  for (const route of [...routes, "/uptime/new", "/alerts/new", "/nowhere"]) {
     const path = route.replace(/:(\w+)/g, (_, name: string) => values[name] ?? `missing-${name}`);
     expect(path).not.toContain("missing-");
     await visit(`/organizations/acme${path}`, route);

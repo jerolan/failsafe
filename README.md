@@ -106,6 +106,7 @@ With another PostgreSQL server, use its backups, or the same `pg_dump` and `pg_r
 | `PERFORMANCE_RETENTION_DAYS` | No | Days to retain transaction details (1–365, default 30), capped by `RETENTION_DAYS`. See [Performance](docs/performance.md). |
 | `LOGS_RETENTION_DAYS` | No | Days to retain [logs](docs/logs.md) (1–365, default 30), capped by `RETENTION_DAYS`. |
 | `ARCHIVE_DAYS` | No | Age in days after which event bodies move from PostgreSQL to a directory or S3. [Read the guide](docs/archive.md) before you set it. Default: off |
+| `ALLOW_PRIVATE_MONITORS` | No | Allow [uptime checks](docs/uptime.md) to access private networks. Default: `false`. Enable only on isolated instances. |
 | `ALLOW_PRIVATE_WEBHOOKS` | No | `true` lets members send alerts to addresses in the network of the server, for example `10.0.0.5` or `localhost`. Default: `false` |
 | `SMTP_HOST` | For email | Name of your SMTP server. Without it, alerts can use only webhooks, and all other features work |
 | `SMTP_FROM` | With `SMTP_HOST` | Sender of the emails, for example `Failsafe <alerts@example.com>` |

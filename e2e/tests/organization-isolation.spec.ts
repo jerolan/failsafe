@@ -18,9 +18,15 @@ type Probe = { method: string; path: string; body?: unknown; query?: string; emp
 // OTLP is outside RegisterAPI: otlp.spec.ts checks mismatched project keys directly.
 function decisions() {
   const probes: Probe[] = [];
+  const monitor = { name: "Changed", monitorType: "GET", url: "https://shop.example.invalid/", project: "2" };
   const add = (methods: string, path: string, options: Omit<Probe, "method" | "path"> = {}) => {
     for (const method of methods.split(" ")) probes.push({ method, path, ...options });
   };
+  for (const base of ["/internal", org]) {
+    add("GET PUT DELETE", base + "/monitors/{monitor}", { body: monitor });
+    add("GET", base + "/monitors/{monitor}/checks");
+    add("POST", base + "/monitors", { body: monitor, invalid: "project" });
+  }
   for (const base of ["/internal/projects/{slug}", project]) {
     add("GET PUT DELETE", base, { body: { name: "Changed" } });
     add("GET POST", base + "/keys", { body: { name: "Changed" } });
@@ -127,6 +133,7 @@ const operatorRoutes = [
 const providerRoutes = ["GET /internal/providers", "POST /internal/providers", "DELETE /internal/providers/{provider}", "PUT /internal/providers/{provider}",
   "GET /internal/oidc/providers/{slug}", "GET /internal/oidc/callback/{provider}"];
 const noObject = [
+  "GET /internal/monitors", "GET /api/0/organizations/{org}/monitors",
   "POST /internal/members", `POST ${org}/members`, "POST /internal/invitation",
   "GET /api/0/accept/{member}/{token}", "POST /api/0/accept/{member}/{token}",
   "GET /internal/teams", "POST /internal/teams", `GET ${org}/teams`, `POST ${org}/teams`,
@@ -199,6 +206,7 @@ for (const closed of [false, true]) test(closed ? "each route isolates closed pr
   expect((await post(dsn, `{}\n{"type":"user_report"}\n${JSON.stringify({ event_id: event, name: "Ana", email: "ana@example.com", comments: "Beta feedback" })}\n`)).status).toBe(200);
   const issue = (await beta("/issues")).issues[0];
   const note = await beta(`/issues/${issue.id}/comments`, { text: "Beta comment" });
+  const monitor = await beta("/monitors", { name: "classified-monitor", url: "https://shop.example.invalid/", project: String(remote.id) });
   const alert = await beta("/alert-rules", rule);
   const link = await beta("/projects/private/source-links", mapping);
   const upload = await runCli("2", { url: server.url, token, org: "beta", project: "private" }, "sourcemaps", "upload", "--release", version, await buildMinifiedApp());
@@ -207,6 +215,7 @@ for (const closed of [false, true]) test(closed ? "each route isolates closed pr
   expect((await post(dsn, `{}\n{"type":"event"}\n${JSON.stringify({event_id:newId(), message:"classified-error", contexts:{trace:{trace_id:privateTrace}}})}\n`)).ok).toBe(true);
   const values: Record<string, string> = {
     trace: privateTrace,
+    monitor: String(monitor.id),
     log: (await (await request("beta", "/api/0/organizations/beta/logs/")).json())[0].id,
     transaction: (await beta("/performance"))[0].id,
     group: String((await beta("/performance?view=groups"))[0].id),

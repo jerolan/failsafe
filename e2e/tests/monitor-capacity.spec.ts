@@ -22,7 +22,7 @@ test("dispatch lag and concurrent ingestion at 60 and 5 seconds @alone", async (
   try {
     const address = receiver.address();
     if (!address || typeof address === "string") throw Error("no TCP port");
-    const targets = [];
+    const targets: { interval: number; calls: number[]; created: number }[] = [];
     for (const interval of [60, 5]) for (let i = 0; i < 10; i++) {
       const path = `/${interval}/${i}`;
       const calls: number[] = [];

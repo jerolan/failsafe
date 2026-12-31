@@ -33,6 +33,7 @@ export function Shell({ member, organizations }: { member: Member; organizations
           <NavLink to="/logs">Logs</NavLink>
           <NavLink to="/feedback">Feedback</NavLink>
           <NavLink to="/projects">Projects</NavLink>
+          <NavLink to="/uptime">Uptime</NavLink>
           <NavLink to="/alerts">Alerts</NavLink>
           <NavLink to="/releases">Releases</NavLink>
           <NavLink to="/usage">Usage</NavLink>
