@@ -344,5 +344,17 @@ func dropExpired(ctx context.Context, db schedule.DB, table string, days int) er
 }
 
 func DeleteLogs(ctx context.Context, db schedule.DB, days int) error {
-	return dropExpired(ctx, db, "logs", days)
+	// A concurrent build can still hold a leaf when retention starts. Give
+	// up the parent lock between attempts so ingestion and the build proceed.
+	for attempt := 1; ; attempt++ {
+		err := dropExpired(ctx, db, "logs", days)
+		if !schedule.GaveWay(err) || attempt == lockAttempts {
+			return err
+		}
+		select {
+		case <-ctx.Done():
+			return ctx.Err()
+		case <-time.After(time.Second):
+		}
+	}
 }

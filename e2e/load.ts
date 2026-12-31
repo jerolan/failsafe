@@ -145,6 +145,8 @@ async function measure() {
   let accepted = 0;
   let transactions = 0;
   let logs = 0;
+  const logSearchPages: Record<string, number[]> = {};
+  const logSearch = "logs?page=1&start=now-7d&query=Invoice";
   const logPages: Record<string, number[]> = {};
   let phase = "";
   const pages: Record<string, number[]> = {};
@@ -186,7 +188,7 @@ async function measure() {
   }
   const reader = (async () => {
     while (active) {
-      for (const path of ["issues", "issues?sort=events&status=all", "issues?query=problem+environment:environment-7", "issues/2/events/latest", "environments", "performance", groupPage, "logs"]) {
+      for (const path of ["issues", "issues?sort=events&status=all", "issues?query=problem+environment:environment-7", "issues/2/events/latest", "environments", "performance", groupPage, "logs", logSearch]) {
         if (path === groupPage) {
           await readGroups(path, groupPages[phase] ??= []);
           continue;
@@ -198,7 +200,7 @@ async function measure() {
         const response = await fetch(`${server.url}/internal/${path}`, { headers: { cookie: session.cookie } });
         await response.arrayBuffer();
         if (!response.ok) problems.push(`${path}: ${response.status}`);
-        const readings = path === "logs" ? logPages : path === "performance" ? performancePages : pages;
+        const readings = path === logSearch ? logSearchPages : path === "logs" ? logPages : path === "performance" ? performancePages : pages;
         const elapsed = performance.now() - start;
         if (elapsed >= limits.page) console.log(`${phase}: ${path} ${Math.round(elapsed)} ms`);
         (readings[phase] ??= []).push(elapsed);
@@ -307,6 +309,9 @@ async function measure() {
       console.log(`${name}: ${samples.length} ${view} pages, p95 ${p95} ms`);
       if (p95 >= limits.page || samples.length < 20) problems.push(`${name}: ${view} p95 ${p95} ms from ${samples.length} samples`);
     }
+    const searchLatency = percentile(logSearchPages[name] ?? [],0.95);
+    console.log(`${name}: Logs search p95 ${searchLatency} ms`);
+    if (!logSearchPages[name]?.length || searchLatency >= limits.page) problems.push(`${name}: Logs search p95 ${searchLatency} ms`);
     const logLatency = percentile(logTimes,0.99);
     const logPage = percentile(logPages[name] ?? [],0.95);
     console.log(`${name}: ${logRate*seconds} logs, p99 ${logLatency} ms, Logs p95 ${logPage} ms`);

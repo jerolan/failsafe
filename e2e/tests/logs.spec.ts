@@ -1,6 +1,8 @@
+import { AxeBuilder } from "@axe-core/playwright";
+import type { Page } from "@playwright/test";
 import { runSdk, serveBrowserApp } from "../sdks.ts";
 import { queuedWrites } from "../queued-writes.ts";
-import { Server, setUp } from "../harness.ts";
+import { createToken, docker, Server, setUp } from "../harness.ts";
 import { newId, post } from "../corpus.ts";
 import { createProject, dsnFor, expect, logIn, test } from "../harness.ts";
 
@@ -43,8 +45,10 @@ test("follow logs from an error and page through tied times", async ({server, pa
   await page.reload();
   await expect(page.getByText("Checking payment 51", {exact:true})).toBeVisible();
   await evidence("list");
+  expect((await post(dsn,batch([{...items[0],body:"New arrival"},{...items[0],timestamp:timestamp-10,body:"Late arrival"}]))).ok).toBe(true);
   await page.getByRole("button", {name:"Load more"}).click();
   await expect(page.getByText("Checking payment 0", {exact:true})).toBeVisible();
+  await expect(page.locator(".log-list li div > code")).toHaveText([...items.map(item=>item.body).reverse(),"Late arrival"]);
   const error = {event_id:newId(),message:"Card expired",contexts:{trace:{trace_id,span_id:newId().slice(0,16)}}};
   expect((await post(dsn, `{}\n{"type":"event"}\n${JSON.stringify(error)}\n`)).ok).toBe(true);
   await page.goto(`${server.url}/organizations/acme/issues`);
@@ -340,4 +344,451 @@ test("old log records expire at admission and far future logs display at receipt
   expect((await post(dsn,batch(items))).status).toBe(200);
   expect(await database.sql("select string_agg(body,',' order by event_ns desc) from logs where event_ns<=extract(epoch from now())*1000000000")).toBe("Future,Recent");
   expect(await database.sql("select accepted||':'||invalid from log_usage")).toBe("2:1");
+});
+
+async function capture(page:Page,state:string) {
+    for (const colorScheme of ["light","dark"] as const) for (const width of [1200,360]) {
+      await page.emulateMedia({colorScheme});
+      await page.setViewportSize({width,height:850});
+      expect(await page.evaluate(()=>document.documentElement.scrollWidth)).toBeLessThanOrEqual(width);
+      if ((width===360 && colorScheme==="dark") || (width===1200 && colorScheme==="light")) {
+        const result=await new AxeBuilder({page}).withTags(["wcag2a","wcag2aa","wcag21a","wcag21aa","wcag22aa"]).analyze();
+        expect(result.violations.map(v=>[v.id,v.nodes.map(n=>n.target)])).toEqual([]);
+      }
+      await page.screenshot({path:`../.tmp/evidence/562/${state}-${colorScheme}-${width}.png`,fullPage:true});
+    }
+  }
+
+test("search typed logs and continue across empty ranges", async ({server,context,page}) => {
+  const cookie = await logIn(server,context);
+  const dsn = dsnFor(await createProject(server,{cookie}),server);
+  const record = {timestamp:Date.now()/1000,trace_id:newId(),body:"Payment 10%_ cleared",level:"info",attributes:{region:{type:"string",value:"west"},amount:{type:"integer",value:42,unit:"millisecond"},order_id:{type:"integer",value:"exact-integer"},labels:{type:"string[]",value:["paid","priority"]},reference:{type:"string",value:"x".repeat(120)}}};
+  expect((await post(dsn,batch([record,{...record,body:"Declined",attributes:{}}]).replace('"exact-integer"',"9223372036854775807"))).ok).toBe(true);
+  await page.goto(`${server.url}/organizations/acme/logs`);
+  await expect(page.getByText("Declined")).toBeVisible();
+  await capture(page,"list");
+  const input = page.getByLabel("Search logs");
+  await page.getByLabel("Interval").selectOption("now-1h");
+  await input.fill('10%_ region:west region:w* !region:east amount:>=42');
+  await input.press("Enter");
+  await expect(page.getByText("Declined")).toHaveCount(0);
+  await page.reload();
+  await expect(page.getByText(record.body)).toBeVisible();
+  await capture(page,"filtered");
+  await page.getByText("Details",{exact:true}).press("Enter");
+  const attrs=page.getByRole("table",{name:"Attributes"});
+  await expect(attrs.getByRole("rowheader")).toHaveText(["amount","labels","order_id","reference","region"]);
+  await expect(attrs.getByRole("row").filter({hasText:"order_id"})).toContainText("9223372036854775807");
+  await expect(attrs.getByRole("row").filter({hasText:"amount"})).toContainText(/42.*integer.*millisecond/);
+  await expect(attrs.getByRole("row").filter({hasText:"labels"})).toContainText(/paid.*priority.*string/);
+  await capture(page,"detail");
+  await input.fill("foo OR bar");
+  await input.press("Enter");
+  await expect(page.getByText(/Unsupported search/)).toBeVisible();
+  await capture(page,"error");
+  await page.getByLabel("Interval").selectOption("now-30d");
+  await input.fill("absent");
+  await input.press("Enter");
+  await expect(page.getByText("No matching logs")).toBeVisible();
+});
+
+test("a database owner can install pg_trgm; restricted installations can search without it",async ({database})=>{
+  const role = `owner_${database.name}`;
+  await database.sql(`create role ${role} login password 'test-only'; alter database ${database.name} owner to ${role}`);
+  await database.sql(`set role ${role}; create extension pg_trgm; drop extension pg_trgm`);
+  await database.sql(`alter database ${database.name} owner to postgres; grant usage,create on schema public to ${role}`);
+  const server = await Server.start(database,{env:{DATABASE_URL:database.url.replace("postgres:postgres@",`${role}:test-only@`)}});
+  expect(await database.sql("select count(*) from pg_extension where extname='pg_trgm'")).toBe("0");
+  const session = await setUp(server);
+  const dsn = dsnFor(await createProject(server,session),server);
+  const record = {timestamp:Date.now()/1000,trace_id:newId(),level:"info",body:"fallback-search"};
+  expect((await post(dsn,batch([record]))).ok).toBe(true);
+  const r = await fetch(`${server.url}/internal/logs?query=fallback`,{headers:session});
+  expect(await r.json()).toMatchObject([{body:record.body}]);
+});
+
+test("replicas index only closed days and retain late writes",async ({server,database})=>{
+  const session = await setUp(server);
+  const dsn = dsnFor(await createProject(server,session),server);
+  const record = {timestamp:Date.now()/1000,trace_id:newId(),level:"info",body:"before rollover"};
+  expect((await post(dsn,batch([record]))).ok).toBe(true);
+  await database.sql(`do $$ declare d date := (now() at time zone 'UTC')::date-1; begin
+    execute format('create table logs_%s partition of logs for values from (%L) to (%L)',to_char(d,'YYYYMMDD'),d,d+1);
+    update logs set day=d;
+  end $$`);
+  await server.kill();
+  await Promise.all([server.restart(),Server.start(database)]);
+  await expect.poll(()=>database.sql(`select count(*) from pg_index where indrelid=to_regclass('logs_'||to_char((now() at time zone 'UTC')::date-1,'YYYYMMDD')) and indisvalid and indexrelid::regclass::text like '%_gin'`)).toBe("2");
+  await database.sql(`update logs set body='late arrival'`);
+  const r = await fetch(`${server.url}/internal/logs?query=late`,{headers:session});
+  expect(await r.json()).toMatchObject([{body:"late arrival"}]);
+});
+
+for (const expire of [false,true]) test(expire ? "retention races a concurrent log index" : "SIGKILL leaves an invalid log index and two replicas repair it", async ({server,database})=>{
+  const session = await setUp(server);
+  const dsn = dsnFor(await createProject(server,session),server);
+  const record = {timestamp:Date.now()/1000,trace_id:newId(),level:"info",body:"search during build"};
+  expect((await post(dsn,batch([record]))).ok).toBe(true);
+  await server.kill();
+  const table = await database.sql(`select 'logs_'||to_char((now() at time zone 'UTC')::date-3,'YYYYMMDD')`);
+  await database.sql(`alter database ${database.name} set client_connection_check_interval='50ms';
+    do $$ declare d date := (now() at time zone 'UTC')::date-3; begin
+      execute format('create table ${table} partition of logs for values from (%L) to (%L)',d,d+1);
+      update logs set day=d;
+    end $$`);
+  const holding = `from pg_stat_activity where datname=current_database() and application_name='log_writer' and wait_event='PgSleep'`;
+  const blocker = database.sql(`begin;set application_name='log_writer';lock table ${table} in row exclusive mode;select pg_sleep(55);rollback`).catch(()=>undefined);
+  const release = async()=>{
+    await database.sql(`select pg_terminate_backend(pid) ${holding}`);
+    await blocker;
+  };
+  const indexes = () => database.sql(`select count(*)||':'||count(*) filter(where indisvalid) from pg_index join pg_class on pg_class.oid=indexrelid join pg_am on pg_am.oid=relam where indrelid=to_regclass('${table}') and amname='gin'`);
+  const read = async (app:Server) => {
+    const r = await fetch(`${app.url}/internal/logs?query=during`,{headers:session});
+    expect(r.status).toBe(200);
+    return r.json();
+  };
+  try {
+    await expect.poll(()=>database.sql(`select count(*) ${holding}`)).toBe("1");
+    await server.restart();
+    const building = () => database.sql(`select count(*) from pg_stat_progress_create_index where datname=current_database() and relid=to_regclass('${table}') and command='CREATE INDEX CONCURRENTLY' and phase='waiting for writers before build'`);
+    await expect.poll(building).toBe("1");
+    expect(await indexes()).toBe("1:0");
+    expect(await read(server)).toMatchObject([{body:record.body}]);
+    if (expire) {
+      // Release the writer exactly when the retention worker queues behind the build.
+      const dropping = database.sql(`do $$ begin loop
+        exit when exists(select from pg_locks where database=(select oid from pg_database where datname=current_database()) and relation=to_regclass('${table}') and mode='AccessExclusiveLock' and not granted);
+        if clock_timestamp()-statement_timestamp()>interval '15 seconds' then raise exception 'no retention waiter'; end if;
+        perform pg_sleep(0.01);
+      end loop; perform pg_terminate_backend(pid) ${holding}; end $$`);
+      await Promise.all([dropping,Server.start(database,{env:{LOGS_RETENTION_DAYS:"2"}})]);
+      await expect.poll(()=>database.sql(`select to_regclass('${table}') is null`)).toBe("t");
+      expect(await read(server)).toEqual([]);
+      expect(await indexes()).toBe("0:0");
+    } else {
+      await server.kill();
+      await expect.poll(building).toBe("0");
+      expect(await indexes()).toBe("1:0");
+      const [,other] = await Promise.all([server.restart(),Server.start(database)]);
+      expect(await read(other)).toMatchObject([{body:record.body}]);
+      await release();
+      await expect.poll(indexes).toBe("2:2");
+      expect(await read(server)).toMatchObject([{body:record.body}]);
+    }
+  } finally { await release(); }
+});
+
+test("a log cursor exposes no sequence watermark and keeps the first interval",async ({server,database})=>{
+  const session=await setUp(server);
+  await createProject(server,session);
+  const end=new Date().toISOString();
+  const ns=BigInt(Date.parse(end)-1000)*1000000n;
+  const insert=`insert into logs(project_id,event_ns,severity,environment,service,host,body,attributes,bytes) select 1,${ns},9,'','','',i::text,'{}',1 from generate_series(1,52) i`;
+  await database.sql(insert);
+  const path=server.url+"/internal/logs?page=1&start=now-1h&end="+end;
+  const get=async (url:string)=>{const r=await fetch(url,{headers:session});expect(r.status).toBe(200);return r.json()};
+  // Hold a writer with both a tie and an older event across page one.
+  const holding="from pg_stat_activity where datname=current_database() and application_name='page_writer' and wait_event='PgSleep'";
+  const writer=database.sql(`begin;set application_name='page_writer';insert into logs(project_id,event_ns,severity,environment,service,host,body,attributes,bytes) values (1,${ns},9,'','','','tie','{}',1),(1,${ns-1n},9,'','','','older','{}',1);do $$ begin perform pg_sleep(40); exception when query_canceled then null; end $$;commit`);
+  let first;
+  try {
+    await expect.poll(()=>database.sql(`select count(*) ${holding}`)).toBe("1");
+    first=await get(path);
+  } finally {
+    await database.sql(`select pg_cancel_backend(pid) ${holding}`);
+    await writer;
+  }
+  expect.soft(Buffer.from(first.next,"base64url").toString()).not.toContain("Watermark");
+  const next=await get(path.replace("now-1h","now-0m")+"&cursor="+first.next);
+  expect(next.until).toBe(first.until);
+  expect([...first.items,...next.items].map(row=>row.body)).toEqual([...Array.from({length:52},(_,i)=>String(52-i)),"older"]);
+  const a=await get(server.url+"/internal/logs?page=1&start=now-1h");
+  expect((await get(server.url+"/internal/logs?page=1&cursor="+a.next)).until).toBe(a.until);
+});
+
+test("log read limits, partial links and nanosecond date bounds",async ({server})=>{
+  const session=await setUp(server);
+  const token=await createToken(server,session,["event:read"]);
+  for(const path of ["/internal/logs","/api/0/organizations/acme/logs/","/api/0/organizations/acme/logs/resources/"]){
+    const headers=path.startsWith("/internal")?session:{Authorization:`Bearer ${token}`};
+    const get=(q:string)=>fetch(server.url+path+"?"+q,{headers});
+    for(const key of ["query","service","level","project","cursor","host","traceId","environment","resource_type"]){
+      expect.soft((await get(key+"="+"x".repeat(2050))).status,key).toBe(400);
+    }
+    if(path.includes("resources"))continue;
+    expect.soft((await get("start=1600-01-01&end=2400-01-01")).status).toBe(400);
+    const r=await get('start=now-30d&query=XZ&'+"level=info&".repeat(100));
+    expect(r.status).toBe(200);
+    expect.soft(r.headers.get("link")).toContain('rel="next"; results="true"');
+    expect.soft(r.headers.get("x-hits-scope")).toBe("slice");
+  }
+});
+
+test("search each log filter alone with and without closed day indexes",async ({server,database})=>{
+  const session=await setUp(server);
+  const dsn=dsnFor(await createProject(server,session),server);
+  const trace_id=newId();
+  const attr=(value:string)=>({type:"string",value});
+  const record={timestamp:Date.now()/1000-120,trace_id,body:"Café PAID",level:"warn",attributes:{"sentry.environment":attr("prod"),"host.name":attr("h1"),"sentry.service":attr("shop"),region:attr("München"),amount:{type:"integer",value:42},cached:{type:"boolean",value:true},labels:{type:"string[]",value:["red","blue"]}}};
+  expect((await post(dsn,batch([record]))).ok).toBe(true);
+  const verify=async()=>{
+    const get=async(k:string,v:string)=>fetch(server.url+"/internal/logs?page=1&"+new URLSearchParams({[k]:v}),{headers:session});
+    for(const [key,yes,no] of [["project","shop","missing"],["level","warn","info"],["trace",trace_id,newId()],["start","now-1h","now-1m"],["service","shop","store"],["environment","prod","stage"],["host","h1","h2"],["query","Café","café"],["query","region:München","region:münchen"],["query","region:Mün*","region:mün*"],["query","!region:west","!region:München"],["query","amount:>=42","amount:>42"],["query","amount:42","amount:4*"],["query","cached:true","cached:t*"],["query","labels[*]:r*","labels:*red*"],["query","labels[*]:blue","labels[*]:orange"]] as const){
+      for(const v of [yes,no]){
+        const r=await get(key,v);
+        expect.soft((await r.json()).items,`${key}=${v}`).toHaveLength(v===yes?1:0);
+      }
+    }
+    for(const q of ["labels[*]:[a,b]","labels[*]:>1","tags[amount,number]:4*"])expect.soft((await get("query",q)).status).toBe(400);
+  };
+  await verify();
+  await server.kill();
+  await database.sql(`do $$ declare d date := (now() at time zone 'UTC')::date-1; begin execute format('create table logs_%s partition of logs for values from (%L) to (%L)',to_char(d,'YYYYMMDD'),d,d+1);update logs set day=d; end $$`);
+  await server.restart();
+  await expect.poll(()=>database.sql(`select count(*) from pg_index where indrelid=to_regclass('logs_'||to_char((now() at time zone 'UTC')::date-1,'YYYYMMDD')) and indisvalid and indexrelid::regclass::text like '%_gin'`)).toBe("2");
+  await verify();
+});
+
+test("a shared absolute log range survives Apply and slow projects preserve edits",async ({server,context,page})=>{
+  await createProject(server,{cookie:await logIn(server,context)});
+  let release!:()=>void;
+  const gate=new Promise<void>(r=>release=r);
+  await page.route("**/internal/projects",async route=>{await gate;await route.continue()});
+  await page.goto(`${server.url}/organizations/acme/logs?start=2026-01-01&end=2026-01-02&project=shop`);
+  const search=page.getByLabel("Search logs");
+  await search.fill("draft");release();
+  await expect(page.locator("select[name=project]").locator('option[value=shop]')).toHaveCount(1);
+  await expect.soft(search).toHaveValue("draft",{timeout:1000});
+  await expect.soft(page.getByLabel("Interval").locator('option:checked')).toContainText("2026-01-02",{timeout:1000});
+  await search.press("Enter");
+  await expect(page).toHaveURL(/query=draft/);
+  expect(new URL(page.url()).searchParams.get("end")).toBe("2026-01-02");
+});
+
+test("a 200 row log request bounds memory and returns a continuation",async ({database})=>{
+  const app=await Server.start(database,{memory:"512m"});
+  const session=await setUp(app);
+  await createProject(app,session);
+  const token=await createToken(app,session,["event:read"]);
+  await database.sql(`insert into logs(project_id,event_ns,severity,environment,service,host,body,attributes,bytes) select 1,(extract(epoch from now())*1e9)::bigint-i,9,'','','',repeat('x',2097152),'{}',2097152 from generate_series(1,200)i`);
+  const id=await docker("inspect","-f","{{.Id}}",app.container);
+  const peak=async()=>Number(await (await import("node:fs/promises")).readFile(`/sys/fs/cgroup/system.slice/docker-${id}.scope/memory.peak`,"utf8"));
+  console.log("large page before",await peak());
+  try {
+    const r=await fetch(app.url+"/api/0/organizations/acme/logs/?limit=200",{headers:{Authorization:`Bearer ${token}`}});
+    expect(r.status).toBe(200);
+    expect(r.headers.get("link")).toContain('rel="next"; results="true"');
+    const data=await r.arrayBuffer();
+    expect(data.byteLength).toBeLessThan(12<<20);
+    console.log("large page bytes and peak",data.byteLength,await peak());
+  } finally {console.log("large page OOM",await docker("inspect","-f","{{.State.OOMKilled}}",app.container))}
+});
+
+test("log slices include each lower edge once and reach the oldest day",async({server,database})=>{
+  const session=await setUp(server);
+  await createProject(server,session);
+  const url=server.url+"/internal/logs?page=1&start=2026-01-01&end=2026-01-31";
+  await database.sql(`insert into logs(project_id,event_ns,severity,environment,service,host,body,attributes,bytes) select 1,extract(epoch from (date '2026-01-01'+i)::timestamp at time zone 'UTC')::bigint*1000000000,9,'','','',case when i=0 then 'oldest' else i::text end,'{}',1 from generate_series(-1,30)i`);
+  for(const filter of ["","&query=oldest"]){
+    const bodies=[];
+    let cursor="";
+    do {
+      const r=await fetch(url+filter+cursor,{headers:session});
+      expect(r.status).toBe(200);
+      const data=await r.json();
+      expect(data.until).toBe("2026-01-31T00:00:00Z");
+      bodies.push(...data.items.map((x:{body:string})=>x.body));
+      cursor=data.next?"&cursor="+data.next:"";
+    } while(cursor);
+    expect(bodies).toEqual(filter?["oldest"]:[...Array.from({length:29},(_,i)=>String(29-i)),"oldest"]);
+  }
+});
+
+test("one broken index cannot starve another closed day",async({server,database})=>{
+  await server.kill();
+  await database.sql(`do $$ declare d date;begin for d in select (now() at time zone 'UTC')::date-i from generate_series(1,2)i loop
+    execute format('create table logs_%s partition of logs for values from (%L) to (%L)',to_char(d,'YYYYMMDD'),d,d+1);
+    end loop; end $$`);
+  const yesterday=await database.sql(`select 'logs_'||to_char((now() at time zone 'UTC')::date-1,'YYYYMMDD')`);
+  // A name collision is permanent. A blocked writer should only delay one pass.
+  await database.sql(`create index ${yesterday}_attributes_gin on projects(id)`);
+  const holding="from pg_stat_activity where datname=current_database() and application_name='log_idle_writer' and state='idle in transaction'";
+  const {spawn}=await import('node:child_process');
+  const writer=spawn('docker',['exec','-i',database.server,'psql','-U','postgres','-d',database.name]);
+  writer.stdin.write(`begin;set application_name='log_idle_writer';lock table ${yesterday} in row exclusive mode;\n`);
+  const valid=()=>database.sql(`select count(*) from pg_index where indrelid=to_regclass('logs_'||to_char((now() at time zone 'UTC')::date-2,'YYYYMMDD')) and indisvalid and indexrelid::regclass::text like '%_gin'`);
+  try {
+    await expect.poll(()=>database.sql(`select count(*) ${holding}`)).toBe('1');
+    await server.restart();
+    await expect.poll(valid,{timeout:15000}).toBe('2');
+    expect(await database.sql(`select indisvalid from pg_index where indexrelid=to_regclass('${yesterday}_body_gin')`)).toBe('f');
+  } finally { writer.stdin.end('rollback;\n'); }
+  await database.sql(`drop index ${yesterday}_attributes_gin`);
+  await server.kill();await server.restart();
+  await expect.poll(()=>database.sql(`select count(*) from pg_index where indrelid='${yesterday}'::regclass and indisvalid and indexrelid::regclass::text like '%_gin'`)).toBe('2');
+});
+
+test("log read budgets end lock waits and return an explicit error",async({server,database})=>{
+  const session=await setUp(server);
+  await createProject(server,session);
+  const token=await createToken(server,session,["event:read"]);
+  const holding="from pg_stat_activity where datname=current_database() and application_name='hold_search' and wait_event='PgSleep'";
+  const hold=database.sql(`begin; set application_name='hold_search'; lock only logs in access exclusive mode;select pg_sleep(30);rollback`).catch(()=>undefined);
+  try {
+    await expect.poll(()=>database.sql(`select count(*) ${holding}`)).toBe("1");
+    for(const path of ["/internal/logs","/api/0/organizations/acme/logs/","/api/0/organizations/acme/logs/resources/"]){
+      const r=await fetch(server.url+path,{headers:path.startsWith("/internal")?session:{Authorization:`Bearer ${token}`}});
+      expect(r.status).toBe(503);
+      expect((await r.json()).detail).toContain("timed out");
+    }
+  } finally {
+    await database.sql(`select pg_terminate_backend(pid) ${holding}`);
+    await hold;
+  }
+  expect((await fetch(server.url+"/internal/logs",{headers:session})).status).toBe(200);
+});
+
+test("a cancelled scan retries a smaller suffix without skipping the prefix",async({server,database})=>{
+  const session=await setUp(server);
+  const dsn=dsnFor(await createProject(server,session),server);
+  const rows=[1,5].map(hours=>({timestamp:Date.now()/1000-hours*3600,trace_id:newId(),level:"info",body:`retry ${hours}`}));
+  expect((await post(dsn,batch(rows))).ok).toBe(true);
+  // Hold only until the first reader abandons its lock request. The second
+  // transaction has a different virtual transaction ID even on the same PID.
+  const blocker=database.sql(`begin;set application_name='slow_slice';lock only logs in access exclusive mode;
+    do $$ declare first_reader text;begin loop
+      select virtualtransaction into first_reader from pg_locks where database=(select oid from pg_database where datname=current_database()) and relation='logs'::regclass and mode='AccessShareLock' and not granted limit 1;
+      exit when first_reader is not null;
+      if clock_timestamp()-statement_timestamp()>interval '10 seconds' then raise exception 'no reader'; end if;
+      perform pg_sleep(0.01);
+    end loop;
+    while exists(select from pg_locks where virtualtransaction=first_reader and relation='logs'::regclass and not granted) loop perform pg_sleep(0.01); end loop;
+    end $$;commit`);
+  await expect.poll(()=>database.sql(`select count(*) from pg_stat_activity where datname=current_database() and application_name='slow_slice' and wait_event='PgSleep'`)).toBe("1");
+  const path=server.url+"/internal/logs?page=1&start=now-1d&query=retry";
+  const [r]=await Promise.all([fetch(path,{headers:session}),blocker]);
+  expect(r.status).toBe(200);
+  const first=await r.json();
+  expect(first.items).toMatchObject([{body:"retry 1"}]);
+  expect(first.next).toBeTruthy();
+  const last=await (await fetch(path+"&cursor="+first.next,{headers:session})).json();
+  expect(last.items).toMatchObject([{body:"retry 5"}]);
+  expect(last.next).toBe("");
+});
+
+test("one Apply searches oldest logs sequentially and follows an old trace",async({server,page,context})=>{
+  const dsn=dsnFor(await createProject(server,{cookie:await logIn(server,context)}),server);
+  const trace_id=newId();
+  const items=[29.5,20].map(age=>({timestamp:Date.now()/1000-age*86400,body:age===20?"Trace twenty days ago":"Rarest marker",trace_id,level:"info"}));
+  expect((await post(dsn,batch(items))).ok).toBe(true);
+  await page.goto(server.url+"/organizations/acme/logs");
+  await expect(page.getByText("No logs yet")).toBeVisible();
+  let active=0,peak=0,calls=0;
+  const searched=(url:string)=>new URL(url).pathname==="/internal/logs" && new URL(url).searchParams.get("query")==="Rarest";
+  page.on("request",r=>{if(searched(r.url())){calls++;peak=Math.max(peak,++active)}});
+  page.on("requestfinished",r=>{if(searched(r.url()))active--});
+  await page.getByLabel("Interval").selectOption("now-30d");
+  await page.getByLabel("Search logs").fill("Rarest");
+  await page.getByRole("button",{name:"Apply"}).press("Enter");
+  await expect(page.getByText("Rarest marker")).toBeVisible();
+  expect(peak).toBe(1);expect(calls).toBe(30);
+  await page.getByRole("link",{name:"Open trace"}).press("Enter");
+  await expect(page.getByText("Trace twenty days ago")).toBeVisible();
+  await expect(page.getByText("Rarest marker")).toBeVisible();
+  await capture(page,"old-trace");
+});
+
+for(const action of ["Stop","filter","leave","503"])test(`later log request: ${action}`,async({server,page,context})=>{
+  const dsn=dsnFor(await createProject(server,{cookie:await logIn(server,context)}),server);
+  const items=[0,2].map(age=>({timestamp:Date.now()/1000-age*86400,body:age?"Order completed":"Order started",trace_id:newId(),level:"info"}));
+  expect((await post(dsn,batch(items))).ok).toBe(true);
+  const cursors:string[]=[];
+  let release!:()=>void;
+  const gate=new Promise<void>(r=>release=r);
+  await page.route("**/internal/logs?*",async route=>{
+    const params=new URL(route.request().url()).searchParams;
+    if(params.get("query")==="Order"){
+      cursors.push(params.get("cursor")??"");
+      if(cursors.length===2){
+        if(action==="503")return route.fulfill({status:503,json:{detail:"Log search timed out. Choose a shorter interval or a single project."}});
+        await gate;
+      }
+    }
+    await route.continue();
+  });
+  try {
+    await page.goto(server.url+"/organizations/acme/logs?query=Order&start=now-7d");
+    await expect(page.getByText("Order started")).toBeVisible();
+    await expect.poll(()=>cursors.length,{timeout:3000}).toBe(2);
+    if(action==="503"){
+      await expect(page.getByRole("alert")).toContainText("shorter interval");
+      await expect(page.getByText("Order started")).toBeVisible();
+      await capture(page,"retry");
+      await page.getByRole("button",{name:/Retry|Try again/}).press("Enter");
+    }else{
+      const cancelled=page.waitForEvent("requestfailed",r=>r.url().includes("/internal/logs?")&&r.url().includes("cursor="));
+      if(action==="Stop"){
+        await expect(page.getByText(/Searched .*UTC/)).toBeVisible();
+        await capture(page,"searching");
+        await page.getByRole("button",{name:"Stop",exact:true}).press("Enter");
+      }else if(action==="filter"){
+        await page.getByLabel("Search logs").fill("unrelated");
+        await page.getByLabel("Search logs").press("Enter");
+      }else await page.getByRole("link",{name:"Issues",exact:true}).first().click();
+      // Let React commit the navigation before releasing the held response.
+      // Otherwise it can finish before the old list unmounts.
+      if(action==="filter")await expect(page.getByText("No matching logs")).toBeVisible();
+      if(action==="leave")await expect(page.getByRole("heading",{name:"Issues",exact:true})).toBeVisible();
+      release();await cancelled;
+      if(action!=="Stop"){
+        await expect(page.getByText("Order started")).toHaveCount(0);
+        await expect(page.getByText("Order completed")).toHaveCount(0);
+        return;
+      }
+      await expect(page.getByText("Order started")).toBeVisible();
+      await capture(page,"partial");
+      await page.getByRole("button",{name:"Continue search"}).press("Enter");
+    }
+    await expect(page.getByText("Order completed")).toBeVisible();
+    await expect(page.getByText("Order started")).toHaveCount(1);
+    expect(cursors[2]).toBe(cursors[1]);
+    expect(cursors.filter(c=>!c)).toHaveLength(1);
+    await expect(page.getByRole("alert")).toHaveCount(0);
+  }finally{release()}
+});
+
+test("automatic search pauses on its deadline and never declares an unfinished range empty",async({server,page,context})=>{
+  await logIn(server,context);
+  await page.clock.install();
+  let release!:()=>void;
+  const gate=new Promise<void>(r=>release=r);
+  let calls=0;
+  await page.route("**/internal/logs?*",async route=>{
+    if(++calls===2)await gate;
+    await route.continue();
+  });
+  try {
+    await page.goto(server.url+"/organizations/acme/logs?query=missing&start=now-30d");
+    await expect.poll(()=>calls).toBe(2);
+    await page.clock.fastForward(16000);
+    await expect(page.getByText(/Search paused/)).toBeVisible();
+    await expect(page.getByText("No matching logs")).toHaveCount(0);
+    release();
+    await page.getByRole("button",{name:"Continue search"}).press("Enter");
+    await expect(page.getByText("No matching logs")).toBeVisible();
+  }finally{release()}
+});
+
+test("a full log page stops at fifty even when a slice crosses the boundary",async({server,context,page})=>{
+  const dsn=dsnFor(await createProject(server,{cookie:await logIn(server,context)}),server);
+  const now=Date.now()/1000;
+  const items=Array.from({length:75},(_,i)=>({timestamp:now-Math.floor(i/30)*86400,trace_id:newId(),body:`Invoice ${i}`,level:"info"}));
+  expect((await post(dsn,batch(items))).ok).toBe(true);
+  await page.goto(server.url+"/organizations/acme/logs?query=Invoice&start=now-7d");
+  const list=page.getByRole("list",{name:"Logs, newest first"});
+  await expect(list.getByRole("listitem")).toHaveCount(50);
+  await page.getByRole("button",{name:"Load more"}).press("Enter");
+  await expect(list.getByRole("listitem")).toHaveCount(75);
+  await expect(page.getByRole("button",{name:"Stop",exact:true})).toHaveCount(0);
 });

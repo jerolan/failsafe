@@ -12,3 +12,9 @@
 1. From `e2e/` run `npx playwright test otlp-exporters.spec.ts otlp.spec.ts` with `FAILSAFE_IMAGE` set. Global setup prepares the pinned Python exporter and core Collector before individual test timeouts.
 2. Check `.tmp/evidence/561/logs-light.png` and `logs-dark.png` at the repository root. Expect **Payment requested** from Python and two **Payment confirmed** messages from the Collector (JSON and protobuf). Check the services and levels.
 3. On the verification instance use `.sdks/otel/bin/python sdks/python/otlp.py http://localhost:18200/v1/logs "$public_key" 'Payment authorized'` with the username from the project's DSN. Reload **Logs**. Repeat against `/v1/traces` and check the permanent 400 refusal and unchanged log count.
+
+## Search and inspect
+
+Run `npx playwright test logs.spec.ts` with the built image. Compare list, filtered, detail, searching, partial, retry, error and old-trace screenshots in `.tmp/evidence/562/` at 360 and 1200 px in light and dark. Check the full-width search field and keyboard focus on **Details**. Verify sorted rows, units, arrays, wrapped values and `9223372036854775807`.
+
+Apply a 30-day search with only an oldest-day match. Expect sequential requests and a result without more clicks. Check a 20-day-old trace. Stop mid-search, then resume at the last cursor. Check the 15-second pause, UTC range and count. Change filters or leave to cancel. Inject a later 503: rows must remain and **Try again** must repeat only the failed cursor. Expect an empty state only after exhaustion.

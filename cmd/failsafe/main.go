@@ -180,6 +180,7 @@ func serve() error {
 	go schedule.Every(ctx, pool, "create event partitions", time.Hour, store.Partitions)
 	go schedule.Every(ctx, pool, "evaluate streamed queries", time.Second, ingest.EvaluateSegments)
 	go schedule.Every(ctx, pool, "index trace links", time.Minute, events.IndexTraceLinks)
+	go schedule.Every(ctx, pool, "index closed log days", time.Hour, events.IndexLogs)
 	go schedule.Every(ctx, pool, "delete expired data", time.Hour, func(ctx context.Context, db schedule.DB) error {
 		if err := archive.Available(ctx, db); err != nil {
 			return err
