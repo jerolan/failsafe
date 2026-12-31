@@ -71,6 +71,7 @@ func FuzzLogDetail(f *testing.F) {
 func FuzzLogCursor(f *testing.F) {
 	f.Add(`{"Start":0,"End":2,"Until":3,"NS":2,"ID":1}`)
 	f.Add(`{"Start":2,"End":1,"Until":3,"NS":2,"ID":1}`)
+	f.Add(`{"Start":0,"End":1,"Until":1,"NS":9223372036854775807,"ID":9223372036854775807}`)
 	f.Add("%")
 	f.Fuzz(func(t *testing.T, data string) {
 		for _, cursor := range []string{data, base64.RawURLEncoding.EncodeToString([]byte(data))} {
