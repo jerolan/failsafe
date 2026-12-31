@@ -30,7 +30,7 @@ With an `event:read` bearer token, request `GET /api/0/organizations/{org}/trans
 
 ## How the monthly view stays exact
 
-Hourly maintenance packs each completed UTC receipt day by project, environment and status. Each observation keeps its group ID, start time, duration and sampling flag. The server reads each day once, selects the requested start times and interpolates percentiles across all matching durations. Open or missing days use individual rows. A write crossing midnight invalidates the affected day. Packed transactions and query summaries follow `RETENTION_DAYS` (90 by default), even after the detail expires.
+Hourly maintenance packs each completed UTC receipt day by project, environment and status. Each observation keeps its group ID, start time, duration and sampling flag. The server reads each day once, selects the requested start times and interpolates percentiles across all matching durations. For an open day, each write also saves the samples in a separate chunk. Maintenance replaces the chunks with the daily summary. If a day already contained transactions at upgrade or a late write invalidates its summary, the server reads individual rows until maintenance packs that day. Packed transactions and query summaries follow `RETENTION_DAYS` (90 by default), even after the detail expires.
 
 `e2e/load.ts` exercises the 30-day view with one million transactions in 5,000 groups alongside error and transaction ingestion. It measures the HTTP response including the body and requires p95 below one second in each phase. It also checks the individual list and the existing issue pages.
 

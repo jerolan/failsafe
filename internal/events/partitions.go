@@ -224,7 +224,7 @@ func DeleteTransactions(ctx context.Context, db schedule.DB, days, retention int
 			}
 		}
 	}
-	for _, table := range []string{"transaction_days", "query_packs", "query_roots", "finding_packs"} {
+	for _, table := range []string{"transaction_days", "transaction_chunks", "transaction_chunk_gaps", "query_packs", "query_roots", "finding_packs"} {
 		if _, err := db.Exec(ctx, `delete from `+table+` where day < (now() at time zone 'UTC')::date - $1::int`, retention); err != nil {
 			return err
 		}

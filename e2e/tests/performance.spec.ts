@@ -423,3 +423,44 @@ test("rank queries received before and during a rolling upgrade", async ({ datab
   expect(await rank("average")).toMatchObject([{ avgDuration: 750 }, { avgDuration: 500 }, { avgDuration: 125 }]);
   expect(await rank("count")).toMatchObject([{ count: 3 }, { count: 2 }, { count: 1 }]);
 });
+
+test("one insert across transaction partitions packs only the inserted rows and late arrivals stay visible", async ({ database, server }) => {
+  const headers = await setUp(server);
+  const project = await createProject(server, headers);
+  expect((await post(dsnFor(project, server), transaction("Checkout"))).status).toBe(200);
+  const groups = async () => (await fetch(`${server.url}/internal/performance?view=groups&environment=prod`, { headers })).json();
+  const copy = `insert into transactions(day,project_id,event_id,trace_id,span_id,started_at,duration,name,op,method,status,environment,release,group_id)
+    select current_date-age,project_id,case when n=0 then event_id else gen_random_uuid() end,gen_random_uuid(),span_id,started_at,duration,name,op,method,status,environment,release,group_id
+    from (select * from transactions where day=current_date limit 1) t cross join (values(0,0),(0,1),(0,2),(1,3),(1,4)) v(age,n)
+    on conflict do nothing`;
+  await database.sql(`do $$ declare d date := current_date-1; begin
+    execute format('create table if not exists transactions_%s partition of transactions for values from (%L) to (%L)',to_char(d,'YYYYMMDD'),d,d+1);
+    end $$; ${copy}`);
+  expect(await groups()).toMatchObject([{ transaction: "Checkout", count: 5 }]);
+  const chunks = () => database.sql("select current_date-day,length(samples)/25 from transaction_chunks order by 1,2");
+  expect(await chunks()).toBe("0|1\n0|2\n1|2");
+  await database.sql("select pack_transaction_day(current_date-1)");
+  expect(await chunks()).toBe("0|1\n0|2");
+  expect(await groups()).toMatchObject([{ count: 5 }]);
+  await database.sql(copy);
+  expect(await groups()).toMatchObject([{ count: 9 }]);
+  await database.sql("select pack_transaction_day(current_date-1)");
+  expect(await groups()).toMatchObject([{ count: 9 }]);
+});
+
+test("receivers on both sides of the chunk upgrade see all open-day transactions", async ({ database }) => {
+  // Published before chunks, with group IDs and the same root writer.
+  const old = await Server.start(database, { image: "ghcr.io/jerolan/failsafe:0b7b2dca8d193d405dbdbaa75a900c5d7522b1c7" });
+  const headers = await setUp(old);
+  const project = await createProject(old, headers);
+  const send = async (receiver: Server) => expect((await post(dsnFor(project, receiver), transaction("Checkout"))).status).toBe(200);
+  await send(old);
+  const current = await Server.start(database);
+  await send(old);
+  await send(current);
+  expect(await database.sql("select sum(length(samples)/25) from transaction_chunks")).toBe("2");
+  for (const receiver of [old, current]) {
+    const groups = await fetch(`${receiver.url}/internal/performance?view=groups`, { headers });
+    expect(await groups.json()).toMatchObject([{ transaction: "Checkout", count: 3 }]);
+  }
+});

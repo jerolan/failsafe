@@ -29,12 +29,12 @@ test("the last operator keeps access", async ({ context, server }) => {
 
 // A new table needs an explicit decision even if this fixture leaves it empty.
 const instance = `alert_progress api_tokens authenticators environment_backfill event_days failsafe_migrations identity_mail login_identities oidc_flows
-  operator_audit passkey_logins password_links pending_logins rate_limits recovery_codes secondary_emails sessions setup trace_backfill transaction_backfill query_packs query_backfill detector_key finding_packs users`;
+  operator_audit passkey_logins password_links pending_logins rate_limits recovery_codes secondary_emails sessions setup trace_backfill transaction_backfill transaction_chunk_gaps query_packs query_backfill detector_key finding_packs users`;
 const organization = `alert_deliveries alert_issues alert_recipients alert_rules alerts archive_copy archive_objects assignment_activity
   deploy_projects deploys events feedback fixing_commits ingestion_outcomes invitation_teams invitations issue_assignments issue_comments
   issue_commits issue_counters issue_hashes issue_moves issue_numbers issue_resolutions issue_tags issues member_alert_queue members organization_identities organization_providers organization_aliases
   organizations project_aliases project_environments project_keys project_sources project_subscriptions projects quota_usage release_commits release_heads
-  release_projects releases repositories source_files source_links source_names team_members team_projects teams spans span_days span_quota trace_links transactions transaction_days query_days query_roots query_findings finding_days finding_queue transaction_groups transaction_receipts transaction_quota transaction_windows upload_chunks`;
+  release_projects releases repositories source_files source_links source_names team_members team_projects teams spans span_days span_quota trace_links transactions transaction_chunks transaction_days query_days query_roots query_findings finding_days finding_queue transaction_groups transaction_receipts transaction_quota transaction_windows upload_chunks`;
 
 test("upgrade and restart during organization cleanup", async ({ database }) => {
   // Last published image before organization deletion. It must still read the upgraded schema.
@@ -45,6 +45,9 @@ test("upgrade and restart during organization cleanup", async ({ database }) => 
   expect((await post(dsnFor(project, old), envelope(newId()))).status).toBe(200);
   await old.kill();
   await database.sql(`insert into transaction_groups(project_id,name,op,method) values(1, 'checkout', 'task', '')`);
+  await database.sql(`select store_transaction_roots(1,array[row(gen_random_uuid(),gen_random_uuid(),int8send(1),null,
+    now(),100,'checkout','task','','ok','prod','',false)::transaction_root])`);
+  expect(await database.sql("select count(*) from transaction_chunks")).toBe("1");
   const token = await createToken(server, session, ["org:admin", "org:read"]);
   const headers = { authorization: `Bearer ${token}` };
   const url = server.url + "/api/0/organizations/acme/";

@@ -177,15 +177,16 @@ func (g *transactionGroup) summarize() {
 	g.durations = nil
 }
 
-// Read each day once regardless of group cardinality. Use the catalog
-// only for unpacked days. Packed samples outlive their partitions.
-const observations = `with days as materialized (
-	select to_date(right(c.relname,8),'YYYYMMDD') as day from pg_inherits i join pg_class c on c.oid=i.inhrelid
-	where i.inhparent='transactions'::regclass and c.relname ~ '^transactions_[0-9]{8}$')
-	select status,samples from transaction_days b
+// A packed day supersedes its chunks. Incomplete days use detail until
+// maintenance packs them, including receipts from before the upgrade.
+const observations = `select status,samples from transaction_days
 	where project_id=any($1) and ($2='' or status=$2) and ($3='' or environment=$3)
 	union all
-	select r.status,r.samples from days d cross join lateral (
+	select status,samples from transaction_chunks c
+	where project_id=any($1) and ($2='' or status=$2) and ($3='' or environment=$3)
+		and not exists(select from transaction_chunk_gaps where day=c.day)
+	union all
+	select r.status,r.samples from transaction_chunk_gaps d cross join lateral (
 		select t.status,string_agg(transaction_sample(g.id,t.started_at,t.duration,t.sampled),''::bytea) samples
 		from transactions t join transaction_groups g using(project_id,name,op,method)
 		where t.day=d.day and t.project_id=any($1) and ($2='' or t.status=$2) and ($3='' or t.environment=$3)

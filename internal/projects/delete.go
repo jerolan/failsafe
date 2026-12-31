@@ -86,6 +86,7 @@ func deleteBatch(ctx context.Context, tx pgx.Tx) error {
 			(select event_id from transaction_receipts where project_id=$1 limit 1024)`,
 		`delete from query_days where ctid in (select ctid from query_days where project_id=$1 limit 512)`,
 		`delete from query_roots where ctid in (select ctid from query_roots where project_id=$1 limit 512)`,
+		`delete from transaction_chunks where ctid in (select ctid from transaction_chunks where project_id=$1 limit 512)`,
 		`delete from transaction_days where ctid in (select ctid from transaction_days where project_id=$1 limit 64)`,
 		`delete from transaction_groups where id in (select id from transaction_groups where project_id=$1 limit 512)`,
 		`delete from feedback where id in (select id from feedback where project_id=$1 limit 512)`,
