@@ -174,3 +174,11 @@ func (s Settings) walk(key string, v any, depth int, parent string) any {
 	}
 	return v
 }
+
+// Field scrubs an unwrapped SDK value under its original name.
+func (s Settings) Field(key string, value any) any {
+	if !s.Enabled() {
+		return value
+	}
+	return s.walk(key, value, 1, "")
+}
