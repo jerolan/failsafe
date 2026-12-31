@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"errors"
 	"time"
 
 	"github.com/jackc/pgx/v5"
@@ -50,18 +51,79 @@ func (s *Service) saveLogs(ctx context.Context, dest destination, items []item, 
 			total += int64(r.Bytes)
 		}
 	}
-	// Wait outside the shared pool. Otherwise a burst for one organization
-	// can hold every connection while waiting for the same quota lock.
+	write := logWrite{records, total, invalid, filtered, discarded, lostBytes, make(chan error, 1)}
+	return s.queueLogs(ctx, dest.id, write)
+}
+
+type logWrite struct {
+	records                                        []logs.Record
+	total, invalid, filtered, discarded, lostBytes int64
+	done                                           chan error
+}
+
+type logGroup struct {
+	writes []logWrite
+	count  int
+}
+
+// Combine only requests already waiting for a connection. The first caller
+// owns the group until it commits. A quiet project never waits for a timer.
+func (s *Service) queueLogs(ctx context.Context, project int64, write logWrite) error {
+	s.logMu.Lock()
+	group := s.logWait[project]
+	if group != nil && group.count+len(write.records) <= 2000 && len(group.writes) < 32 {
+		group.writes = append(group.writes, write)
+		group.count += len(write.records)
+		s.logMu.Unlock()
+		return <-write.done
+	}
+	group = &logGroup{writes: []logWrite{write}, count: len(write.records)}
+	s.logWait[project] = group
+	s.logMu.Unlock()
+
+	// Leave connections for readers while another replica holds the quota lock.
 	select {
 	case s.logSlots <- struct{}{}:
 		defer func() { <-s.logSlots }()
 	case <-ctx.Done():
-		return ctx.Err()
+	}
+	s.logMu.Lock()
+	if s.logWait[project] == group {
+		delete(s.logWait, project)
+	}
+	s.logMu.Unlock()
+	err := s.commitLogs(ctx, project, group.writes)
+	for _, w := range group.writes {
+		if err == errSplitLogs {
+			w.done <- s.commitLogs(ctx, project, []logWrite{w})
+		} else {
+			w.done <- err
+		}
+	}
+	return <-write.done
+}
+
+var errSplitLogs = errors.New("check each envelope separately against the remaining log quota")
+
+func (s *Service) commitLogs(ctx context.Context, project int64, writes []logWrite) error {
+	var records []logs.Record
+	var total, invalid, filtered, discarded, lostBytes int64
+	for _, w := range writes {
+		if records == nil {
+			records = w.records
+		} else {
+			records = append(records, w.records...)
+		}
+		total += w.total
+		invalid += w.invalid
+		filtered += w.filtered
+		discarded += w.discarded
+		lostBytes += w.lostBytes
 	}
 	var refusal *logLimit
 	err := pgx.BeginFunc(ctx, s.db, func(tx pgx.Tx) error {
 		// A separate lock keeps log quotas independent of error and span writers.
-		if _, err := tx.Exec(ctx, `select pg_advisory_xact_lock(560,hashint8(organization_id)) from active_projects where id=$1`, dest.id); err != nil {
+		if _, err := tx.Exec(ctx, `select pg_advisory_xact_lock(560,hashint8(organization_id)) from active_projects where id=$1`, project); err != nil {
 			return err
 		}
 		var org int64
@@ -77,12 +139,15 @@ func (s *Service) saveLogs(ctx context.Context, dest destination, items []item, 
 			left join log_usage u on u.organization_id=o.id and u.month=(m at time zone 'UTC')::date
 			where p.id=$1 group by o.id,p.id,m,t)
 		select id,m,t,case when org_items or org_bytes then 'organization' when items or size then 'project' else '' end,
-		case when org_items then 'log_item' when org_bytes then 'log_byte' when items then 'log_item' else 'log_byte' end from usage`, dest.id, len(records), total).Scan(&org, &month, &minute, &scope, &category)
+		case when org_items then 'log_item' when org_bytes then 'log_byte' when items then 'log_item' else 'log_byte' end from usage`, project, len(records), total).Scan(&org, &month, &minute, &scope, &category)
 		if err != nil {
 			return err
 		}
 		var denied, deniedBytes int64
 		if scope != "" && len(records) > 0 {
+			if len(writes) > 1 {
+				return errSplitLogs
+			}
 			reset := minute.Add(time.Minute)
 			if scope == "organization" {
 				reset = month.UTC().AddDate(0, 1, 0)
@@ -96,7 +161,7 @@ func (s *Service) saveLogs(ctx context.Context, dest destination, items []item, 
 		on conflict(project_id,month) do update set accepted=u.accepted+$4,bytes=u.bytes+$5,invalid=u.invalid+$6,filtered=u.filtered+$7,
 		refused=u.refused+$8,refused_bytes=u.refused_bytes+$9,discarded=u.discarded+$10,discarded_bytes=u.discarded_bytes+$11,
 		minute=$12,minute_items=case when u.minute=$12 then u.minute_items else 0 end+$4,
-		minute_bytes=case when u.minute=$12 then u.minute_bytes else 0 end+$5`, org, dest.id, month, len(records), total, invalid, filtered, denied, deniedBytes, discarded, lostBytes, minute)
+		minute_bytes=case when u.minute=$12 then u.minute_bytes else 0 end+$5`, org, project, month, len(records), total, invalid, filtered, denied, deniedBytes, discarded, lostBytes, minute)
 		if err != nil || len(records) == 0 {
 			return err
 		}
@@ -106,7 +171,7 @@ func (s *Service) saveLogs(ctx context.Context, dest destination, items []item, 
 			if r.Trace != "" {
 				trace = r.Trace
 			}
-			return []any{dest.id, r.EventNS, trace, r.Span, r.Severity, r.Environment, r.Service, r.Host, r.Body, r.Attributes, r.Bytes}, nil
+			return []any{project, r.EventNS, trace, r.Span, r.Severity, r.Environment, r.Service, r.Host, r.Body, r.Attributes, r.Bytes}, nil
 		}))
 		return err
 	})

@@ -215,3 +215,14 @@ test("queued log batches leave connections for readers", async ({server,context,
   expect((await Promise.all(writes)).filter(r=>r.ok)).toHaveLength(30);
   expect(await database.sql("select count(*) from logs")).toBe("30");
 });
+
+test("queued envelopes can fill the last slots of a monthly quota", async ({server,context,database}) => {
+  const dsn = dsnFor(await createProject(server,{cookie:await logIn(server,context)}),server);
+  await database.sql("update organizations set monthly_logs=7");
+  const body = batch([{timestamp:Date.now()/1000,trace_id:newId(),body:"Retry",level:"info"}]);
+  const responses = await Promise.all(Array.from({length:30},()=>post(dsn,body)));
+  expect(responses.filter(r=>r.status===200)).toHaveLength(7);
+  expect(responses.filter(r=>r.status===429)).toHaveLength(23);
+  expect(await database.sql("select count(*) from logs")).toBe("7");
+  expect(await database.sql("select accepted||':'||refused from log_usage")).toBe("7:23");
+});

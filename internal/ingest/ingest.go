@@ -13,6 +13,7 @@ import (
 	"net/url"
 	"strconv"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/jackc/pgx/v5"
@@ -33,6 +34,8 @@ type Service struct {
 	memory   memory
 	tracing  memory
 	logSlots chan struct{}
+	logMu    sync.Mutex
+	logWait  map[int64]*logGroup
 	queue    chan observation
 	drained  chan struct{}
 	outcomes outcomes
@@ -41,6 +44,7 @@ type Service struct {
 // New returns the ingestion service.
 func New(db *pgxpool.Pool, store *events.Store, maps *sourcemaps.Service) *Service {
 	s := &Service{db: db, store: store, maps: maps, logSlots: make(chan struct{}, 2), queue: make(chan observation), drained: make(chan struct{})}
+	s.logWait = make(map[int64]*logGroup)
 	s.outcomes.pending = make(map[bucket]counts)
 	s.outcomes.stop = make(chan struct{})
 	s.outcomes.done = make(chan struct{})
