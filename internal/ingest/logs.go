@@ -51,19 +51,36 @@ func (s *Service) saveLogs(ctx context.Context, dest destination, items []item, 
 			total += int64(r.Bytes)
 		}
 	}
-	write := logWrite{records, total, invalid, filtered, discarded, lostBytes, make(chan error, 1)}
+	write := logWrite{records, total, invalid, filtered, discarded, lostBytes, nil}
 	return s.queueLogs(ctx, dest.id, write)
 }
 
 type logWrite struct {
 	records                                        []logs.Record
 	total, invalid, filtered, discarded, lostBytes int64
-	done                                           chan error
+	err                                            error
 }
 
 type logGroup struct {
-	writes []logWrite
+	writes []*logWrite
 	count  int
+	done   chan struct{}
+	err    error
+}
+
+// Publish a failure even if the owner panics or returns before committing.
+// Only a successful slot acquisition can reach the database.
+func (g *logGroup) run(ctx context.Context, slots chan struct{}, commit func()) {
+	g.err = errBusy
+	defer close(g.done)
+	select {
+	case slots <- struct{}{}:
+		defer func() { <-slots }()
+	case <-ctx.Done():
+		g.err = ctx.Err()
+		return
+	}
+	commit()
 }
 
 // Combine only requests already waiting for a connection. The first caller
@@ -72,40 +89,56 @@ func (s *Service) queueLogs(ctx context.Context, project int64, write logWrite) 
 	s.logMu.Lock()
 	group := s.logWait[project]
 	if group != nil && group.count+len(write.records) <= 2000 && len(group.writes) < 32 {
-		group.writes = append(group.writes, write)
+		group.writes = append(group.writes, &write)
 		group.count += len(write.records)
 		s.logMu.Unlock()
-		return <-write.done
+		select {
+		case <-group.done:
+			if group.err != nil {
+				return group.err
+			}
+			return write.err
+		case <-ctx.Done():
+			return ctx.Err()
+		}
 	}
-	group = &logGroup{writes: []logWrite{write}, count: len(write.records)}
+	group = &logGroup{writes: []*logWrite{&write}, count: len(write.records), done: make(chan struct{})}
 	s.logWait[project] = group
 	s.logMu.Unlock()
 
-	// Leave connections for readers while another replica holds the quota lock.
-	select {
-	case s.logSlots <- struct{}{}:
-		defer func() { <-s.logSlots }()
-	case <-ctx.Done():
-	}
-	s.logMu.Lock()
-	if s.logWait[project] == group {
-		delete(s.logWait, project)
-	}
-	s.logMu.Unlock()
-	err := s.commitLogs(ctx, project, group.writes)
-	for _, w := range group.writes {
-		if err == errSplitLogs {
-			w.done <- s.commitLogs(ctx, project, []logWrite{w})
-		} else {
-			w.done <- err
+	// A request's remaining deadline must not decide another sender's fate.
+	work, cancel := context.WithTimeout(context.Background(), 30*time.Second)
+	defer cancel()
+	seal := func() {
+		s.logMu.Lock()
+		if s.logWait[project] == group {
+			delete(s.logWait, project)
 		}
+		s.logMu.Unlock()
 	}
-	return <-write.done
+	defer seal()
+	group.run(work, s.logSlots, func() {
+		seal()
+		err := s.commitLogs(work, project, group.writes)
+		if err == errSplitLogs {
+			// BeginFunc rolled back before returning the sentinel. Each
+			// envelope now gets a separate admission decision and commit.
+			for _, w := range group.writes {
+				w.err = s.commitLogs(work, project, []*logWrite{w})
+			}
+			err = nil
+		}
+		group.err = err
+	})
+	if group.err != nil {
+		return group.err
+	}
+	return write.err
 }
 
 var errSplitLogs = errors.New("check each envelope separately against the remaining log quota")
 
-func (s *Service) commitLogs(ctx context.Context, project int64, writes []logWrite) error {
+func (s *Service) commitLogs(ctx context.Context, project int64, writes []*logWrite) error {
 	var records []logs.Record
 	var total, invalid, filtered, discarded, lostBytes int64
 	for _, w := range writes {

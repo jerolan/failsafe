@@ -226,3 +226,48 @@ test("queued envelopes can fill the last slots of a monthly quota", async ({serv
   expect(await database.sql("select count(*) from logs")).toBe("7");
   expect(await database.sql("select accepted||':'||refused from log_usage")).toBe("7:23");
 });
+
+test("disconnects cannot cancel another sender or occupy more than two log connections", async ({server,context,database}) => {
+  const dsn = dsnFor(await createProject(server,{cookie:await logIn(server,context)}),server);
+  const holding = "from pg_stat_activity where datname=current_database() and application_name='hold_abort' and wait_event='PgSleep'";
+  const blocker = database.sql(`begin; set application_name='hold_abort'; select pg_advisory_xact_lock(560,hashint8(id)) from organizations; select pg_sleep(40); rollback`).catch(() => undefined);
+  const waits = () => database.sql("select count(*) from pg_stat_activity where datname=current_database() and wait_event='advisory' and query like '%pg_advisory_xact_lock(560%'");
+  const {origin, username, pathname} = new URL(dsn);
+  const send = (body:string, signal?:AbortSignal) => fetch(`${origin}/api${pathname}/envelope/?sentry_key=${username}`,{
+    method:"POST",signal,body:batch([{timestamp:Date.now()/1000,trace_id:newId(),body,level:"info"}]),
+  });
+  const pending: Promise<Response>[] = [];
+  try {
+    await expect.poll(() => database.sql(`select count(*) ${holding}`)).toBe("1");
+    const client = new AbortController();
+    const first = send("Disconnected",client.signal).then(r=>r.status, e=>e.name);
+    await expect.poll(waits).toBe("1");
+    pending.push(send("Live 0"));
+    await expect.poll(waits).toBe("2");
+    for (let i=1;i<25;i++) pending.push(send(`Live ${i}`));
+    client.abort();
+    expect(await first).toBe("AbortError");
+    expect(await waits()).toBe("2");
+    expect(await database.sql("select count(*) from logs")).toBe("0");
+  } finally {
+    await database.sql(`select pg_terminate_backend(pid) ${holding}`);
+    await blocker;
+  }
+  expect((await Promise.all(pending)).map(r=>r.status)).toEqual(Array(25).fill(200));
+  expect(await database.sql("select count(*)||':'||count(distinct body) from logs where body like 'Live %'")).toBe("25:25");
+});
+
+test("replicas split queued batches at envelope boundaries before counting any logs", async ({server,context,database}) => {
+  const project = await createProject(server,{cookie:await logIn(server,context)});
+  const other = await Server.start(database);
+  await database.sql("update organizations set monthly_logs=8");
+  const send = (target:Server, name:string, n:number) => post(dsnFor(project,target),batch(Array.from({length:n},()=>({timestamp:Date.now()/1000,trace_id:newId(),body:name,level:"info"}))));
+  const results = await Promise.all(Array.from({length:20},(_,i)=>send(i%2?server:other,`Group${String(i).padStart(2,"0")}`,3)));
+  expect(results.filter(r=>r.status===200)).toHaveLength(2);
+  expect(results.filter(r=>r.status===429)).toHaveLength(18);
+  const accepted = results.flatMap((r,i)=>r.ok?[`Group${String(i).padStart(2,"0")}`]:[]);
+  expect(await database.sql("select string_agg(body,',' order by body) from (select body from logs group by body having count(*)=3) g")).toBe(accepted.join(","));
+  expect((await send(other,"LastTwo",2)).status).toBe(200);
+  expect(await database.sql("select count(*) from logs")).toBe("8");
+  expect(await database.sql("select sum(accepted)||':'||sum(bytes)||':'||sum(refused)||':'||sum(refused_bytes) from log_usage")).toBe("8:56:54:378");
+});
