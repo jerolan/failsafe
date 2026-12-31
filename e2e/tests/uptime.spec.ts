@@ -303,3 +303,77 @@ test("project and environment must match on create and edit, even for owners", a
   expect((await save("2", suffix)).status).toBe(400);
   expect(await (await fetch(base + suffix, { headers: session })).json()).toMatchObject({ projectID: "1", environmentID: env.id, envName: "staging" });
 });
+
+test("monitor cursors traverse equal names and statuses in both directions without leaking projects", async ({ database, page: browserPage }) => {
+  test.setTimeout(120_000);
+  const server = await Server.start(database, options);
+  const session = await setUp(server);
+  const { createProject } = await import("../harness.ts");
+  await createProject(server, session);
+  const token = await createToken(server, session, ["org:read", "project:write"]);
+  const headers = { authorization: `Bearer ${token}` };
+  const ids: number[] = [];
+  for (let i = 0; i < 107; i++) {
+    const res = await fetch(server.url + path, { method: "POST", headers, body: JSON.stringify({ ...local, interval: 86400, project: i % 2 ? "1" : null }) });
+    expect(res.status).toBe(201);
+    ids.push((await res.json()).id);
+  }
+  const page = async (suffix: string) => {
+    const res = await fetch(server.url + path + suffix, { headers });
+    expect(res.status).toBe(200);
+    const rows: {id:number; isUp:boolean|null}[] = await res.json();
+    const link = (direction: string) => {
+      const header = res.headers.get("link") ?? "";
+      const match = header.match(new RegExp(`<([^>]+)>; rel="${direction}"; results="true"; cursor="([^"]+)"`));
+      if (!match) return "";
+      const url = new URL(match[1]!, server.url);
+      expect(url.pathname).toBe(path);
+      expect(url.searchParams.get("cursor")).toBe(match[2]);
+      return url.search;
+    };
+    return { ids: rows.map(m => m.id), up: rows.every(m => m.isUp), next: link("next"), previous: link("previous") };
+  };
+  await until("all monitors up", async () => (await page("?sort=status&limit=1")).up);
+  for (const sort of ["name", "-name", "status", "-status", "created", "-created", "project", "-project"]) {
+    const sorted = sort.endsWith("project") ? [...ids.filter((_,i) => i%2 === 0), ...ids.filter((_,i) => i%2 !== 0)] : ids;
+    const order = sort.startsWith("-") ? [...sorted].reverse() : sorted;
+    let suffix = `?sort=${sort}&limit=31`;
+    let last;
+    for (let i = 0; i < 4; i++) {
+      const current = await page(suffix);
+      expect(current.ids, sort).toEqual(order.slice(i*31, (i+1)*31));
+      expect(Boolean(current.previous)).toBe(i > 0);
+      expect(Boolean(current.next)).toBe(i < 3);
+      suffix = current.next;
+      last = current;
+    }
+    for (let i = 2; i >= 0; i--) {
+      last = await page(last!.previous);
+      expect(last.ids).toEqual(order.slice(i*31,(i+1)*31));
+      expect(Boolean(last.previous)).toBe(i > 0);
+    }
+  }
+
+  const [name, value] = session.cookie.split("=") as [string, string];
+  await browserPage.context().addCookies([{ name, value, url: server.url }]);
+  await browserPage.goto(server.url + "/organizations/acme/uptime?sort=name");
+  const next = browserPage.getByRole("button", { name: "Next", exact: true });
+  const previous = browserPage.getByRole("button", { name: "Previous", exact: true });
+  const rows = browserPage.getByRole("table").getByRole("link");
+  await expect(rows).toHaveCount(50);
+  await expect(previous).toBeDisabled();
+  await next.press("Enter");
+  await expect(rows.first()).toHaveAttribute("href", /\/uptime\/51$/);
+  await next.press("Enter");
+  await expect(rows).toHaveCount(7);
+  await expect(next).toBeDisabled();
+  await previous.press("Enter");
+  await expect(rows.first()).toHaveAttribute("href", /\/uptime\/51$/);
+  await browserPage.getByLabel("Sort by").selectOption("-name");
+  await expect(rows.first()).toHaveAttribute("href", /\/uptime\/107$/);
+  await expect(previous).toBeDisabled();
+  const first = await page("?sort=name&limit=5");
+  await database.sql("update organizations set open_membership=false; delete from team_members; update members set role='admin'");
+  expect((await page(first.next)).ids).toEqual(ids.slice(6,15).filter((_,i) => i%2 === 0));
+  expect((await fetch(server.url+path+"?cursor=bad", {headers})).status).toBe(400);
+});
