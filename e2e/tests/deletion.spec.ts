@@ -32,7 +32,7 @@ const instance = `alert_progress api_tokens authenticators environment_backfill 
   operator_audit passkey_logins password_links pending_logins rate_limits recovery_codes secondary_emails sessions setup trace_backfill transaction_backfill transaction_chunk_gaps query_packs query_backfill detector_key finding_packs users`;
 const organization = `alert_deliveries alert_issues alert_recipients alert_rules alerts archive_copy archive_objects assignment_activity
   deploy_projects deploys events feedback fixing_commits ingestion_outcomes invitation_teams invitations issue_assignments issue_comments
-  issue_commits issue_counters issue_hashes issue_moves issue_numbers issue_resolutions issue_tags issues member_alert_queue members organization_identities organization_providers organization_aliases
+  issue_commits issue_counters issue_hashes issue_moves issue_numbers issue_resolutions issue_tags issues member_alert_queue members monitors monitor_checks organization_identities organization_providers organization_aliases
   organizations project_aliases project_environments project_keys project_sources project_subscriptions projects quota_usage release_commits release_heads
   release_projects releases repositories source_files source_links source_names team_members team_projects teams logs log_usage spans span_days span_quota trace_links transactions transaction_chunks transaction_days query_days query_roots query_findings finding_days finding_queue transaction_groups transaction_receipts transaction_quota transaction_windows upload_chunks`;
 
@@ -44,6 +44,10 @@ test("upgrade and restart during organization cleanup", async ({ database }) => 
   const server = await Server.start(database);
   expect((await post(dsnFor(project, old), envelope(newId()))).status).toBe(200);
   await old.kill();
+  const monitor = await fetch(server.url + "/internal/monitors", { method: "POST", headers: session, body: JSON.stringify({ name: "Shop", url: "https://shop.example.invalid/" }) });
+  expect(monitor.status).toBe(201);
+  const monitorId = (await monitor.json()).id;
+  await until("monitor history", async () => (await (await fetch(server.url + "/internal/monitors/" + monitorId, { headers: session })).json()).checks.length > 0);
   const log = {timestamp:Date.now()/1000,trace_id:newId(),level:"info",body:"Erase me"};
   expect((await post(dsnFor(project,server),`{}\n{"type":"log","item_count":1,"content_type":"application/vnd.sentry.items.log+json"}\n${JSON.stringify({items:[log]})}\n`)).ok).toBe(true);
   expect(await database.sql("select count(*) from logs")).toBe("1");

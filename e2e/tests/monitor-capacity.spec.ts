@@ -5,7 +5,7 @@ import { newId, post } from "../corpus.ts";
 import { createProject, dsnFor, expect, Server, setUp, test, until } from "../harness.ts";
 
 // Run separately under the same machine lock as the load suite.
-test("dispatch lag and concurrent ingestion at 60 and 5 seconds @alone", async ({ database }) => {
+test("dispatch lag and concurrent ingestion at 60 and 5 seconds", async ({ database }) => {
   test.skip(!process.env.MEASURE_MONITORS, "Opt-in minute-long capacity experiment");
   test.setTimeout(120_000);
   const options = { env: { ALLOW_PRIVATE_MONITORS: "true" } };
