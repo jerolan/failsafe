@@ -43,6 +43,7 @@ test("follow logs from an error and page through tied times", async ({server, pa
   await page.reload();
   await expect(page.getByText("Checking payment 51", {exact:true})).toBeVisible();
   await evidence("list");
+  expect((await post(dsn,batch([{...items[0],body:"New arrival"}]))).ok).toBe(true);
   await page.getByRole("button", {name:"Load more"}).click();
   await expect(page.getByText("Checking payment 0", {exact:true})).toBeVisible();
   const error = {event_id:newId(),message:"Card expired",contexts:{trace:{trace_id,span_id:newId().slice(0,16)}}};
@@ -340,4 +341,78 @@ test("old log records expire at admission and far future logs display at receipt
   expect((await post(dsn,batch(items))).status).toBe(200);
   expect(await database.sql("select string_agg(body,',' order by event_ns desc) from logs where event_ns<=extract(epoch from now())*1000000000")).toBe("Future,Recent");
   expect(await database.sql("select accepted||':'||invalid from log_usage")).toBe("2:1");
+});
+
+test("search typed logs and continue across empty ranges", async ({server,context,page}) => {
+  const cookie = await logIn(server,context);
+  const dsn = dsnFor(await createProject(server,{cookie}),server);
+  const record = {timestamp:Date.now()/1000,trace_id:newId(),body:"Payment 10%_ cleared",level:"info",attributes:{region:{type:"string",value:"west"},amount:{type:"integer",value:42}}};
+  expect((await post(dsn,batch([record,{...record,body:"Declined",attributes:{}}]))).ok).toBe(true);
+  await page.goto(`${server.url}/organizations/acme/logs`);
+  async function capture(state:string) {
+    for (const colorScheme of ["light","dark"] as const) for (const width of [1200,360]) {
+      await page.emulateMedia({colorScheme});
+      await page.setViewportSize({width,height:850});
+      expect(await page.evaluate(()=>document.documentElement.scrollWidth)).toBeLessThanOrEqual(width);
+      await page.screenshot({path:`../.tmp/evidence/562/${state}-${colorScheme}-${width}.png`,fullPage:true});
+    }
+  }
+  await expect(page.getByText("Declined")).toBeVisible();
+  await capture("list");
+  const input = page.getByLabel("Search logs");
+  await page.getByLabel("Interval").selectOption("now-1h");
+  await input.fill('10%_ region:west region:w* !region:east amount:>=42');
+  await input.press("Enter");
+  await expect(page.getByText("Declined")).toHaveCount(0);
+  await page.reload();
+  await expect(page.getByText(record.body)).toBeVisible();
+  await capture("filtered");
+  await page.getByText("Details",{exact:true}).press("Enter");
+  await expect(page.getByText(/integer/)).toBeVisible();
+  await capture("detail");
+  await input.fill("foo OR bar");
+  await input.press("Enter");
+  await expect(page.getByText(/Unsupported search/)).toBeVisible();
+  await capture("error");
+  await page.getByLabel("Interval").selectOption("now-30d");
+  await input.fill("absent");
+  await input.press("Enter");
+  const more = page.getByRole("button",{name:"Continue search"});
+  await expect(more).toBeVisible();
+  await capture("partial");
+  const before = await page.getByRole("status").filter({hasText:"Searched"}).innerText();
+  await more.click();
+  await expect(page.getByText(before)).toHaveCount(0);
+});
+
+test("a database owner can install pg_trgm; restricted installations can search without it",async ({database})=>{
+  const role = `owner_${database.name}`;
+  await database.sql(`create role ${role} login password 'test-only'; alter database ${database.name} owner to ${role}`);
+  await database.sql(`set role ${role}; create extension pg_trgm; drop extension pg_trgm`);
+  await database.sql(`alter database ${database.name} owner to postgres; grant usage,create on schema public to ${role}`);
+  const server = await Server.start(database,{env:{DATABASE_URL:database.url.replace("postgres:postgres@",`${role}:test-only@`)}});
+  expect(await database.sql("select count(*) from pg_extension where extname='pg_trgm'")).toBe("0");
+  const session = await setUp(server);
+  const dsn = dsnFor(await createProject(server,session),server);
+  const record = {timestamp:Date.now()/1000,trace_id:newId(),level:"info",body:"fallback-search"};
+  expect((await post(dsn,batch([record]))).ok).toBe(true);
+  const r = await fetch(`${server.url}/internal/logs?query=fallback`,{headers:session});
+  expect(await r.json()).toMatchObject([{body:record.body}]);
+});
+
+test("replicas index only closed days and retain late writes",async ({server,database})=>{
+  const session = await setUp(server);
+  const dsn = dsnFor(await createProject(server,session),server);
+  const record = {timestamp:Date.now()/1000,trace_id:newId(),level:"info",body:"before rollover"};
+  expect((await post(dsn,batch([record]))).ok).toBe(true);
+  await database.sql(`do $$ declare d date := (now() at time zone 'UTC')::date-1; begin
+    execute format('create table logs_%s partition of logs for values from (%L) to (%L)',to_char(d,'YYYYMMDD'),d,d+1);
+    update logs set day=d;
+  end $$`);
+  await server.kill();
+  await Promise.all([server.restart(),Server.start(database)]);
+  await expect.poll(()=>database.sql(`select count(*) from pg_indexes where tablename ~ '^logs_[0-9]{8}$' and indexname like '%_gin'`)).toBe("2");
+  await database.sql(`update logs set body='late arrival'`);
+  const r = await fetch(`${server.url}/internal/logs?query=late`,{headers:session});
+  expect(await r.json()).toMatchObject([{body:"late arrival"}]);
 });

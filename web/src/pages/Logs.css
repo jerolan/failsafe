@@ -9,3 +9,10 @@
   .log-list li { grid-template-columns:auto 1fr; }
   .log-list :is(span,code,a) { grid-column:1/-1; }
 }
+.log-list summary { cursor:pointer; color:var(--accent); padding:.35rem 0; }
+.log-list dd { margin:0 0 .5rem; }
+.log-list pre { white-space:pre-wrap; overflow-wrap:anywhere; }
+.log-list li > div { min-width:0; }
+@container (width < 48rem) {
+  .log-list li > div { grid-column:1/-1; }
+}

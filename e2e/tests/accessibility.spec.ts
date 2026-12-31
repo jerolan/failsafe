@@ -57,6 +57,10 @@ test("axe finds no accessibility problem on any screen", async ({ server, page, 
   const dsn = dsnFor(project, server);
   await runSdk("python", "rich", dsn);
   await runSdk("go", "telemetry", dsn);
+  await runSdk("node", "logs", dsn);
+  await page.goto(server.url + "/logs?query=Checkout");
+  await page.getByText("Details", {exact:true}).first().press("Enter");
+  found.push(...await check(page, "filtered log detail"));
   const id = newId();
   await post(dsn, `{"event_id":"${id}"}\n{"type":"event"}\n${JSON.stringify({ event_id: id, message: "Payment failed", contexts: {trace: {trace_id: id}}, release: "shop@1", environment: "production" })}\n`);
   await post(dsn, `{}\n{"type":"user_report"}\n${JSON.stringify({ event_id: id, name: "Ana", email: "ana@example.com", comments: "Missing receipt" })}\n`);

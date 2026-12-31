@@ -64,3 +64,18 @@ Look for `resource.*`, `instrumentation.*`, `event.name` and `sentry.origin` (`a
 Keep both compressed and expanded requests within 12 MiB, with up to 10,000 records, 24 nesting levels, 65,536 protobuf fields or JSON structural tokens (opening braces, opening brackets and commas), and 16 MiB of estimated repeated metadata. Split exports that receive 413.
 
 [OTLP responses](https://opentelemetry.io/docs/specs/otlp/#otlphttp) use the request encoding. HTTP 200 acknowledges committed logs. `partialSuccess.rejectedLogRecords` counts invalid, expired and filtered records, even if all were rejected. Do not retry partial success. A quota refusal stores no logs from the export: HTTP 429 with `Retry-After` and `X-Sentry-Rate-Limits` applies to the whole request. Usage counts otherwise admissible rows as refused and records invalid and filtered rows separately. Storage or capacity failures return 503. Retry 429 and 503 after the indicated delay; other receiver errors are permanent. Errors carry `google.rpc.Status`. Python OTLP HTTP exporter 1.37.0 retries 503 but drops 429; use a Collector with retries enabled if you need quota backoff.
+
+## Search logs
+
+Choose a project, environment, level, service, host, trace ID or interval. Enter a search and press Enter. Each space adds a condition. Matching is case-sensitive.
+
+- `payment "card expired"` finds messages containing both substrings. Quote punctuation such as `"status:400"`. `%` and `_` match literally.
+- `message:paid` matches the entire message. `message:*paid*` allows text before and after it.
+- `region:[east,west] !stage:test` accepts either region and excludes test records. Missing attributes pass a negative filter.
+- `amount:>=10 amount:<20` compares numbers. `amount:10` matches a number and `amount:"10"` matches a string. `region:us-*` matches a prefix.
+
+Use the separate project selector. Boolean expressions with `AND`, `OR`, parentheses and regular expressions are outside this syntax. Expand **Details** to read the typed attributes, including units and full integers.
+
+**Continue search** checks the next older interval, even if the current interval was empty. A search keeps its original time bounds. Refresh for new arrivals. PostgreSQL builds optional text and attribute indexes on closed UTC days in the background. If `pg_trgm` is unavailable, message searches still work and can take longer.
+
+With `event:read`, use `GET /api/0/organizations/{org}/logs/`, `logs/{id}/` and `logs/resources/` under the same organization. The public list uses GlitchTip's literal case-insensitive `query`, repeated `project` IDs and `level`, `traceId`, `service`, `environment`, `host`, `start`, `end`, and `limit` (1–200). Follow the next Link for older records. Filter resources with `resource_type=host`, `service` or `environment`.
