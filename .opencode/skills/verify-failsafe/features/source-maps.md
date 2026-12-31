@@ -46,3 +46,7 @@ Automated proof: `cd e2e && npx playwright test sourcemaps reference`, and `go t
 - A file can have 64 MB. An upload can have 256 MB compressed, and 1 GB after decompression. A larger one gets a clear answer.
 - The debug ID wins. With a release, an upload that has a `dist` matches only events with the same `dist`. An upload without one matches all events. The closest path wins.
 - A [source link](projects.md#source-links) opens the original file, not the minified one.
+
+## Chunks and checksums
+
+With `project:releases`, use the [API helper](api.md) to read `organizations/acme/chunk-upload/`. Check `chunkSize` and `hashAlgorithm` before the CLI upload. After the `web@1` upload, read `organizations/acme/releases/web@1/files/`. Append `?checksum=` and one file’s `sha1`. Only matching files remain. Forty zeros give an empty list.

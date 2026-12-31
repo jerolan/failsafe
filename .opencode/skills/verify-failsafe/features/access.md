@@ -36,7 +36,7 @@ Automated proof: `cd e2e && npx playwright test access`.
 ## Organization login
 
 1. Start a disposable instance with `FAILSAFE_MFA_KEY` set. Sign in as an owner and open Organization.
-2. Add a Google provider with disposable credentials. Verify the callback has a numeric suffix and the secret disappears. Register the callback with the provider before testing login.
+2. Add a Google provider with disposable credentials. Verify the callback has a numeric suffix and the secret disappears. Compare `GET /internal/providers` as the owner with `GET /internal/oidc/providers/acme` from the login page. Only the owner view includes the client ID. Neither returns the secret. Register the callback with the provider before testing login.
 3. Open `/login/acme` in a fresh browser. Check that the provider appears there and stays off `/login`. Check the layout at 360 px in dark mode and on desktop in light mode.
 4. Sign in through Dex. Check the sidebar names the provider. Assign, resolve and comment on an issue. Check Members, assignment history and comments show the provider and mark claims unverified. Make a release token and verify another organization returns 404.
 5. Open Profile and save preferences. With SMTP, confirm a separate address and reset the password. Use the provider again: settings, passwords, addresses and keys must now be protected. Without SMTP, verify Profile explains operator recovery.

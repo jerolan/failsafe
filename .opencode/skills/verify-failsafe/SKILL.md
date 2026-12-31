@@ -16,6 +16,8 @@ scripts/build.sh
 instance.sh up
 ```
 
+To use a published image, skip the build and export `FAILSAFE_IMAGE=ghcr.io/jerolan/failsafe:<commit SHA>` before you run the helper.
+
 `up` starts `compose.yaml`, with an empty database unless the instance already exists, waits for the Docker health check, and prints the URL. The default URL is `http://localhost:18200`.
 
 To run a second instance at the same time, set another name and port in each command: `VERIFY_NAME=other VERIFY_PORT=18201 instance.sh up`.
@@ -26,7 +28,7 @@ To run a second instance at the same time, set another name and port in each com
 instance.sh doctor
 ```
 
-It is read-only. It shows the container state, the health response, the image that runs, and whether that image is the current `failsafe:dev`. Run it first when something looks wrong. `instance.sh logs` prints the server log.
+It is read-only. It shows the container state, the health response, the image that runs, and whether it matches `FAILSAFE_IMAGE` (default `failsafe:dev`). Run it first when something looks wrong. `instance.sh logs` prints the server log.
 
 ## Drive
 

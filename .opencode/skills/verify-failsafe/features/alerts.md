@@ -15,6 +15,8 @@ Failsafe sends an email or calls a webhook when an issue has enough events in a 
 
 Log in, and select "Alerts". The page of a project also has the link "Create an alert rule".
 
+Without SMTP, open **Create an alert rule**. Check that the signed-in request to `GET /internal/alert-settings` returns `{"email":false}` and the form explains why email is unavailable.
+
 ## Driving webhooks with a local receiver
 
 1. Start the instance so that it can call this computer: `ALLOW_PRIVATE_WEBHOOKS=true instance.sh up`. Then run `instance.sh setup` and `instance.sh dsn`.

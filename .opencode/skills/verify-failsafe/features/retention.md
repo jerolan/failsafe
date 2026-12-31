@@ -34,3 +34,9 @@ Time cannot pass in a test, so this feature is the one exception to the rule abo
 - `RETENTION_DAYS=0` stops the start with a message.
 
 Automated proof: `e2e/tests/retention.spec.ts`.
+
+## Transactions and spans
+
+`PERFORMANCE_RETENTION_DAYS` defaults to 30. The shorter of this setting and `RETENTION_DAYS` controls individual transactions and spans. Daily summaries follow `RETENTION_DAYS`.
+
+Start a disposable instance with `PERFORMANCE_RETENTION_DAYS=1`. Send the Node and Go [telemetry cases](performance.md). As in `e2e/tests/performance.spec.ts`, move the receipt day of `transactions`, `spans` and `span_days` three days back, then restart. Check that **Individual transactions** is empty and the errors still open.
