@@ -245,3 +245,40 @@ test("a worker rechecks DNS at dispatch even when a prior writer allowed the hos
     expect(hits).toEqual(["/first"]);
   } finally { receiver.closeAllConnections(); receiver.close(); }
 });
+
+test("kill after receiver response but before commit leaves the POST unknown for the rest of its minute", async ({ database }) => {
+  const server = await Server.start(database, options);
+  const call = await client(server);
+  const replies: (() => void)[] = [];
+  const receiver = createServer((_, response) => {
+    replies.push(() => { response.writeHead(503); response.end(); });
+  }).listen(0);
+  await once(receiver, "listening");
+  try {
+    const addr = receiver.address();
+    if (!addr || typeof addr === "string") throw Error("missing port");
+    const saved = await call("POST", "", { ...local, monitorType: "POST", interval: 60, timeout: 3, confirmationThreshold: 1,
+      url: `http://host.docker.internal:${addr.port}/once` });
+    expect(saved.status).toBe(201);
+    const id = `${(await saved.json()).id}/`;
+    await until("receiver has POST", async () => replies.length === 1);
+    // Keep the result transaction waiting on its monitor until the process is dead.
+    const holding = "from pg_stat_activity where datname=current_database() and application_name='hold_monitor' and wait_event='PgSleep'";
+    const lock = database.sql("begin; set application_name='hold_monitor'; select id from monitors for update; select pg_sleep(40); rollback").catch(() => undefined);
+    try {
+      await expect.poll(() => database.sql(`select count(*) ${holding}`)).toBe("1");
+      replies[0]!();
+      await expect.poll(() => database.sql("select count(*) from pg_stat_activity where datname=current_database() and wait_event_type='Lock' and query like '%update monitor_checks%'")).toBe("1");
+      await server.kill();
+    } finally {
+      await database.sql(`select pg_terminate_backend(pid) ${holding}`);
+      await lock;
+    }
+    await server.restart();
+    const probe = await call("POST", "", local);
+    const second = `${(await probe.json()).id}/`;
+    await until("scheduler progressed past the previous lease", async () => (await (await call("GET", second)).json()).checks.length >= 6);
+    expect(replies).toHaveLength(1);
+    expect(await (await call("GET", id)).json()).toMatchObject({ isUp: null, lastChange: null, checks: [{ isUp: null, responseTime: null }] });
+  } finally { receiver.closeAllConnections(); receiver.close(); }
+});
