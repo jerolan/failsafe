@@ -195,3 +195,23 @@ test("log admission counts canonical bytes and keeps client reports out of error
   expect(await database.sql("select sum(accepted)||':'||sum(bytes)||':'||sum(refused_bytes) from log_usage")).toBe("1:15:30");
 });
 
+test("queued log batches leave connections for readers", async ({server,context,database}) => {
+  const cookie = await logIn(server,context);
+  const dsn = dsnFor(await createProject(server,{cookie}),server);
+  const holding = "from pg_stat_activity where datname=current_database() and application_name='hold_quota' and wait_event='PgSleep'";
+  const blocker = database.sql(`begin; set application_name='hold_quota'; select pg_advisory_xact_lock(560,hashint8(id)) from organizations; select pg_sleep(40); rollback`).catch(() => undefined);
+  const writes:Promise<Response>[] = [];
+  try {
+    await expect.poll(() => database.sql(`select count(*) ${holding}`)).toBe("1");
+    const body = batch([{timestamp:Date.now()/1000,trace_id:newId(),level:"info",body:"Queued"}]);
+    for (let i=0;i<30;i++) writes.push(post(dsn,body));
+    await expect.poll(() => database.sql("select count(*) from pg_stat_activity where datname=current_database() and wait_event='advisory'")).not.toBe("0");
+    const response = await fetch(`${server.url}/internal/projects`, {headers:{cookie}, signal:AbortSignal.timeout(5000)});
+    expect(response.status).toBe(200);
+  } finally {
+    await database.sql(`select pg_terminate_backend(pid) ${holding}`);
+    await blocker;
+  }
+  expect((await Promise.all(writes)).filter(r=>r.ok)).toHaveLength(30);
+  expect(await database.sql("select count(*) from logs")).toBe("30");
+});

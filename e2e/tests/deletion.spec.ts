@@ -44,6 +44,9 @@ test("upgrade and restart during organization cleanup", async ({ database }) => 
   const server = await Server.start(database);
   expect((await post(dsnFor(project, old), envelope(newId()))).status).toBe(200);
   await old.kill();
+  const log = {timestamp:Date.now()/1000,trace_id:newId(),level:"info",body:"Erase me"};
+  expect((await post(dsnFor(project,server),`{}\n{"type":"log","item_count":1,"content_type":"application/vnd.sentry.items.log+json"}\n${JSON.stringify({items:[log]})}\n`)).ok).toBe(true);
+  expect(await database.sql("select count(*) from logs")).toBe("1");
   await database.sql(`insert into transaction_groups(project_id,name,op,method) values(1, 'checkout', 'task', '')`);
   await database.sql(`select store_transaction_roots(1,array[row(gen_random_uuid(),gen_random_uuid(),int8send(1),null,
     now(),100,'checkout','task','','ok','prod','',false)::transaction_root])`);
