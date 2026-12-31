@@ -151,7 +151,7 @@ func (s *Service) logs(w http.ResponseWriter, r *http.Request) error {
 	// Keep the lookahead and bounded count in PostgreSQL. A record may be
 	// 2 MiB. Stop before sending another row once the page has used 6 MiB.
 	var items []logRow
-	err = s.logRead(ctx, func(ctx context.Context, tx pgx.Tx) error {
+	read := func(ctx context.Context, tx pgx.Tx) error {
 		rows, err := tx.Query(ctx, `with matches as (
 			select p.name,l.* from `+identity.Projects(ctx)+` p cross join lateral (
 				select * from logs where project_id=p.id and event_ns >= $2 and event_ns < $3
@@ -172,7 +172,17 @@ func (s *Service) logs(w http.ResponseWriter, r *http.Request) error {
 		}
 		items, err = pgx.CollectRows(rows, pgx.RowToStructByPos[logRow])
 		return err
-	})
+	}
+	// Cold heap reads can exhaust a whole day's budget. Retry a smaller
+	// suffix and advance only through that suffix, even when it is empty.
+	ctx, cancel := context.WithTimeout(ctx, 900*time.Millisecond)
+	defer cancel()
+	err = s.logRead(ctx, 400*time.Millisecond, read)
+	if err == logTimeout && pos.End-lower > int64(time.Hour) {
+		lower = pos.End - (pos.End-lower)/8
+		a[1] = lower
+		err = s.logRead(ctx, 400*time.Millisecond, read)
+	}
 	if err != nil {
 		return err
 	}
@@ -194,6 +204,7 @@ func (s *Service) logs(w http.ResponseWriter, r *http.Request) error {
 			last := items[len(items)-1]
 			pos.NS, _ = strconv.ParseInt(last.Time, 10, 64)
 			pos.ID = last.ID
+			pos.End = pos.NS + 1 // Keep ties eligible while moving the search window.
 			lower = pos.NS
 		} else {
 			pos.End = lower
@@ -245,7 +256,7 @@ func (s *Service) logResources(w http.ResponseWriter, r *http.Request) error {
 	// continuation if older partitions exist. A later row may have arrived late.
 	var items []resource
 	var next string
-	err = s.logRead(ctx, func(ctx context.Context, tx pgx.Tx) error {
+	err = s.logRead(ctx, 800*time.Millisecond, func(ctx context.Context, tx pgx.Tx) error {
 		end := time.Now().UTC().Truncate(24 * time.Hour).AddDate(0, 0, 1)
 		if q.Has("cursor") {
 			var err error

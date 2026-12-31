@@ -104,22 +104,24 @@ func (s *Service) logLinks(w http.ResponseWriter, r *http.Request, q url.Values,
 	w.Header().Set("Link", fmt.Sprintf(`%s, <%s%s>; rel="next"; results="%t"; cursor="%s"`, previous, base, q.Encode(), next != "", next))
 }
 
+var logTimeout = httpapi.Fail(503, "Log search timed out. Choose a shorter interval or a single project.")
+
 // Bound the whole request as well as each statement. SET LOCAL must never
 // affect the next borrower of this pooled connection.
-func (s *Service) logRead(ctx context.Context, read func(context.Context, pgx.Tx) error) error {
-	ctx, cancel := context.WithTimeout(ctx, 900*time.Millisecond)
+func (s *Service) logRead(ctx context.Context, budget time.Duration, read func(context.Context, pgx.Tx) error) error {
+	ctx, cancel := context.WithTimeout(ctx, budget+50*time.Millisecond)
 	defer cancel()
 	err := pgx.BeginFunc(ctx, s.db, func(tx pgx.Tx) error {
 		// A generic plan cannot use the event-time distribution of each day.
 		// It can scan every partition even for a narrow slice.
-		if _, err := tx.Exec(ctx, `set local statement_timeout='800ms'; set local plan_cache_mode=force_custom_plan`); err != nil {
+		if _, err := tx.Exec(ctx, `set local statement_timeout='`+budget.String()+`'; set local plan_cache_mode=force_custom_plan`); err != nil {
 			return err
 		}
 		return read(ctx, tx)
 	})
 	var pgErr *pgconn.PgError
 	if errors.Is(ctx.Err(), context.DeadlineExceeded) || errors.As(err, &pgErr) && pgErr.Code == "57014" {
-		return httpapi.Fail(503, "Log search timed out. Choose a shorter interval or a single project.")
+		return logTimeout
 	}
 	return err
 }

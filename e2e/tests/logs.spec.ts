@@ -643,3 +643,31 @@ test("log read budgets end lock waits and return an explicit error",async({serve
   }
   expect((await fetch(server.url+"/internal/logs",{headers:session})).status).toBe(200);
 });
+
+test("a cancelled scan retries a smaller suffix without skipping the prefix",async({server,database})=>{
+  const session=await setUp(server);
+  const dsn=dsnFor(await createProject(server,session),server);
+  const rows=[1,5].map(hours=>({timestamp:Date.now()/1000-hours*3600,trace_id:newId(),level:"info",body:`retry ${hours}`}));
+  expect((await post(dsn,batch(rows))).ok).toBe(true);
+  // Hold only until the first reader abandons its lock request. The second
+  // transaction has a different virtual transaction ID even on the same PID.
+  const blocker=database.sql(`begin;set application_name='slow_slice';lock only logs in access exclusive mode;
+    do $$ declare first_reader text;begin loop
+      select virtualtransaction into first_reader from pg_locks where database=(select oid from pg_database where datname=current_database()) and relation='logs'::regclass and mode='AccessShareLock' and not granted limit 1;
+      exit when first_reader is not null;
+      if clock_timestamp()-statement_timestamp()>interval '10 seconds' then raise exception 'no reader'; end if;
+      perform pg_sleep(0.01);
+    end loop;
+    while exists(select from pg_locks where virtualtransaction=first_reader and relation='logs'::regclass and not granted) loop perform pg_sleep(0.01); end loop;
+    end $$;commit`);
+  await expect.poll(()=>database.sql(`select count(*) from pg_stat_activity where datname=current_database() and application_name='slow_slice' and wait_event='PgSleep'`)).toBe("1");
+  const path=server.url+"/internal/logs?page=1&start=now-1d&query=retry";
+  const [r]=await Promise.all([fetch(path,{headers:session}),blocker]);
+  expect(r.status).toBe(200);
+  const first=await r.json();
+  expect(first.items).toMatchObject([{body:"retry 1"}]);
+  expect(first.next).toBeTruthy();
+  const last=await (await fetch(path+"&cursor="+first.next,{headers:session})).json();
+  expect(last.items).toMatchObject([{body:"retry 5"}]);
+  expect(last.next).toBe("");
+});
