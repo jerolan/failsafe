@@ -1,3 +1,6 @@
+import { execFile } from "node:child_process";
+import { promisify } from "node:util";
+import { queuedWrites } from "../queued-writes.ts";
 import { envelope, newId, post } from "../corpus.ts";
 import { createProject, type Database, dsnFor, expect, Server, setUp, test } from "../harness.ts";
 
@@ -54,6 +57,27 @@ test("a retry on a summarized day counts once and a late insert invalidates the 
   expect((await post(dsn, late)).status).toBe(200);
   expect(await database.sql(`select count(*),count(distinct event_id) from events where day=${day}`)).toBe("2|2");
   expect(await database.sql("select event_count from issues")).toBe("2");
+});
+
+test("a complete summary starts only one partition scan and a stale negative cannot hide a retry", async ({ database, server }) => {
+  const { dsn, body, partition, create } = await seed(database, server);
+  await database.sql(create);
+  await built(database, partition);
+  // An empty fallback still initializes every partition. Inspect the nested
+  // plan in this session only; index scan counters miss unused branches.
+  const { stderr } = await promisify(execFile)("docker", ["exec", database.server, "psql", "-U", "postgres", "-d", database.name, "-XqAt", "-v", "ON_ERROR_STOP=1", "-c", `
+    load 'auto_explain'; set auto_explain.log_level=notice;
+    set auto_explain.log_nested_statements=on; set auto_explain.log_min_duration=0;
+    select event_duplicates(array[1::bigint],array[gen_random_uuid()],array[day],array[day+1],array[day],array[digest]) ${summary}`]);
+  expect(stderr.match(new RegExp(`Scan .*on ${partition} `, "g"))).toHaveLength(1);
+
+  // Both writers prepare their negative answers before the move commits.
+  const retry = () => post(dsn, body);
+  const replies = await queuedWrites(database, retry, retry, `
+    select pg_advisory_xact_lock(516,hashtext(project_id::text || event_id::text)) from events;
+    update events set day=${day}`, true);
+  expect(replies.map(r => r.status)).toEqual([200, 200]);
+  await countedOnce(database);
 });
 
 test("a missing summary overrides a cached negative after a late delivery", async ({ database, server }) => {
