@@ -15,4 +15,6 @@
 
 ## Search and inspect
 
-Run `npx playwright test logs.spec.ts -g 'search typed logs'` with the built image. In `.tmp/evidence/562/` compare list, filtered, detail, error and partial states at both widths and color schemes. On the SDK instance enter `Checkout` in **Search logs**, press Enter, reload and open **Details** with Enter. Check typed values. Try `a OR b`, then an absent word over 30 days. Choose **Continue search** and check the earlier UTC boundary.
+Run `npx playwright test logs.spec.ts` with the built image. Compare list, filtered, detail, searching, partial, retry, error and old-trace screenshots in `.tmp/evidence/562/` at 360 and 1200 px in light and dark. Check the full-width search field and keyboard focus on **Details**. Verify sorted rows, units, arrays, wrapped values and `9223372036854775807`.
+
+Apply a 30-day search with only an oldest-day match. Expect sequential requests and a result without more clicks. Check a 20-day-old trace. Stop mid-search, then resume at the last cursor. Check the 15-second pause, UTC range and count. Change filters or leave to cancel. Inject a later 503: rows must remain and **Try again** must repeat only the failed cursor. Expect an empty state only after exhaustion.
