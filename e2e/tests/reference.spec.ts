@@ -488,3 +488,26 @@ test("OTLP reports permanent record losses and refuses ambiguous media", async (
   // GlitchTip drops scope metadata. Retain the Relay namespace for correlation.
   expect(await database.sql(`select attributes->'instrumentation.name'->>'value' from logs where attributes->'event.name'->>'value'='authorized'`)).toBe("checkout");
 });
+
+// GlitchTip 7 apps/logs/api.py: literal ILIKE, UUID lookup and resource inventory.
+// Failsafe uses the event nanoseconds and sequence for IDs instead of UUIDv7,
+// derives resources from visible retained rows, and reserves typed syntax for the UI.
+test("GlitchTip log list, detail and resources", async ({server,context}) => {
+  const session = {cookie:await logIn(server,context)};
+  const project = await createProject(server,session);
+  const token = await createToken(server,session,["event:read"]);
+  const call = (suffix:string) => fetch(`${server.url}/api/0/organizations/acme/logs/${suffix}`,{headers:{Authorization:`Bearer ${token}`}});
+  const record = {timestamp:Date.now()/1000,level:"warn",trace_id:newId(),body:"Paid 10%_",attributes:{"sentry.service":{type:"string",value:"checkout"}}};
+  const payload = `{}\n{"type":"log","content_type":"application/vnd.sentry.items.log+json","item_count":2}\n${JSON.stringify({items:[record,record]})}\n`;
+  expect((await post(dsnFor(project,server),payload)).ok).toBe(true);
+  const list = await call(`?project=${new URL(project.dsn).pathname.split("/").pop()}&level=WARNING&query=paid%2010%25_&limit=1`);
+  expect(list.status).toBe(200);
+  const [row] = await list.json();
+  expect(row).toMatchObject({body:record.body,level:"warn",service:"checkout"});
+  expect(await (await call(`${row.id}/`)).json()).toEqual(row);
+  const cursor = list.headers.get("link")!.match(/cursor="([^"]+)"/)![1];
+  const next = await (await call(`?limit=1&cursor=${cursor}`)).json();
+  expect(next).toHaveLength(1);
+  expect(next[0].id).not.toBe(row.id);
+  expect(await (await call("resources/?resource_type=service")).json()).toMatchObject([{type:"service",name:"checkout"}]);
+});

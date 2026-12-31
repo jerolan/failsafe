@@ -36,6 +36,9 @@ allow POST /api/0/organizations/{org}/chunk-upload
 allow GET /api/0/organizations/{org}/environments
 allow DELETE /api/0/organizations/{org}/issues
 allow GET /api/0/organizations/{org}/issues
+allow GET /api/0/organizations/{org}/logs
+allow GET /api/0/organizations/{org}/logs/{log}
+allow GET /api/0/organizations/{org}/logs/resources
 allow PUT /api/0/organizations/{org}/issues
 allow DELETE /api/0/organizations/{org}/issues/{issue}
 allow GET /api/0/organizations/{org}/issues/{issue}

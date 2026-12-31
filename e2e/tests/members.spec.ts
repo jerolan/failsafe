@@ -36,6 +36,7 @@ function changes() {
   add("POST", org + "/repos", "manager");
   for (const path of ["/internal/issues", org + "/issues"]) add("PUT DELETE", path);
   // GET /internal/logs requires membership and limits all rows to visible projects.
+  // Public logs, log detail and resources require event:read and visible projects.
   // GET /internal/traces/{trace} reads only the member’s visible projects (organization-isolation.spec.ts).
   // GET /internal/performance/findings, /internal/performance and /internal/performance/{slug}/{transaction} are read-only for every member with project access.
   // GET transaction-groups and group detail, trend and spans require event:read and project access.

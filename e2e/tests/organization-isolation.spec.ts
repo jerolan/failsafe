@@ -79,6 +79,9 @@ function decisions() {
   add("GET", "/internal/performance/{slug}/{transaction}");
   add("GET", "/internal/performance/findings", { query: "?project={slug}", empty: "array" });
   add("GET", "/internal/logs", { query: "?project={slug}", empty: "array" });
+  add("GET", org + "/logs", { query: "?project={projectID}", empty: "array" });
+  add("GET", org + "/logs/{log}");
+  add("GET", org + "/logs/resources", { empty: "array" });
   add("GET", "/internal/performance", { query: "?project={slug}", empty: "array" });
   add("GET", org + "/transaction-groups", { query: "?project={projectID}", empty: "array" });
   add("GET", org + "/transaction-groups/{group}");
@@ -184,7 +187,7 @@ for (const closed of [false, true]) test(closed ? "each route isolates closed pr
   const dsn = dsnFor(remote, server);
   const now = Date.now() / 1000;
   const sharedTrace = newId(), visibleTransaction = newId();
-  const hiddenLog = {timestamp:now,trace_id:sharedTrace,level:"warn",body:"classified-log"};
+  const hiddenLog = {timestamp:now,trace_id:sharedTrace,level:"warn",body:"classified-log",attributes:{"sentry.service":{type:"string",value:"classified-service"}}};
   expect((await post(dsn,`{}\n{"type":"log","item_count":1,"content_type":"application/vnd.sentry.items.log+json"}\n${JSON.stringify({items:[hiddenLog]})}\n`)).ok).toBe(true);
   expect(await beta(`/logs?trace=${sharedTrace}`)).toMatchObject([{body:"classified-log"}]);
   expect((await post(dsn, `{}\n{"type":"transaction"}\n${JSON.stringify({ event_id: newId(), transaction: "classified-route", spans:[{span_id:newId().slice(0,16),op:"db",description:"SELECT classified FROM records",start_timestamp:now-1,timestamp:now}], contexts: { trace: { trace_id: sharedTrace, span_id: newId().slice(0,16) } }, start_timestamp: now - 1, timestamp: now })}\n`)).ok).toBe(true);
@@ -202,6 +205,7 @@ for (const closed of [false, true]) test(closed ? "each route isolates closed pr
   expect((await post(dsn, `{}\n{"type":"event"}\n${JSON.stringify({event_id:newId(), message:"classified-error", contexts:{trace:{trace_id:privateTrace}}})}\n`)).ok).toBe(true);
   const values: Record<string, string> = {
     trace: privateTrace,
+    log: (await (await request("beta", "/api/0/organizations/beta/logs/")).json())[0].id,
     transaction: (await beta("/performance"))[0].id,
     group: String((await beta("/performance?view=groups"))[0].id),
     team: "beta", member: (await beta("/members"))[0].id, org: "acme", slug: remote.slug, project: remote.slug, projectID: String(remote.id), issue: String(issue.id), event, version,

@@ -21,6 +21,10 @@ import (
 // RegisterMoves exposes the same operations to scoped tokens.
 func (s *Service) RegisterMoves(mux httpapi.Registrar, auth *identity.Service) {
 	const list = "/api/0/organizations/{org}/issues/"
+	const logs = "/api/0/organizations/{org}/logs/"
+	auth.Public(mux, "GET "+logs, identity.ReadEvents, s.logs)
+	auth.Public(mux, "GET "+logs+"{log}/", identity.ReadEvents, s.logs)
+	auth.Public(mux, "GET "+logs+"resources/", identity.ReadEvents, s.logResources)
 	auth.Public(mux, "PUT "+list, identity.WriteEvents, s.bulk)
 	auth.Public(mux, "PUT /api/0/projects/{org}/{project}/issues/", identity.WriteEvents, s.bulk)
 	auth.Public(mux, "DELETE "+list, identity.AdminEvents, s.bulk)
