@@ -13,15 +13,22 @@ export function Logs() {
   useTitle("Logs");
   const [params, setParams] = useSearchParams();
   const projects = useQuery(projectsQuery);
+  const start = params.get("start") ?? "now-7d";
+  const end = params.get("end");
+  const custom = end !== null || !["now-1h","now-24h","now-7d","now-14d","now-30d"].includes(start);
   return <>
     <div className="page-header"><h1>Logs</h1></div>
-    <form className="filters performance" key={params.toString()+String(projects.isSuccess)} onSubmit={e => {
+    <form className="filters performance" key={params.toString()} onSubmit={e => {
       e.preventDefault();
       const next = new URLSearchParams();
       new FormData(e.currentTarget).forEach((value, key) => { if (value) next.set(key, String(value)); });
+      if (next.get("start") === "custom") {
+        next.set("start", start);
+        if (end) next.set("end", end);
+      }
       setParams(next);
     }}>
-      <label>Project<select name="project" defaultValue={params.get("project") ?? ""}>
+      <label>Project<select key={String(projects.isSuccess)} name="project" defaultValue={params.get("project") ?? ""}>
         <option value="">All projects</option>
         {projects.data?.map(p => <option key={p.slug} value={p.slug}>{p.name}</option>)}
       </select></label>
@@ -33,9 +40,10 @@ export function Logs() {
         <option value="">All levels</option>
         {levels.map(level => <option key={level} value={level}>{level.toUpperCase()}</option>)}
       </select></label>
-      <label>Interval<select name="start" defaultValue={params.get("start") ?? ""}>
+      <label>Interval<select name="start" defaultValue={custom ? "custom" : start}>
+        {custom && <option value="custom">{start} to {end ?? "now"}</option>}
         <option value="now-1h">Last hour</option><option value="now-24h">Last 24 hours</option>
-        <option value="now-7d">Last 7 days</option><option value="">Last 14 days</option><option value="now-30d">Last 30 days</option>
+        <option value="now-7d">Last 7 days</option><option value="now-14d">Last 14 days</option><option value="now-30d">Last 30 days</option>
       </select></label>
       <label>Search logs<input type="search" name="query" aria-describedby="log-help" defaultValue={params.get("query") ?? ""} /></label>
       <button className="primary">Apply</button>
@@ -54,7 +62,7 @@ export function LogList({query, embedded = false}: {query:string; embedded?:bool
     queryFn:({signal,pageParam}) => {
       const params = new URLSearchParams(query);
       if (pageParam) params.set("cursor",pageParam);
-      if (!embedded) params.set("viewer","1");
+      if (embedded && !params.has("start")) params.set("start","now-30d");
       params.set("page","1");
       return api<Page>(`/logs?${params}`, {signal});
     },
@@ -69,7 +77,7 @@ export function LogList({query, embedded = false}: {query:string; embedded?:bool
     {query ? <Link to="/logs">Clear filters</Link> : <p>Enable logs in your Sentry SDK and send a message with your project DSN.</p>}
   </Empty>;
   return <>
-    {last.next && <p role="status">Searched {last.from} to {list.data.pages[0]!.until}. Showing {rows.length} logs. Older results may remain.</p>}
+    {last.next && <p className="log-progress" role="status">Searched {last.from} to {list.data.pages[0]!.until}. Showing {rows.length} logs. Older results may remain.</p>}
     <ol className="log-list" aria-label="Logs, newest first">
       {rows.map(row => {
         const level = levels[Math.floor((row.severity-1)/4)];
