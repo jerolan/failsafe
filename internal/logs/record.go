@@ -7,6 +7,7 @@ import (
 	"encoding/json"
 	"math/big"
 	"strings"
+	"time"
 
 	"github.com/jerolan/failsafe/internal/privacy"
 )
@@ -77,35 +78,54 @@ func (a attribute) size() (int, bool) {
 	return n, true
 }
 
+type wireRecord struct {
+	Timestamp  json.RawMessage      `json:"timestamp"`
+	Trace      string               `json:"trace_id"`
+	Span       string               `json:"span_id"`
+	Body       *string              `json:"body"`
+	Level      string               `json:"level"`
+	Severity   int                  `json:"severity_number"`
+	Attributes map[string]attribute `json:"attributes"`
+}
+
 // Parse counts canonical bytes before scrubbing, as in Relay's relay-ourlogs/src/size.rs.
 func Parse(data []byte, settings privacy.Settings) (Record, bool) {
-	var input struct {
-		Timestamp  json.RawMessage      `json:"timestamp"`
-		Trace      string               `json:"trace_id"`
-		Span       string               `json:"span_id"`
-		Body       *string              `json:"body"`
-		Level      string               `json:"level"`
-		Severity   int                  `json:"severity_number"`
-		Attributes map[string]attribute `json:"attributes"`
-	}
+	var input wireRecord
 	d := json.NewDecoder(bytes.NewReader(data))
 	d.UseNumber()
 	if !json.Valid(data) || d.Decode(&input) != nil || input.Body == nil || strings.ContainsRune(*input.Body, 0) || !identifier(input.Trace, 32) || input.Span != "" && !identifier(input.Span, 16) {
 		return Record{}, false
 	}
-	if len(input.Timestamp) > 32 || bytes.ContainsAny(input.Timestamp, "eE") {
+	ns, ok := timestamp(input.Timestamp)
+	if !ok {
 		return Record{}, false
 	}
-	seconds, ok := new(big.Rat).SetString(string(input.Timestamp))
+	return input.record(ns, settings)
+}
+
+func timestamp(raw []byte) (int64, bool) {
+	// sentry-go v0.50.1 serializes Log.Timestamp as time.Time.
+	if len(raw) > 0 && raw[0] == '"' {
+		var t time.Time
+		if json.Unmarshal(raw, &t) != nil || !t.After(time.Unix(0, 0)) || t.After(time.Unix(0, 1<<63-1)) {
+			return 0, false
+		}
+		return t.UnixNano(), true
+	}
+	if len(raw) > 32 || bytes.ContainsAny(raw, "eE") {
+		return 0, false
+	}
+	seconds, ok := new(big.Rat).SetString(string(raw))
 	if !ok || seconds.Sign() <= 0 {
-		return Record{}, false
+		return 0, false
 	}
 	seconds.Mul(seconds, big.NewRat(1e9, 1))
 	ns := new(big.Int).Quo(seconds.Num(), seconds.Denom())
-	if !ns.IsInt64() || ns.Sign() <= 0 {
-		return Record{}, false
-	}
-	r := Record{EventNS: ns.Int64(), Trace: strings.ToLower(input.Trace), Span: strings.ToLower(input.Span), Bytes: len(*input.Body)}
+	return ns.Int64(), ns.IsInt64() && ns.Sign() > 0
+}
+
+func (input wireRecord) record(ns int64, settings privacy.Settings) (Record, bool) {
+	r := Record{EventNS: ns, Trace: strings.ToLower(input.Trace), Span: strings.ToLower(input.Span), Bytes: len(*input.Body)}
 	r.Body = settings.Field("body", *input.Body).(string)
 	attrs := input.Attributes
 	if attrs == nil {
@@ -121,7 +141,9 @@ func Parse(data []byte, settings privacy.Settings) (Record, bool) {
 		if _, masked := a.Value.(string); masked {
 			a.Type = "string"
 		}
-		a.Unit = settings.Text(key, a.Unit)
+		if a.Unit != "" {
+			a.Unit = settings.Text(key, a.Unit)
+		}
 		attrs[key] = a
 	}
 	r.Bytes = max(1, r.Bytes)
@@ -151,4 +173,28 @@ func Parse(data []byte, settings privacy.Settings) (Record, bool) {
 	r.Host = text("host.name")
 	r.Attributes, _ = json.Marshal(attrs)
 	return r, true
+}
+
+// Matches applies the project filter to individual fields, including array elements.
+func (r Record) Matches(match func(string) bool) bool {
+	if match(r.Body) {
+		return true
+	}
+	var attrs map[string]attribute
+	if json.Unmarshal(r.Attributes, &attrs) != nil {
+		return true
+	}
+	for _, a := range attrs {
+		if text, ok := a.Value.(string); ok && match(text) {
+			return true
+		}
+		if values, ok := a.Value.([]any); ok {
+			for _, v := range values {
+				if text, ok := v.(string); ok && match(text) {
+					return true
+				}
+			}
+		}
+	}
+	return false
 }

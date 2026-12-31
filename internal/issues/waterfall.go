@@ -163,7 +163,20 @@ func (s *Service) trace(w http.ResponseWriter, r *http.Request) error {
 		return err
 	}
 	if len(parts) == 0 {
-		return httpapi.ErrNotFound
+		// SDKs propagate trace IDs even when no transaction was sampled.
+		var ns int64
+		err := s.db.QueryRow(ctx, `select l.event_ns from `+identity.Projects(ctx)+` p cross join lateral (
+			select event_ns from logs where project_id=p.id and trace=$2 order by event_ns limit 1
+		) l where p.organization_id=$1 order by l.event_ns limit 1`, identity.From(ctx).Organization.ID, trace).Scan(&ns)
+		if err == pgx.ErrNoRows {
+			return httpapi.ErrNotFound
+		}
+		if err != nil {
+			return err
+		}
+		return httpapi.Write(w, 200, map[string]any{
+			"started": time.Unix(0, ns), "parts": []tracePart{}, "truncated": false, "partial": false,
+		})
 	}
 	// Never use inaccessible rows for the time axis, ordering or limit.
 	var partial bool

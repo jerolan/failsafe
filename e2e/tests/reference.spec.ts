@@ -1,3 +1,4 @@
+// GlitchTip queues logs and shares throttle settings. Failsafe commits before replying and counts logs and bytes separately (logs.spec.ts).
 // GlitchTip’s n-plus-one/ ranks average repetitions across transactions. The Performance findings view
 // requires an actual qualifying sequence within one segment, following Sentry (findings.spec.ts).
 // GlitchTip stores embedded spans with optional DuckDB. Failsafe stores both SDK formats in PostgreSQL (spans.spec.ts).

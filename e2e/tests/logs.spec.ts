@@ -1,3 +1,6 @@
+import { runSdk, serveBrowserApp } from "../sdks.ts";
+import { queuedWrites } from "../queued-writes.ts";
+import { Server, setUp } from "../harness.ts";
 import { newId, post } from "../corpus.ts";
 import { createProject, dsnFor, expect, logIn, test } from "../harness.ts";
 
@@ -24,7 +27,11 @@ test("follow logs from an error and page through tied times", async ({server, pa
       await page.emulateMedia({colorScheme});
       await page.setViewportSize({width:colorScheme === "light" ? 1200 : 360, height:760});
       expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(page.viewportSize()!.width);
-      await page.screenshot({path:`../.tmp/evidence/560/${state}-${colorScheme}.png`,fullPage:state === "error"});
+      if (state === "error") {
+        await page.screenshot({path:`../.tmp/evidence/560/error-full-${colorScheme}.png`,fullPage:true});
+        await page.getByText("Checking payment 51", {exact:true}).scrollIntoViewIfNeeded();
+      }
+      await page.screenshot({path:`../.tmp/evidence/560/${state}-${colorScheme}.png`});
     }
   }
   await page.goto(`${server.url}/organizations/acme/logs`);
@@ -47,5 +54,107 @@ test("follow logs from an error and page through tied times", async ({server, pa
   await evidence("error");
   await page.getByRole("link", {name:"Open trace"}).first().click();
   await expect(page).toHaveURL(new RegExp(`/traces/${trace_id}`));
+});
+
+for (const sdk of ["browser", "node", "python", "go"] as const) {
+  test(`read a ${sdk} SDK log`, async ({server, page, context, database}) => {
+    const cookie = await logIn(server, context);
+    const dsn = dsnFor(await createProject(server, {cookie}), server);
+    if (sdk === "browser") {
+      await using app = await serveBrowserApp();
+      await app.open(page, "logs", dsn);
+      await expect.poll(() => database.sql("select count(*) from logs")).toBe("1");
+    } else {
+      const result = await runSdk(sdk,"logs",dsn);
+      expect(result.code,result.output).toBe(0);
+    }
+    await page.goto(`${server.url}/organizations/acme/logs`);
+    await expect(page.getByText("Checkout started", {exact:true})).toBeVisible();
+    await page.getByRole("link",{name:"Open trace"}).click();
+    await expect(page.getByText("No spans or errors in this trace.")).toBeVisible();
+    await expect(page.getByText("Checkout started", {exact:true})).toBeVisible();
+  });
+}
+
+test("two replicas share monthly log bytes independently of errors", async ({server, database, context}) => {
+  const project = await createProject(server, {cookie:await logIn(server,context)});
+  const other = await Server.start(database);
+  await database.sql("update organizations set monthly_log_bytes=5");
+  const data = batch([{timestamp:Date.now()/1000,trace_id:newId(),body:"Retry",level:"warn"}]);
+  const send = (target:Server) => post(dsnFor(project,target),data);
+  const responses = await queuedWrites(database, () => send(server), () => send(other), "select pg_advisory_xact_lock(560,hashint8(id)) from organizations");
+  expect(responses.map(r => r.status).sort()).toEqual([200,429]);
+  expect(responses.find(r => r.status===429)!.headers.get("x-sentry-rate-limits")).toContain(":log_byte:organization:");
+  await server.kill();
+  await server.restart();
+  expect((await send(server)).status).toBe(429);
+  expect(await database.sql("select count(*) from logs")).toBe("1");
+  expect((await post(dsnFor(project,server), `{}\n{"type":"event"}\n${JSON.stringify({event_id:newId(),message:"Independent"})}\n`)).status).toBe(200);
+});
+
+test("legacy records, privacy, health checks and SDK discards", async ({server,context,database}) => {
+  const dsn = dsnFor(await createProject(server,{cookie:await logIn(server,context)}), server);
+  await database.sql(`update projects set privacy='{"filterHealthChecks":true,"scrubEmails":true,"dataScrubber":true,"sensitiveFields":["service.name"]}'`);
+  const legacy = {time_unix_nano:String(Date.now())+"000000",severity_text:"WARNING",body:{string_value:"Card for ana@example.com"},attributes:[{key:"service.name",value:{string_value:"canary"}}]};
+  const report = {discarded_events:[{category:"log_item",quantity:2,reason:"queue_overflow"},{category:"log_byte",quantity:600,reason:"queue_overflow"}]};
+  const data = `{}\n{"type":"otel_log"}\n${JSON.stringify(legacy)}\n{"type":"client_report"}\n${JSON.stringify(report)}\n`;
+  expect((await post(dsn,data)).status).toBe(200);
+  expect(await database.sql("select body||':'||service||':'||severity from logs")).toBe("Card for [email]:[Filtered]:13");
+  expect(await database.sql("select attributes::text from logs")).not.toContain("canary");
+  const row = {timestamp:Date.now()/1000,trace_id:newId(),level:"info",body:"GET /health"};
+  expect((await post(dsn,batch([row,{...row,body:"Request",attributes:{path:{type:"string",value:"/health"}}}]))).ok).toBe(true);
+  expect(await database.sql("select accepted||':'||filtered||':'||discarded||':'||discarded_bytes from log_usage")).toBe("1:2:2:600");
+});
+
+test("kill during a blocked log write and retain every acknowledged row", async ({server, database, context}) => {
+  const dsn = dsnFor(await createProject(server,{cookie:await logIn(server, context)}),server);
+  const send = (body:string) => post(dsn,batch([{trace_id:newId(),timestamp:Date.now()/1000,body,level:"info"}]));
+  expect((await send("Committed")).status).toBe(200);
+  const holding = "from pg_stat_activity where datname=current_database() and application_name='hold_logs' and wait_event='PgSleep'";
+  const blocker = database.sql(`begin; set application_name='hold_logs'; lock table only logs in access exclusive mode; select pg_sleep(40); rollback`).catch(() => undefined);
+  try {
+    await expect.poll(() => database.sql(`select count(*) ${holding}`)).toBe("1");
+    const pending = send("Pending").then(r => r.ok, () => false);
+    await expect.poll(() => database.sql("select count(*) from pg_stat_activity where datname=current_database() and wait_event_type='Lock' and query ilike '%logs%'")).toBe("1");
+    await server.kill();
+    expect(await pending).toBe(false);
+  } finally {
+    await database.sql(`select pg_terminate_backend(pid) ${holding}`);
+    await blocker;
+  }
+  await server.restart();
+  expect(await database.sql("select body from logs")).toBe("Committed");
+  expect(await database.sql("select accepted from log_usage")).toBe("1");
+});
+
+test("pre-log replica keeps writing errors while a new replica expires receipt days", async ({database}) => {
+  // Last published code before the log migration.
+  const old = await Server.start(database,{image:"ghcr.io/jerolan/failsafe:c8cb53126cfe65f06975a474f43dcef13b2a828d"});
+  const session = await setUp(old);
+  const project = await createProject(old,session);
+  const current = await Server.start(database);
+  const row = {timestamp:Date.now()/1000,trace_id:newId(),level:"info",body:"Rolling upgrade"};
+  expect((await post(dsnFor(project,current),batch([row]))).ok).toBe(true);
+  expect((await post(dsnFor(project,old),`{}\n{"type":"event"}\n${JSON.stringify({event_id:newId(),message:"Upgrading"})}\n`)).ok).toBe(true);
+  expect(await database.sql("select count(*) from events")).toBe("1");
+  await database.sql(`do $$ declare d date := (now() at time zone 'UTC')::date-3; begin
+    execute format('create table logs_%s partition of logs for values from (%L) to (%L)',to_char(d,'YYYYMMDD'),d,d+1);
+    update logs set day=d;
+  end $$`);
+  await Server.start(database,{env:{LOGS_RETENTION_DAYS:"30",RETENTION_DAYS:"2"}});
+  await expect.poll(() => database.sql("select to_regclass('logs_'||to_char((now() at time zone 'UTC')::date-3,'YYYYMMDD')) is null")).toBe("t");
+  expect(await database.sql("select accepted from log_usage")).toBe("1");
+});
+
+test("malformed log items count as invalid without swallowing the following error", async ({server,database,context}) => {
+  const dsn = dsnFor(await createProject(server,{cookie:await logIn(server,context)}),server);
+  const trap = Buffer.from([0,10,255,10]);
+  const bad = ["log","otel_log"].flatMap(type => [Buffer.from(`{"type":"${type}","length":${trap.length}}\n`),trap,Buffer.from(`\n{"type":"${type}"}\n{"message":"not an error"}\n`)]);
+  const event = {event_id:newId(),message:"Still received"};
+  const response = await post(dsn,Buffer.concat([Buffer.from("{}\n"),...bad,Buffer.from(`{"type":"event"}\n${JSON.stringify(event)}\n`),...bad]));
+  expect(await response.json()).toEqual({id:event.event_id});
+  expect(await database.sql("select count(*) from logs")).toBe("0");
+  expect(await database.sql("select invalid from log_usage")).toBe("8");
+  expect(await database.sql("select count(*) from events")).toBe("1");
 });
 

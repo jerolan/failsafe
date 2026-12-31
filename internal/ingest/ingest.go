@@ -32,6 +32,7 @@ type Service struct {
 	maps     *sourcemaps.Service
 	memory   memory
 	tracing  memory
+	logSlots chan struct{}
 	queue    chan observation
 	drained  chan struct{}
 	outcomes outcomes
@@ -39,7 +40,7 @@ type Service struct {
 
 // New returns the ingestion service.
 func New(db *pgxpool.Pool, store *events.Store, maps *sourcemaps.Service) *Service {
-	s := &Service{db: db, store: store, maps: maps, queue: make(chan observation), drained: make(chan struct{})}
+	s := &Service{db: db, store: store, maps: maps, logSlots: make(chan struct{}, 2), queue: make(chan observation), drained: make(chan struct{})}
 	s.outcomes.pending = make(map[bucket]counts)
 	s.outcomes.stop = make(chan struct{})
 	s.outcomes.done = make(chan struct{})
@@ -138,7 +139,9 @@ func (s *Service) handle(receive receiver) http.Handler {
 			project = sent.project
 		}
 		if err != nil {
-			if body.trace.size > 0 {
+			if body.hasLogs {
+				s.outcomes.record(project.id, body.discarded, 0, 0)
+			} else if body.trace.size > 0 {
 				s.outcomes.add(project.id, counts{discarded: body.discarded, refusedSpans: 1})
 			} else {
 				s.outcomes.record(project.id, body.discarded, 1, 0)
@@ -149,16 +152,10 @@ func (s *Service) handle(receive receiver) http.Handler {
 		// must not be lost.
 		ctx, cancel := context.WithTimeout(context.WithoutCancel(r.Context()), 30*time.Second)
 		defer cancel()
-		hasLogs := body.logItems+body.logBytes > 0
-		for _, it := range sent.events {
-			if it.kind == "log" || it.kind == "otel_log" {
-				hasLogs = true
-				break
-			}
-		}
 		id, err := s.save(ctx, sent)
-		if hasLogs {
+		if body.hasLogs || body.logItems+body.logBytes > 0 {
 			if logErr := s.saveLogs(ctx, project, sent.events, body.logItems, body.logBytes); logErr != nil {
+				s.outcomes.record(project.id, body.discarded, 0, 0)
 				return explain(w, logErr)
 			}
 		}

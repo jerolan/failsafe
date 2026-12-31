@@ -1,5 +1,5 @@
 import { useInfiniteQuery, useQuery } from "@tanstack/react-query";
-import { Link, useSearchParams } from "react-router";
+import { Link, useSearchParams, useParams } from "react-router";
 import { api, projectsQuery } from "../api";
 import { Empty, ErrorMessage, Loading } from "../components/feedback";
 import { useTitle } from "../title";
@@ -42,6 +42,7 @@ export function Logs() {
 }
 
 export function LogList({query, embedded = false}: {query:string; embedded?:boolean}) {
+  const embeddedTrace = useParams().trace;
   const list = useInfiniteQuery({
     queryKey:["logs",query], initialPageParam:"",
     queryFn:({signal,pageParam}) => {
@@ -67,7 +68,7 @@ export function LogList({query, embedded = false}: {query:string; embedded?:bool
           <time dateTime={iso} title={iso}>{iso.slice(5,23).replace("T"," ")} UTC</time>
           <span>{row.service || row.project}</span>
           <code>{row.body}</code>
-          {row.trace && <Link to={`/traces/${row.trace}`}>Open trace</Link>}
+          {row.trace && !embeddedTrace && <Link to={`/traces/${row.trace}`}>Open trace</Link>}
         </li>;
       })}
     </ol>

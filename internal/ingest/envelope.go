@@ -106,14 +106,13 @@ func readEvents(b *body) ([]item, error) {
 		if complete {
 			switch {
 			case logging:
-				if fields.Type == "log" {
+				b.hasLogs = true
+				if fields.Type == "log" && fields.Content == "application/vnd.sentry.items.log+json" {
 					if logContainer {
 						return nil, errTooLarge
 					}
 					logContainer = true
-					if fields.Content == "application/vnd.sentry.items.log+json" {
-						_ = json.Unmarshal(fields.Count, &count)
-					}
+					_ = json.Unmarshal(fields.Count, &count)
 				}
 				event, err = b.take(length, logLeft)
 				logLeft -= len(event)

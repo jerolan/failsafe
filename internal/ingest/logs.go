@@ -1,6 +1,7 @@
 package ingest
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"time"
@@ -25,28 +26,37 @@ func (s *Service) saveLogs(ctx context.Context, dest destination, items []item, 
 		if it.kind != "log" && it.kind != "otel_log" {
 			continue
 		}
-		var batch struct {
-			Items []json.RawMessage `json:"items"`
+		parse := logs.Legacy
+		batch := []json.RawMessage{it.data}
+		if it.kind == "log" {
+			parse = logs.Parse
+			batch = logBatch(it)
+			if batch == nil {
+				invalid++
+				continue
+			}
 		}
-		if it.kind == "otel_log" {
-			batch.Items = []json.RawMessage{it.data}
-		} else if it.count < 1 || it.count > 10000 || json.Unmarshal(it.data, &batch) != nil || len(batch.Items) != it.count {
-			invalid++
-			continue
-		}
-		for _, data := range batch.Items {
-			r, ok := logs.Parse(data, dest.rules)
+		for _, data := range batch {
+			r, ok := parse(data, dest.rules)
 			if !ok || len(r.Service)+len(r.Environment) > 2000 {
 				invalid++
 				continue
 			}
-			if dest.rules.FilterHealthChecks && (events.HealthCheckText(r.Body) || events.HealthCheckText(string(r.Attributes))) {
+			if dest.rules.FilterHealthChecks && r.Matches(events.HealthCheckText) {
 				filtered++
 				continue
 			}
 			records = append(records, r)
 			total += int64(r.Bytes)
 		}
+	}
+	// Wait outside the shared pool. Otherwise a burst for one organization
+	// can hold every connection while waiting for the same quota lock.
+	select {
+	case s.logSlots <- struct{}{}:
+		defer func() { <-s.logSlots }()
+	case <-ctx.Done():
+		return ctx.Err()
 	}
 	var refusal *logLimit
 	err := pgx.BeginFunc(ctx, s.db, func(tx pgx.Tx) error {
@@ -127,4 +137,30 @@ func logReport(data []byte, items, size int64) (int64, int64) {
 		}
 	}
 	return items, size
+}
+
+// Bound the allocation even when item_count understates a large array.
+func logBatch(it item) []json.RawMessage {
+	var container struct {
+		Items json.RawMessage `json:"items"`
+	}
+	if it.count < 1 || it.count > 10000 || json.Unmarshal(it.data, &container) != nil {
+		return nil
+	}
+	d := json.NewDecoder(bytes.NewReader(container.Items))
+	if token, err := d.Token(); err != nil || token != json.Delim('[') {
+		return nil
+	}
+	var records []json.RawMessage
+	for d.More() {
+		var raw json.RawMessage
+		if len(records) == it.count || d.Decode(&raw) != nil {
+			return nil
+		}
+		records = append(records, raw)
+	}
+	if len(records) != it.count {
+		return nil
+	}
+	return records
 }

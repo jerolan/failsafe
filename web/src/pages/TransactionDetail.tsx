@@ -1,3 +1,4 @@
+import { LogList } from "./Logs";
 import { useQuery } from "@tanstack/react-query";
 import { Link, useParams } from "react-router";
 import { api, ApiError } from "../api";
@@ -90,6 +91,8 @@ export function Trace() {
     <p>Times are relative to the first visible part. Service clocks may differ.</p>
     {data.partial && <p className="notice">Some parts of this trace are unavailable.</p>}
     {data.truncated && <p className="notice">Only the first 20,000 visible parts are shown.</p>}
-    <Waterfall key={path} spans={data.spans} />
+    {data.spans.length ? <Waterfall key={path} spans={data.spans} /> : <p>No spans or errors in this trace.</p>}
+    <h2>Logs in this trace</h2>
+    <LogList query={`trace=${encodeURIComponent(trace!)}`} embedded />
   </div>;
 }

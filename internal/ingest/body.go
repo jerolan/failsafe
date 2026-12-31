@@ -63,6 +63,7 @@ type body struct {
 	trace     *claim
 	discarded, transactions, spans int64
 	logItems, logBytes int64
+	hasLogs bool
 }
 
 // These lengths tell take where the data ends.
