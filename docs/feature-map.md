@@ -90,7 +90,7 @@ The current behavior of Sentry decides how each feature behaves. Where it differ
 | Receive transactions and spans | published | [performance](../e2e/tests/performance.spec.ts), [spans](../e2e/tests/spans.spec.ts) |
 | Transaction groups with duration statistics | published | [performance](../e2e/tests/performance.spec.ts), [spans](../e2e/tests/spans.spec.ts), [accessibility](../e2e/tests/accessibility.spec.ts), [members](../e2e/tests/members.spec.ts), [isolation](../e2e/tests/organization-isolation.spec.ts), [deletion](../e2e/tests/deletion.spec.ts), [reference](../e2e/tests/reference.spec.ts) |
 | Transaction and trace detail | published | [transaction](../e2e/tests/waterfall.spec.ts), [trace](../e2e/tests/trace.spec.ts), [accessibility](../e2e/tests/accessibility.spec.ts), [members](../e2e/tests/members.spec.ts), [isolation](../e2e/tests/organization-isolation.spec.ts), [reference](../e2e/tests/reference.spec.ts) |
-| Duration trend, slow queries, and N+1 queries | in progress | [performance](../e2e/tests/performance.spec.ts), [spans](../e2e/tests/spans.spec.ts) |
+| Duration trend, slow queries, and N+1 queries | published | [performance](../e2e/tests/performance.spec.ts), [spans](../e2e/tests/spans.spec.ts), [findings](../e2e/tests/findings.spec.ts), [accessibility](../e2e/tests/accessibility.spec.ts) |
 
 ## 5. Logs
 
