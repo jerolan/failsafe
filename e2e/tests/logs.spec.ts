@@ -111,6 +111,27 @@ test("legacy records, privacy, health checks and SDK discards", async ({server,c
   expect(await database.sql("select accepted||':'||filtered||':'||discarded||':'||discarded_bytes from log_usage")).toBe("1:2:2:600");
 });
 
+test("legacy log bodies and array attributes survive alongside a bad record", async ({server,context}) => {
+  const headers = {cookie:await logIn(server,context)};
+  const dsn = dsnFor(await createProject(server,headers),server);
+  const timeUnixNano = `${Date.now()}000000`;
+  const records = [
+    {}, {body:42}, {body:{int_value:"9223372036854775807"}},
+    {body:{stringValue:4}}, {body:{boolValue:false}},
+    {body:{array_value:{values:[{int_value:"1"},{int_value:"2"}]}},
+      attributes:[{key:"labels",value:{arrayValue:{values:[{stringValue:"red"},{stringValue:"blue"}]}}}]},
+    {body:"last",attributes:{codes:{array_value:{values:[{int_value:"7"}]}}}},
+  ];
+  const payload = "{}\n" + records.map(record => `{"type":"otel_log"}\n${JSON.stringify({timeUnixNano,...record})}\n`).join("");
+  expect((await post(dsn,payload)).status).toBe(200);
+  const token = await createToken(server,headers,["event:read"]);
+  const response = await fetch(server.url+"/api/0/organizations/acme/logs/",{headers:{Authorization:`Bearer ${token}`}});
+  expect(await response.json()).toMatchObject([
+    {body:"last",data:{codes:[7]}}, {body:"[1,2]",data:{labels:["red","blue"]}},
+    {body:"false"}, {body:"9223372036854775807"}, {body:"42"}, {body:""},
+  ]);
+});
+
 test("Usage sets independent per-minute project limits and shows refused logs", async ({server, page, context}) => {
   const cookie = await logIn(server, context);
   const project = await createProject(server, {cookie});
