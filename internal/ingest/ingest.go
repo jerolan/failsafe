@@ -149,7 +149,19 @@ func (s *Service) handle(receive receiver) http.Handler {
 		// must not be lost.
 		ctx, cancel := context.WithTimeout(context.WithoutCancel(r.Context()), 30*time.Second)
 		defer cancel()
+		hasLogs := body.logItems+body.logBytes > 0
+		for _, it := range sent.events {
+			if it.kind == "log" || it.kind == "otel_log" {
+				hasLogs = true
+				break
+			}
+		}
 		id, err := s.save(ctx, sent)
+		if hasLogs {
+			if logErr := s.saveLogs(ctx, project, sent.events, body.logItems, body.logBytes); logErr != nil {
+				return explain(w, logErr)
+			}
+		}
 		if err != nil {
 			var limited *transactionLimit
 			if errors.As(err, &limited) || len(sent.events) == 1 && (sent.events[0].kind == "transaction" || sent.events[0].kind == "span") {
@@ -180,6 +192,10 @@ func explain(w http.ResponseWriter, err error) error {
 		seconds := strconv.Itoa(max(1, int(math.Ceil(time.Until(limit.Resets).Seconds()))))
 		w.Header().Set("Retry-After", seconds)
 		category := "default;error;security"
+		var log *logLimit
+		if errors.As(err, &log) {
+			category = log.category
+		}
 		var transaction *transactionLimit
 		if errors.As(err, &transaction) {
 			category = transaction.category
@@ -289,7 +305,7 @@ func (s *Service) save(ctx context.Context, sent upload) (string, error) {
 	var invalid error
 	var limited *events.Limit
 	for _, event := range sent.events {
-		if event.kind == "transaction" || event.kind == "span" {
+		if event.kind == "transaction" || event.kind == "span" || event.kind == "log" || event.kind == "otel_log" {
 			continue
 		}
 		if event.kind != "event" {

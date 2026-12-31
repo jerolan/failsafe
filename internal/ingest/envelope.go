@@ -66,7 +66,8 @@ type item struct {
 // shows where the next item starts. An incomplete event is empty.
 func readEvents(b *body) ([]item, error) {
 	var events []item
-	var container bool
+	var container, logContainer bool
+	logLeft := 12 << 20
 	left, performance := maxEvent, maxEvent
 	reportBytes := firstRead
 	for {
@@ -97,12 +98,25 @@ func readEvents(b *body) ([]item, error) {
 			length = *fields.Length
 		}
 		stream := fields.Type == "span" && fields.Content == "application/vnd.sentry.items.span.v2+json"
-		keep := stream || fields.Type == "transaction" || fields.Type == "event" || fields.Type == "user_report" || fields.Type == "feedback"
+		logging := fields.Type == "log" || fields.Type == "otel_log"
+		keep := logging || stream || fields.Type == "transaction" || fields.Type == "event" || fields.Type == "user_report" || fields.Type == "feedback"
 		complete := fields.Length == nil || length >= 0
 		var event []byte
 		var count int
 		if complete {
 			switch {
+			case logging:
+				if fields.Type == "log" {
+					if logContainer {
+						return nil, errTooLarge
+					}
+					logContainer = true
+					if fields.Content == "application/vnd.sentry.items.log+json" {
+						_ = json.Unmarshal(fields.Count, &count)
+					}
+				}
+				event, err = b.take(length, logLeft)
+				logLeft -= len(event)
 			case stream:
 				if container {
 					return nil, errTooLarge
@@ -127,6 +141,7 @@ func readEvents(b *body) ([]item, error) {
 				if err == nil && !done {
 					err = b.skip(line)
 				} else if err == nil && len(data) <= reportBytes {
+					b.logItems, b.logBytes = logReport(data, b.logItems, b.logBytes)
 					b.discarded, b.transactions, b.spans = discardedCounts(data, b.discarded, b.transactions, b.spans)
 				}
 				reportBytes -= len(data)
@@ -144,7 +159,7 @@ func readEvents(b *body) ([]item, error) {
 				return nil, errTooLarge
 			}
 			events = append(events, item{count, fields.Type, event})
-			if !stream && fields.Type != "transaction" {
+			if !logging && !stream && fields.Type != "transaction" {
 				left -= len(event)
 			}
 		}
