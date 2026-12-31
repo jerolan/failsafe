@@ -166,6 +166,7 @@ deny DELETE /internal/keys/{key}
 deny PUT /internal/keys/{key}
 allow GET /internal/limits
 allow PUT /internal/limits
+allow PUT /internal/log-limits
 deny POST /internal/login
 deny POST /internal/login/key
 deny POST /internal/logout
@@ -194,6 +195,7 @@ allow PUT /internal/organization
 deny POST /internal/organizations
 deny POST /internal/passkey
 deny POST /internal/passkey/start
+allow GET /internal/logs
 allow GET /internal/performance
 allow GET /internal/performance/findings
 allow GET /internal/traces/{trace}

@@ -54,6 +54,7 @@ type Project struct {
 func (s *Service) Register(mux httpapi.Registrar) {
 	s.settings(mux, nil)
 	mux.Handle("GET /internal/limits", httpapi.Handler(s.limits))
+	mux.Handle("PUT /internal/log-limits", identity.Scoped(identity.WriteProjects, s.setLogLimits))
 	mux.Handle("PUT /internal/limits", identity.Scoped(identity.WriteProjects, s.setLimits))
 	mux.Handle("GET /internal/projects", httpapi.Handler(s.list))
 	mux.Handle("POST /internal/projects", identity.Scoped(identity.WriteProjects, s.create))

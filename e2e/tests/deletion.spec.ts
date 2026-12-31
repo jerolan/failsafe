@@ -34,7 +34,7 @@ const organization = `alert_deliveries alert_issues alert_recipients alert_rules
   deploy_projects deploys events feedback fixing_commits ingestion_outcomes invitation_teams invitations issue_assignments issue_comments
   issue_commits issue_counters issue_hashes issue_moves issue_numbers issue_resolutions issue_tags issues member_alert_queue members organization_identities organization_providers organization_aliases
   organizations project_aliases project_environments project_keys project_sources project_subscriptions projects quota_usage release_commits release_heads
-  release_projects releases repositories source_files source_links source_names team_members team_projects teams spans span_days span_quota trace_links transactions transaction_chunks transaction_days query_days query_roots query_findings finding_days finding_queue transaction_groups transaction_receipts transaction_quota transaction_windows upload_chunks`;
+  release_projects releases repositories source_files source_links source_names team_members team_projects teams logs log_usage spans span_days span_quota trace_links transactions transaction_chunks transaction_days query_days query_roots query_findings finding_days finding_queue transaction_groups transaction_receipts transaction_quota transaction_windows upload_chunks`;
 
 test("upgrade and restart during organization cleanup", async ({ database }) => {
   // Last published image before organization deletion. It must still read the upgraded schema.
@@ -44,6 +44,9 @@ test("upgrade and restart during organization cleanup", async ({ database }) => 
   const server = await Server.start(database);
   expect((await post(dsnFor(project, old), envelope(newId()))).status).toBe(200);
   await old.kill();
+  const log = {timestamp:Date.now()/1000,trace_id:newId(),level:"info",body:"Erase me"};
+  expect((await post(dsnFor(project,server),`{}\n{"type":"log","item_count":1,"content_type":"application/vnd.sentry.items.log+json"}\n${JSON.stringify({items:[log]})}\n`)).ok).toBe(true);
+  expect(await database.sql("select count(*) from logs")).toBe("1");
   await database.sql(`insert into transaction_groups(project_id,name,op,method) values(1, 'checkout', 'task', '')`);
   await database.sql(`select store_transaction_roots(1,array[row(gen_random_uuid(),gen_random_uuid(),int8send(1),null,
     now(),100,'checkout','task','','ok','prod','',false)::transaction_root])`);

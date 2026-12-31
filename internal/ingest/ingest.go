@@ -13,6 +13,7 @@ import (
 	"net/url"
 	"strconv"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/jackc/pgx/v5"
@@ -32,14 +33,19 @@ type Service struct {
 	maps     *sourcemaps.Service
 	memory   memory
 	tracing  memory
+	logDays  int
+	logSlots chan struct{}
+	logMu    sync.Mutex
+	logWait  map[int64]*logGroup
 	queue    chan observation
 	drained  chan struct{}
 	outcomes outcomes
 }
 
 // New returns the ingestion service.
-func New(db *pgxpool.Pool, store *events.Store, maps *sourcemaps.Service) *Service {
-	s := &Service{db: db, store: store, maps: maps, queue: make(chan observation), drained: make(chan struct{})}
+func New(db *pgxpool.Pool, store *events.Store, maps *sourcemaps.Service, logDays int) *Service {
+	s := &Service{db: db, store: store, maps: maps, logDays: logDays, logSlots: make(chan struct{}, 2), queue: make(chan observation), drained: make(chan struct{})}
+	s.logWait = make(map[int64]*logGroup)
 	s.outcomes.pending = make(map[bucket]counts)
 	s.outcomes.stop = make(chan struct{})
 	s.outcomes.done = make(chan struct{})
@@ -50,6 +56,13 @@ func New(db *pgxpool.Pool, store *events.Store, maps *sourcemaps.Service) *Servi
 
 // Register adds the public routes.
 func (s *Service) Register(mux *http.ServeMux) {
+	for _, prefix := range []string{"/v1/", "/api/{project}/integration/otlp/v1/"} {
+		for _, signal := range []string{"logs", "traces", "metrics"} {
+			for _, end := range []string{"", "/{$}"} {
+				mux.Handle(prefix+signal+end, s.otlp(signal))
+			}
+		}
+	}
 	mux.Handle("/api/embed/error-page/{$}", httpapi.Handler(s.dialog))
 	for path, receive := range map[string]receiver{"envelope": s.envelope, "store": s.legacy, "security": s.security} {
 		for _, end := range []string{"", "/{$}"} {
@@ -84,19 +97,13 @@ type receiver func(r *http.Request, b *body, project destination) (upload, error
 // sites, so all answers allow every origin, and also the errors.
 func (s *Service) handle(receive receiver) http.Handler {
 	return httpapi.Handler(func(w http.ResponseWriter, r *http.Request) error {
-		header := w.Header()
-		header.Set("Access-Control-Allow-Origin", "*")
-		header.Set("Access-Control-Expose-Headers", "Retry-After, X-Sentry-Error, X-Sentry-Rate-Limits")
-		switch r.Method {
-		case http.MethodOptions:
-			header.Set("Access-Control-Allow-Methods", "POST")
-			header.Set("Access-Control-Allow-Headers", "Authorization, Baggage, Content-Encoding, Content-Type, Sentry-Trace, X-Requested-With, X-Sentry-Auth")
-			header.Set("Access-Control-Max-Age", "3600")
-			w.WriteHeader(http.StatusNoContent)
+		if preflight(w, r) {
 			return nil
+		}
+		switch r.Method {
 		case http.MethodPost:
 		default:
-			header.Set("Allow", "OPTIONS, POST")
+			w.Header().Set("Allow", "OPTIONS, POST")
 			return httpapi.Fail(http.StatusMethodNotAllowed, "Use POST")
 		}
 
@@ -138,7 +145,9 @@ func (s *Service) handle(receive receiver) http.Handler {
 			project = sent.project
 		}
 		if err != nil {
-			if body.trace.size > 0 {
+			if body.hasLogs {
+				s.outcomes.record(project.id, body.discarded, 0, 0)
+			} else if body.trace.size > 0 {
 				s.outcomes.add(project.id, counts{discarded: body.discarded, refusedSpans: 1})
 			} else {
 				s.outcomes.record(project.id, body.discarded, 1, 0)
@@ -150,6 +159,10 @@ func (s *Service) handle(receive receiver) http.Handler {
 		ctx, cancel := context.WithTimeout(context.WithoutCancel(r.Context()), 30*time.Second)
 		defer cancel()
 		id, err := s.save(ctx, sent)
+		var logErr error
+		if body.hasLogs || body.logItems+body.logBytes > 0 {
+			logErr = s.saveLogs(ctx, project, sent.events, body.logItems, body.logBytes)
+		}
 		if err != nil {
 			var limited *transactionLimit
 			if errors.As(err, &limited) || len(sent.events) == 1 && (sent.events[0].kind == "transaction" || sent.events[0].kind == "span") {
@@ -160,12 +173,24 @@ func (s *Service) handle(receive receiver) http.Handler {
 					s.outcomes.performance(project.id, 0, 1, 0)
 				}
 				s.outcomes.record(project.id, body.discarded, 0, 0)
-				return explain(w, err)
+			} else {
+				s.outcomes.record(project.id, body.discarded, 1, 0)
 			}
-			s.outcomes.record(project.id, body.discarded, 1, 0)
+		} else {
+			s.outcomes.record(project.id, body.discarded, 0, 0)
+		}
+		// Keep both categories' backoff headers. A storage failure must
+		// still request a retry even when a sibling was permanently invalid.
+		if logErr != nil {
+			response := explain(w, logErr)
+			var refusal *logLimit
+			if err == nil || !errors.As(logErr, &refusal) {
+				return response
+			}
+		}
+		if err != nil {
 			return explain(w, err)
 		}
-		s.outcomes.record(project.id, body.discarded, 0, 0)
 		if id == "" {
 			return httpapi.Write(w, http.StatusOK, struct{}{})
 		}
@@ -180,11 +205,19 @@ func explain(w http.ResponseWriter, err error) error {
 		seconds := strconv.Itoa(max(1, int(math.Ceil(time.Until(limit.Resets).Seconds()))))
 		w.Header().Set("Retry-After", seconds)
 		category := "default;error;security"
+		var log *logLimit
+		if errors.As(err, &log) {
+			category = log.category
+		}
 		var transaction *transactionLimit
 		if errors.As(err, &transaction) {
 			category = transaction.category
 		}
-		w.Header().Set("X-Sentry-Rate-Limits", seconds+":"+category+":"+limit.Scope+":"+limit.Scope+"_quota")
+		value := seconds + ":" + category + ":" + limit.Scope + ":" + limit.Scope + "_quota"
+		if previous := w.Header().Get("X-Sentry-Rate-Limits"); previous != "" {
+			value = previous + "," + value
+		}
+		w.Header().Set("X-Sentry-Rate-Limits", value)
 		name := map[string]string{"key": "DSN", "project": "Project", "organization": "Organization"}[limit.Scope]
 		return httpapi.Fail(429, name+" event limit reached until "+limit.Resets.UTC().Format(time.RFC3339)+". Change limits on Usage")
 	}
@@ -289,7 +322,7 @@ func (s *Service) save(ctx context.Context, sent upload) (string, error) {
 	var invalid error
 	var limited *events.Limit
 	for _, event := range sent.events {
-		if event.kind == "transaction" || event.kind == "span" {
+		if event.kind == "transaction" || event.kind == "span" || event.kind == "log" || event.kind == "otel_log" {
 			continue
 		}
 		if event.kind != "event" {
@@ -419,4 +452,18 @@ func parseID(text string) (id [16]byte, ok bool) {
 	}
 	_, err := hex.Decode(id[:], []byte(text))
 	return id, err == nil
+}
+
+func preflight(w http.ResponseWriter, r *http.Request) bool {
+	header := w.Header()
+	header.Set("Access-Control-Allow-Origin", "*")
+	header.Set("Access-Control-Expose-Headers", "Retry-After, X-Sentry-Error, X-Sentry-Rate-Limits")
+	if r.Method == http.MethodOptions {
+		header.Set("Access-Control-Allow-Methods", "POST")
+		header.Set("Access-Control-Allow-Headers", "Authorization, Baggage, Content-Encoding, Content-Type, Sentry-Trace, X-Requested-With, X-Sentry-Auth")
+		header.Set("Access-Control-Max-Age", "3600")
+		w.WriteHeader(http.StatusNoContent)
+		return true
+	}
+	return false
 }

@@ -6,3 +6,9 @@
 4. Restart and refresh. The stored event and flushed refusal should still appear. See [usage](../../../../docs/usage.md) for the units.
 5. Check that the selector is named **Period** and that a gap separates the explanation from the table. Verify [event limits](ingestion.md#event-limits) on this page.
 6. Open an extension report as in [browser security reports](projects.md#browser-security-reports) and check that only Filtered increases. Discarded, Refused, and Filtered are estimates: a server that dies can lose the last two seconds.
+
+## Transactions and spans
+
+On a fresh project, set the DSN limit to one event per 3600 seconds. Send the `node` and `go` telemetry cases from [Performance](performance.md). Check one accepted error, two transactions and two spans. The Node SDK streams a root span. The Go SDK sends a transaction. Each root counts in both tables.
+
+DSN windows apply only to errors and security events. The monthly quota applies separately to errors, transactions and spans. Clear the DSN limit after the check. In a fresh organization, set **Monthly events** to 2 and send both cases again. Expect two accepted errors, two transactions and two spans.

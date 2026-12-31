@@ -48,6 +48,10 @@ def limits():
         sentry_sdk.flush(10)
 
 
+def logs():
+    sentry_sdk.logger.info("Checkout started")
+
+
 def telemetry():
     if sentry_sdk.VERSION.startswith("1."):
         # Version 1 has no logs and has other names for these functions.

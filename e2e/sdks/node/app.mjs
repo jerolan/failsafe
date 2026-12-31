@@ -49,6 +49,7 @@ const cases = {
     }
     Sentry.captureException(process.env.REFUND ? refund() : charge());
   },
+  logs() { Sentry.logger.info("Checkout started"); },
   telemetry() {
     Sentry.getCurrentScope().addAttachment({ filename: "cart.txt", data: "book\npen\n" });
     Sentry.startSpan({ op: "task", name: "checkout" }, () => {

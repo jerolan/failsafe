@@ -30,6 +30,7 @@ export function Shell({ member, organizations }: { member: Member; organizations
         <nav aria-label="Main">
           <NavLink to="/issues">Issues</NavLink>
           <NavLink to="/performance">Performance</NavLink>
+          <NavLink to="/logs">Logs</NavLink>
           <NavLink to="/feedback">Feedback</NavLink>
           <NavLink to="/projects">Projects</NavLink>
           <NavLink to="/alerts">Alerts</NavLink>

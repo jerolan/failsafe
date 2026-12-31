@@ -5,8 +5,12 @@ import { ErrorMessage, Loading } from "../components/feedback";
 
 interface Counts { used: number; refused: number; resets: string }
 interface Key extends Counts { name: string; id: string; rateLimit: { count: number; window: number } | null }
-interface Project extends Omit<Counts, "resets"> { name: string; slug: string; share: number | null; keys: Key[] }
-interface Quotas extends Counts { monthly: number | null; projects: Project[] }
+interface LogUsage {
+  items:number|null; bytes:number|null; accepted:number; acceptedBytes:number; refused:number;
+  refusedBytes:number; filtered:number; invalid:number; discarded:number; discardedBytes:number;
+}
+interface Project extends Omit<Counts, "resets"> { name: string; slug: string; share: number | null; logs?: LogUsage; keys: Key[] }
+interface Quotas extends Counts { monthly: number | null; monthlyLogs?:number|null; monthlyLogBytes?:number|null; projects: Project[] }
 
 function status(name: string, count: number | null, { used, refused, resets }: Counts, key = name) {
   if (count === null) return null;
@@ -60,6 +64,7 @@ export function Limits({ canEdit }: { canEdit: boolean }) {
       {data.projects.map(p => <label key={p.slug} className="wrap">Project share (%) · {p.name}<input name={`share-${p.slug}`} type="number" min="0" max="100" defaultValue={p.share ?? ""} disabled={!canEdit} /></label>)}
       {canEdit && <button className="primary" disabled={save.isPending}>Save quotas</button>}
     </form>
+    {data.monthlyLogs !== undefined && <LogLimits data={data} canEdit={canEdit} reload={() => query.refetch()} />}
     <h3>DSN limits</h3>
     <p>Set a count per fixed window. Zero or blank in either field removes the DSN limit.</p>
     {data.projects.map(p => p.keys.map(k => <form key={k.id} onChange={() => save.reset()} onSubmit={event => {
@@ -75,4 +80,32 @@ export function Limits({ canEdit }: { canEdit: boolean }) {
       {canEdit && <button className="primary" disabled={save.isPending}>Save DSN limit</button>}
     </form>))}
   </section>;
+}
+
+function LogLimits({data, canEdit, reload}: {data:Quotas; canEdit:boolean; reload:()=>void}) {
+  const save = useMutation({
+    mutationFn:(logs:unknown) => api("/log-limits", {method:"PUT",body:logs}),
+    onSuccess:reload,
+  });
+  return <>
+    <h3>Log limits</h3>
+    <p>Usage since the start of the UTC month. A blank limit allows unlimited logs. Zero stops logs.</p>
+    <form onChange={() => save.reset()} onSubmit={event => {
+      event.preventDefault();
+      const form = new FormData(event.currentTarget);
+      const projects = Object.fromEntries(data.projects.map(p => [p.slug, {items:number(form,`items-${p.slug}`),bytes:number(form,`bytes-${p.slug}`)}]));
+      save.mutate({monthly:{items:number(form,"items"),bytes:number(form,"bytes")},projects});
+    }}>
+      <label>Monthly logs<input type="number" min="0" name="items" disabled={!canEdit} defaultValue={data.monthlyLogs ?? ""} /></label>
+      <label>Monthly log bytes<input type="number" min="0" name="bytes" disabled={!canEdit} defaultValue={data.monthlyLogBytes ?? ""} /></label>
+      {data.projects.map(({slug,name,logs}) => logs && <div key={slug} className="wrap">
+        <p><strong>{name}</strong> · {logs.accepted} accepted ({logs.acceptedBytes} bytes), {logs.refused} refused ({logs.refusedBytes} bytes), {logs.invalid} invalid, {logs.filtered} filtered, {logs.discarded} discarded by SDKs ({logs.discardedBytes} bytes)</p>
+        <label>Logs per minute · {name}<input type="number" min="0" name={`items-${slug}`} disabled={!canEdit} defaultValue={logs.items ?? ""} /></label>
+        <label>Log bytes per minute · {name}<input type="number" min="0" name={`bytes-${slug}`} disabled={!canEdit} defaultValue={logs.bytes ?? ""} /></label>
+      </div>)}
+      {canEdit && <button className="primary" disabled={save.isPending}>Save log limits</button>}
+      {save.isError && <ErrorMessage error={save.error} />}
+      {save.isSuccess && <p role="status">Log limits saved</p>}
+    </form>
+  </>;
 }

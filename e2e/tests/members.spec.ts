@@ -9,6 +9,7 @@ const members = "/api/0/organizations/acme/members/";
 const seed = `insert into users(email,password_hash) select 'other@example.com',password_hash from users limit 1;
   insert into members(organization_id,user_id,role) select 1,id,'manager' from users where email='other@example.com'`;
 
+// Public OTLP ingestion uses a DSN without a member role. See otlp.spec.ts.
 function changes() {
   const routes = new Map<string, string>();
   function add(methods: string, path: string, minimum = "member") {
@@ -26,6 +27,7 @@ function changes() {
   for (const path of ["/internal/organization", org]) add("DELETE", path, "owner");
   add("POST", "/internal/projects", "admin");
   add("PUT", "/internal/limits", "admin");
+  add("PUT", "/internal/log-limits", "admin");
   for (const path of ["/internal/organization", org]) add("PUT", path, "manager");
   for (const path of ["/internal", org]) add("PUT DELETE", path + "/members/{member}", "manager");
   for (const path of ["/internal/members", org + "/members"]) add("POST", path, "manager");
@@ -33,6 +35,7 @@ function changes() {
   add("POST", "/api/0/accept/{member}/{token}");
   add("POST", org + "/repos", "manager");
   for (const path of ["/internal/issues", org + "/issues"]) add("PUT DELETE", path);
+  // GET /internal/logs requires membership and limits all rows to visible projects.
   // GET /internal/traces/{trace} reads only the member’s visible projects (organization-isolation.spec.ts).
   // GET /internal/performance/findings, /internal/performance and /internal/performance/{slug}/{transaction} are read-only for every member with project access.
   // GET transaction-groups and group detail, trend and spans require event:read and project access.

@@ -26,6 +26,8 @@ func main() {
 		os.Exit(2)
 	}
 	switch name {
+	case "logs":
+		sentry.NewLogger(context.Background()).Info().Emit("Checkout started")
 	case "rich":
 		rich()
 	case "message":

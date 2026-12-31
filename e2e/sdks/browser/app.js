@@ -6,6 +6,7 @@ const name = query.get("case");
 // Only the DSN points to Failsafe.
 Sentry.init({
   dsn: query.get("dsn"),
+  enableLogs: name === "logs",
   ...(name === "feedback" && { integrations: [Sentry.feedbackIntegration({ enableScreenshot: false })] }),
   release: "web@3.2.0",
   environment: "production",
@@ -21,6 +22,7 @@ function readCart(cart) {
 }
 
 const cases = {
+  logs() { Sentry.logger.info("Checkout started"); return Sentry.flush(10000); },
   resume() {
     const button = document.querySelector("button");
     let attempts = 0;

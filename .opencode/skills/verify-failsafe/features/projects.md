@@ -68,3 +68,7 @@ Automated proof: `cd e2e && npx playwright test projects.spec.ts alerts.spec.ts 
 2. Open the issue. Inspect the `app.py:22` link without visiting the external site. Expect `/src/branch/stable/2/billing/app.py#L22`.
 3. Report a commit for `acme/shop` in `billing@2.0.1` and reload. Check `/src/commit/<revision>/billing/app.py#L22`. Remove the mapping and reload the event. The line remains as text.
 4. Run `cd e2e && npx playwright test source-links.spec.ts sourcemaps.spec.ts -g 'source links|application lines'` to check the SDK, source maps, permissions and unsafe input.
+
+## Health checks
+
+Open **Project settings → General → Data scrubbing**. Check that **Ignore health check transactions** is on. Clear it, choose **Save privacy settings** and reload. The box stays clear. Send a streamed root span named `GET /healthz` before and after the change. Only the second appears in **Performance**.

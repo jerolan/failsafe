@@ -143,7 +143,7 @@ func serve() error {
 	versions := releases.New(pool, cfg.URL)
 	alerting := alerts.New(pool, cfg.URL, cfg.AllowPrivateWebhooks, cfg.Email)
 
-	receiver := ingest.New(pool, store, maps)
+	receiver := ingest.New(pool, store, maps, cfg.LogsDays)
 	defer receiver.Close()
 
 	httpServer := &http.Server{
@@ -187,6 +187,7 @@ func serve() error {
 		// One failure does not stop the others.
 		return errors.Join(
 			store.DeleteExpired(ctx, db, cfg.RetentionDays),
+			events.DeleteLogs(ctx, db, cfg.LogsDays),
 			events.DeleteTransactions(ctx, db, cfg.PerformanceDays, cfg.RetentionDays),
 			alerting.DeleteExpired(ctx, db, cfg.RetentionDays),
 			maps.DeleteExpired(ctx, db, cfg.RetentionDays),

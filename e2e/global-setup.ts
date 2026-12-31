@@ -15,9 +15,11 @@ export default async function globalSetup() {
     const ids = await docker("ps", "-aq", "--filter", `label=failsafe-e2e=${run}`);
     if (ids) await docker("rm", "-fv", ...ids.split("\n"));
     await docker("network", "rm", run);
+    await docker("image", "rm", `${run}:collector`).catch(() => undefined);
     await cleanSdks();
   };
   try {
+    await docker("buildx", "build", "--load", "-q", "-t", `${run}:collector`, "sdks/collector");
     await Promise.all([startPostgres("postgres"), prepareSdks()]);
   } catch (error) {
     await teardown();

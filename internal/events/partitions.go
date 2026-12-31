@@ -26,7 +26,7 @@ func (s *Store) Partitions(ctx context.Context, db schedule.DB) error {
 }
 
 func createPartitions(ctx context.Context, db schedule.DB, days int) error {
-	for _, table := range []string{"events", "transactions", "spans", "query_findings"} {
+	for _, table := range []string{"events", "transactions", "spans", "query_findings", "logs"} {
 		if err := ensureDays(ctx, db, table, days); err != nil {
 			return err
 		}
@@ -341,4 +341,8 @@ func dropExpired(ctx context.Context, db schedule.DB, table string, days int) er
 		slog.Info("deleted expired data", "partition", partition)
 	}
 	return nil
+}
+
+func DeleteLogs(ctx context.Context, db schedule.DB, days int) error {
+	return dropExpired(ctx, db, "logs", days)
 }

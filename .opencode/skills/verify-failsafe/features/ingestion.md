@@ -9,7 +9,7 @@ A developer changes only the DSN of an application. Its next error reaches Fails
 - Accept events from browser applications on other sites.
 - Reject a wrong key, and an event over 1 MB, and a request over 200 MB after decompression. Sentry has the same limits.
 - Answer 503 with `Retry-After` when the server or its database cannot take more.
-- Keep errors, [transactions](performance.md) and [feedback](feedback.md). Accept and discard standalone spans, sessions, logs, attachments, and unknown item types, but keep the error of the same envelope.
+- Keep errors, [transactions](performance.md), their spans, streamed v2 spans and [feedback](feedback.md). Accept and discard sessions, logs, attachments, and unknown item types, but keep the error of the same envelope.
 - Count the errors that an SDK reports as discarded. [Usage](usage.md) shows them.
 - Show when the first event arrived.
 
@@ -22,7 +22,7 @@ Copy the DSN from the project page into the application. The project page says "
 1. `instance.sh setup`, then `dsn=$(instance.sh dsn)`. Open `/projects/demo` in the browser and keep it open.
 2. `cd e2e && node sdks.ts python crash "$dsn"`. The page shows "The first event arrived on" after a few seconds: it asks every 2 seconds.
 3. Use other senders in the same way: `node`, `python`, `python-1` (store endpoint, needs Python 3.12 or earlier), `go`, `browser`, or `cli`. Most SDKs have the cases `crash`, `rich`, `message`, and `telemetry`. The sources in `e2e/sdks/` have more, such as `fingerprint` and `grouping` (`node`), `privacy` (`python`), and `feedback` and `limits` (`browser`). `cli` ignores the case.
-4. `node sdks.ts node telemetry "$dsn"`. The SDK also sends spans, sessions, logs, and an attachment, but `/issues` shows only "Checkout failed", with one more event.
+4. `node sdks.ts node telemetry "$dsn"`. The SDK also sends spans, sessions, logs, and an attachment, but `/issues` shows only "Checkout failed", with one more event. Open **Performance** and check for `checkout`. Compare the [usage counts](usage.md#transactions-and-spans).
 5. Change one character of the key in the DSN. The SDK sends, but nothing arrives.
 
 Automated proof: `cd e2e && npx playwright test ingest telemetry reference`.

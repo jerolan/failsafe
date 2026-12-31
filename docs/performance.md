@@ -34,6 +34,8 @@ Hourly maintenance packs each completed UTC receipt day by project, environment 
 
 `e2e/load.ts` exercises the 30-day view with one million transactions in 5,000 groups alongside error and transaction ingestion. It measures the HTTP response including the body and requires p95 below one second in each phase. It also checks the individual list and the existing issue pages.
 
+After each phase, the test prints how long the disk finished no writes. Every commit waits during such a pause, so check that line before you look for a slow query. The limits apply all the same. On Linux in a virtual machine, a pause can come from the disk of the host.
+
 ## Inspect one transaction
 
 Select a name in **Individual transactions**. The waterfall starts with the transaction. Each row gives the nesting level, operation, description, start offset in milliseconds, duration and status. Use the page buttons to move through 50 rows at a time. The level remains visible even when indentation stops increasing on a deep stack.

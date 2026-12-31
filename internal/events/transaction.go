@@ -116,3 +116,5 @@ func spanID(id string) []byte {
 	}
 	return nil
 }
+
+func HealthCheckText(text string) bool { return healthCheck.MatchString(text) }

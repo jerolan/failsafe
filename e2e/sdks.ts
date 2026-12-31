@@ -25,6 +25,7 @@ export async function prepareSdks() {
       logLevel: "error",
     }),
     exec("go", ["build", "-o", join(built, "go-app"), "."], { cwd: join(sources, "go") }),
+    installPython("otel", "opentelemetry-exporter-otlp-proto-http==1.37.0"),
     installPython("python", "sentry-sdk==3.1.0"),
     installPython("python-1", "sentry-sdk==1.39.2"),
   ]);
@@ -42,7 +43,7 @@ async function installPython(name: string, requirement: string) {
   await exec(python, ["-m", "pip", "install", "-q", "--disable-pip-version-check", requirement]);
 }
 
-export type Case = "resume" | "limits" | "privacy" | "feedback" | "crash" | "rich" | "message" | "telemetry" | "fingerprint" | "grouping";
+export type Case = "logs" | "resume" | "limits" | "privacy" | "feedback" | "crash" | "rich" | "message" | "telemetry" | "fingerprint" | "grouping";
 
 const commands = {
   node: ["node", "--import", join(sources, "node/instrument.mjs"), join(sources, "node/app.mjs")],

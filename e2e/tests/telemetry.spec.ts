@@ -62,6 +62,7 @@ for (const sdk of Object.keys(sent) as (keyof typeof sent)[]) {
     const issues = await listIssues(server, session);
     expect(issues.map((issue) => [issue.title.toLowerCase(), issue.event_count])).toEqual([[expect.stringContaining("checkout failed"), 1]]);
     // A v2 segment and a legacy transaction both produce a root.
+    expect(await database.sql("select count(*) from logs where body='Checkout started'")).toBe(sdk === "python-1" ? "0" : "1");
     expect(await database.sql("select count(*) from transactions")).toBe("1");
     expect(await database.sql("select count(*) from spans where span_id=segment_id")).toBe("1");
     expect(await database.sql("select count(*) from events")).toBe("1");
@@ -72,7 +73,7 @@ test("an envelope keeps its error event between items of every other type", asyn
   const session = await setUp(server);
   const dsn = dsnFor(await createProject(server, session), server);
   const unsupported = [
-    "attachment", "check_in", "client_report", "feedback", "log", "metric_buckets", "otel_log", "profile", "profile_chunk", "raw_security", "replay_event",
+    "attachment", "check_in", "client_report", "feedback", "metric_buckets", "profile", "profile_chunk", "raw_security", "replay_event",
     "replay_recording", "replay_video", "session", "sessions", "span", "statsd", "trace_metric", "user_report", "a type of the future",
   ];
   // Binary data with line ends and text that looks like an event.
