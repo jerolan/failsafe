@@ -1,6 +1,6 @@
 import { runSdk, serveBrowserApp } from "../sdks.ts";
 import { queuedWrites } from "../queued-writes.ts";
-import { Server, setUp } from "../harness.ts";
+import { createToken, docker, Server, setUp } from "../harness.ts";
 import { newId, post } from "../corpus.ts";
 import { createProject, dsnFor, expect, logIn, test } from "../harness.ts";
 
@@ -46,7 +46,7 @@ test("follow logs from an error and page through tied times", async ({server, pa
   expect((await post(dsn,batch([{...items[0],body:"New arrival"},{...items[0],timestamp:timestamp-10,body:"Late arrival"}]))).ok).toBe(true);
   await page.getByRole("button", {name:"Load more"}).click();
   await expect(page.getByText("Checking payment 0", {exact:true})).toBeVisible();
-  await expect(page.locator(".log-list li div > code")).toHaveText(items.map(item=>item.body).reverse());
+  await expect(page.locator(".log-list li div > code")).toHaveText([...items.map(item=>item.body).reverse(),"Late arrival"]);
   const error = {event_id:newId(),message:"Card expired",contexts:{trace:{trace_id,span_id:newId().slice(0,16)}}};
   expect((await post(dsn, `{}\n{"type":"event"}\n${JSON.stringify(error)}\n`)).ok).toBe(true);
   await page.goto(`${server.url}/organizations/acme/issues`);
@@ -383,7 +383,8 @@ test("search typed logs and continue across empty ranges", async ({server,contex
   await capture("partial");
   const before = await page.getByRole("status").filter({hasText:"Searched"}).innerText();
   await more.click();
-  await expect(page.getByText(before)).toHaveCount(0);
+  await expect(page.getByRole("status").filter({hasText:"Searched"})).toBeVisible();
+  await expect(page.getByRole("status").filter({hasText:"Searched"})).not.toHaveText(before);
 });
 
 test("a database owner can install pg_trgm; restricted installations can search without it",async ({database})=>{
@@ -412,7 +413,7 @@ test("replicas index only closed days and retain late writes",async ({server,dat
   end $$`);
   await server.kill();
   await Promise.all([server.restart(),Server.start(database)]);
-  await expect.poll(()=>database.sql(`select count(*) from pg_indexes where tablename ~ '^logs_[0-9]{8}$' and indexname like '%_gin'`)).toBe("2");
+  await expect.poll(()=>database.sql(`select count(*) from pg_index where indrelid=to_regclass('logs_'||to_char((now() at time zone 'UTC')::date-1,'YYYYMMDD')) and indisvalid and indexrelid::regclass::text like '%_gin'`)).toBe("2");
   await database.sql(`update logs set body='late arrival'`);
   const r = await fetch(`${server.url}/internal/logs?query=late`,{headers:session});
   expect(await r.json()).toMatchObject([{body:"late arrival"}]);
@@ -471,4 +472,174 @@ for (const expire of [false,true]) test(expire ? "retention races a concurrent l
       expect(await read(server)).toMatchObject([{body:record.body}]);
     }
   } finally { await release(); }
+});
+
+test("a log cursor exposes no sequence watermark and keeps the first interval",async ({server,database})=>{
+  const session=await setUp(server);
+  await createProject(server,session);
+  const end=new Date().toISOString();
+  const ns=BigInt(Date.parse(end)-1000)*1000000n;
+  const insert=`insert into logs(project_id,event_ns,severity,environment,service,host,body,attributes,bytes) select 1,${ns},9,'','','',i::text,'{}',1 from generate_series(1,52) i`;
+  await database.sql(insert);
+  const path=server.url+"/internal/logs?page=1&start=now-1h&end="+end;
+  const get=async (url:string)=>{const r=await fetch(url,{headers:session});expect(r.status).toBe(200);return r.json()};
+  // Hold a writer with both a tie and an older event across page one.
+  const holding="from pg_stat_activity where datname=current_database() and application_name='page_writer' and wait_event='PgSleep'";
+  const writer=database.sql(`begin;set application_name='page_writer';insert into logs(project_id,event_ns,severity,environment,service,host,body,attributes,bytes) values (1,${ns},9,'','','','tie','{}',1),(1,${ns-1n},9,'','','','older','{}',1);do $$ begin perform pg_sleep(40); exception when query_canceled then null; end $$;commit`);
+  let first;
+  try {
+    await expect.poll(()=>database.sql(`select count(*) ${holding}`)).toBe("1");
+    first=await get(path);
+  } finally {
+    await database.sql(`select pg_cancel_backend(pid) ${holding}`);
+    await writer;
+  }
+  expect.soft(Buffer.from(first.next,"base64url").toString()).not.toContain("Watermark");
+  const next=await get(path.replace("now-1h","now-0m")+"&cursor="+first.next);
+  expect(next.until).toBe(first.until);
+  expect([...first.items,...next.items].map(row=>row.body)).toEqual([...Array.from({length:52},(_,i)=>String(52-i)),"older"]);
+  const a=await get(server.url+"/internal/logs?page=1&start=now-1h");
+  expect((await get(server.url+"/internal/logs?page=1&cursor="+a.next)).until).toBe(a.until);
+});
+
+test("log read limits, partial links and nanosecond date bounds",async ({server})=>{
+  const session=await setUp(server);
+  const token=await createToken(server,session,["event:read"]);
+  for(const path of ["/internal/logs","/api/0/organizations/acme/logs/","/api/0/organizations/acme/logs/resources/"]){
+    const headers=path.startsWith("/internal")?session:{Authorization:`Bearer ${token}`};
+    const get=(q:string)=>fetch(server.url+path+"?"+q,{headers});
+    for(const key of ["query","service","level","project","cursor","host","traceId","environment","resource_type"]){
+      expect.soft((await get(key+"="+"x".repeat(2050))).status,key).toBe(400);
+    }
+    if(path.includes("resources"))continue;
+    expect.soft((await get("start=1600-01-01&end=2400-01-01")).status).toBe(400);
+    const r=await get('start=now-30d&query=XZ&'+"level=info&".repeat(100));
+    expect(r.status).toBe(200);
+    expect.soft(r.headers.get("link")).toContain('rel="next"; results="true"');
+    expect.soft(r.headers.get("x-hits-scope")).toBe("slice");
+  }
+});
+
+test("search each log filter alone with and without closed day indexes",async ({server,database})=>{
+  const session=await setUp(server);
+  const dsn=dsnFor(await createProject(server,session),server);
+  const trace_id=newId();
+  const attr=(value:string)=>({type:"string",value});
+  const record={timestamp:Date.now()/1000-120,trace_id,body:"Café PAID",level:"warn",attributes:{"sentry.environment":attr("prod"),"host.name":attr("h1"),"sentry.service":attr("shop"),region:attr("München"),amount:{type:"integer",value:42},cached:{type:"boolean",value:true},labels:{type:"string[]",value:["red","blue"]}}};
+  expect((await post(dsn,batch([record]))).ok).toBe(true);
+  const verify=async()=>{
+    const get=async(k:string,v:string)=>fetch(server.url+"/internal/logs?page=1&"+new URLSearchParams({[k]:v}),{headers:session});
+    for(const [key,yes,no] of [["project","shop","missing"],["level","warn","info"],["trace",trace_id,newId()],["start","now-1h","now-1m"],["service","shop","store"],["environment","prod","stage"],["host","h1","h2"],["query","Café","café"],["query","region:München","region:münchen"],["query","region:Mün*","region:mün*"],["query","!region:west","!region:München"],["query","amount:>=42","amount:>42"],["query","amount:42","amount:4*"],["query","cached:true","cached:t*"],["query","labels[*]:r*","labels:*red*"],["query","labels[*]:blue","labels[*]:orange"]] as const){
+      for(const v of [yes,no]){
+        const r=await get(key,v);
+        expect.soft((await r.json()).items,`${key}=${v}`).toHaveLength(v===yes?1:0);
+      }
+    }
+    for(const q of ["labels[*]:[a,b]","labels[*]:>1","tags[amount,number]:4*"])expect.soft((await get("query",q)).status).toBe(400);
+  };
+  await verify();
+  await server.kill();
+  await database.sql(`do $$ declare d date := (now() at time zone 'UTC')::date-1; begin execute format('create table logs_%s partition of logs for values from (%L) to (%L)',to_char(d,'YYYYMMDD'),d,d+1);update logs set day=d; end $$`);
+  await server.restart();
+  await expect.poll(()=>database.sql(`select count(*) from pg_index where indrelid=to_regclass('logs_'||to_char((now() at time zone 'UTC')::date-1,'YYYYMMDD')) and indisvalid and indexrelid::regclass::text like '%_gin'`)).toBe("2");
+  await verify();
+});
+
+test("a shared absolute log range survives Apply and slow projects preserve edits",async ({server,context,page})=>{
+  await createProject(server,{cookie:await logIn(server,context)});
+  let release!:()=>void;
+  const gate=new Promise<void>(r=>release=r);
+  await page.route("**/internal/projects",async route=>{await gate;await route.continue()});
+  await page.goto(`${server.url}/organizations/acme/logs?start=2026-01-01&end=2026-01-02&project=shop`);
+  const search=page.getByLabel("Search logs");
+  await search.fill("draft");release();
+  await expect(page.locator("select[name=project]").locator('option[value=shop]')).toHaveCount(1);
+  await expect.soft(search).toHaveValue("draft",{timeout:1000});
+  await expect.soft(page.getByLabel("Interval").locator('option:checked')).toContainText("2026-01-02",{timeout:1000});
+  await search.press("Enter");
+  await expect(page).toHaveURL(/query=draft/);
+  expect(new URL(page.url()).searchParams.get("end")).toBe("2026-01-02");
+});
+
+test("a 200 row log request bounds memory and returns a continuation",async ({database})=>{
+  const app=await Server.start(database,{memory:"512m"});
+  const session=await setUp(app);
+  await createProject(app,session);
+  const token=await createToken(app,session,["event:read"]);
+  await database.sql(`insert into logs(project_id,event_ns,severity,environment,service,host,body,attributes,bytes) select 1,(extract(epoch from now())*1e9)::bigint-i,9,'','','',repeat('x',2097152),'{}',2097152 from generate_series(1,200)i`);
+  const id=await docker("inspect","-f","{{.Id}}",app.container);
+  const peak=async()=>Number(await (await import("node:fs/promises")).readFile(`/sys/fs/cgroup/system.slice/docker-${id}.scope/memory.peak`,"utf8"));
+  console.log("large page before",await peak());
+  try {
+    const r=await fetch(app.url+"/api/0/organizations/acme/logs/?limit=200",{headers:{Authorization:`Bearer ${token}`}});
+    expect(r.status).toBe(200);
+    expect(r.headers.get("link")).toContain('rel="next"; results="true"');
+    const data=await r.arrayBuffer();
+    expect(data.byteLength).toBeLessThan(12<<20);
+    console.log("large page bytes and peak",data.byteLength,await peak());
+  } finally {console.log("large page OOM",await docker("inspect","-f","{{.State.OOMKilled}}",app.container))}
+});
+
+test("log slices include each lower edge once and reach the oldest day",async({server,database})=>{
+  const session=await setUp(server);
+  await createProject(server,session);
+  const url=server.url+"/internal/logs?page=1&start=2026-01-01&end=2026-01-31";
+  await database.sql(`insert into logs(project_id,event_ns,severity,environment,service,host,body,attributes,bytes) select 1,extract(epoch from (date '2026-01-01'+i)::timestamp at time zone 'UTC')::bigint*1000000000,9,'','','',case when i=0 then 'oldest' else i::text end,'{}',1 from generate_series(-1,30)i`);
+  for(const filter of ["","&query=oldest"]){
+    const bodies=[];
+    let cursor="";
+    do {
+      const r=await fetch(url+filter+cursor,{headers:session});
+      expect(r.status).toBe(200);
+      const data=await r.json();
+      expect(data.until).toBe("2026-01-31T00:00:00Z");
+      bodies.push(...data.items.map((x:{body:string})=>x.body));
+      cursor=data.next?"&cursor="+data.next:"";
+    } while(cursor);
+    expect(bodies).toEqual(filter?["oldest"]:[...Array.from({length:29},(_,i)=>String(29-i)),"oldest"]);
+  }
+});
+
+test("one broken index cannot starve another closed day",async({server,database})=>{
+  await server.kill();
+  await database.sql(`do $$ declare d date;begin for d in select (now() at time zone 'UTC')::date-i from generate_series(1,2)i loop
+    execute format('create table logs_%s partition of logs for values from (%L) to (%L)',to_char(d,'YYYYMMDD'),d,d+1);
+    end loop; end $$`);
+  const yesterday=await database.sql(`select 'logs_'||to_char((now() at time zone 'UTC')::date-1,'YYYYMMDD')`);
+  // A name collision is permanent. A blocked writer should only delay one pass.
+  await database.sql(`create index ${yesterday}_attributes_gin on projects(id)`);
+  const holding="from pg_stat_activity where datname=current_database() and application_name='log_idle_writer' and state='idle in transaction'";
+  const {spawn}=await import('node:child_process');
+  const writer=spawn('docker',['exec','-i',database.server,'psql','-U','postgres','-d',database.name]);
+  writer.stdin.write(`begin;set application_name='log_idle_writer';lock table ${yesterday} in row exclusive mode;\n`);
+  const valid=()=>database.sql(`select count(*) from pg_index where indrelid=to_regclass('logs_'||to_char((now() at time zone 'UTC')::date-2,'YYYYMMDD')) and indisvalid and indexrelid::regclass::text like '%_gin'`);
+  try {
+    await expect.poll(()=>database.sql(`select count(*) ${holding}`)).toBe('1');
+    await server.restart();
+    await expect.poll(valid,{timeout:15000}).toBe('2');
+    expect(await database.sql(`select indisvalid from pg_index where indexrelid=to_regclass('${yesterday}_body_gin')`)).toBe('f');
+  } finally { writer.stdin.end('rollback;\n'); }
+  await database.sql(`drop index ${yesterday}_attributes_gin`);
+  await server.kill();await server.restart();
+  await expect.poll(()=>database.sql(`select count(*) from pg_index where indrelid='${yesterday}'::regclass and indisvalid and indexrelid::regclass::text like '%_gin'`)).toBe('2');
+});
+
+test("log read budgets end lock waits and return an explicit error",async({server,database})=>{
+  const session=await setUp(server);
+  await createProject(server,session);
+  const token=await createToken(server,session,["event:read"]);
+  const holding="from pg_stat_activity where datname=current_database() and application_name='hold_search' and wait_event='PgSleep'";
+  const hold=database.sql(`begin; set application_name='hold_search'; lock only logs in access exclusive mode;select pg_sleep(30);rollback`).catch(()=>undefined);
+  try {
+    await expect.poll(()=>database.sql(`select count(*) ${holding}`)).toBe("1");
+    for(const path of ["/internal/logs","/api/0/organizations/acme/logs/","/api/0/organizations/acme/logs/resources/"]){
+      const r=await fetch(server.url+path,{headers:path.startsWith("/internal")?session:{Authorization:`Bearer ${token}`}});
+      expect(r.status).toBe(503);
+      expect((await r.json()).detail).toContain("timed out");
+    }
+  } finally {
+    await database.sql(`select pg_terminate_backend(pid) ${holding}`);
+    await hold;
+  }
+  expect((await fetch(server.url+"/internal/logs",{headers:session})).status).toBe(200);
 });
