@@ -56,6 +56,13 @@ func New(db *pgxpool.Pool, store *events.Store, maps *sourcemaps.Service, logDay
 
 // Register adds the public routes.
 func (s *Service) Register(mux *http.ServeMux) {
+	for _, prefix := range []string{"/v1/", "/api/{project}/integration/otlp/v1/"} {
+		for _, signal := range []string{"logs", "traces", "metrics"} {
+			for _, end := range []string{"", "/{$}"} {
+				mux.Handle(prefix+signal+end, s.otlp(signal))
+			}
+		}
+	}
 	mux.Handle("/api/embed/error-page/{$}", httpapi.Handler(s.dialog))
 	for path, receive := range map[string]receiver{"envelope": s.envelope, "store": s.legacy, "security": s.security} {
 		for _, end := range []string{"", "/{$}"} {
@@ -90,19 +97,13 @@ type receiver func(r *http.Request, b *body, project destination) (upload, error
 // sites, so all answers allow every origin, and also the errors.
 func (s *Service) handle(receive receiver) http.Handler {
 	return httpapi.Handler(func(w http.ResponseWriter, r *http.Request) error {
-		header := w.Header()
-		header.Set("Access-Control-Allow-Origin", "*")
-		header.Set("Access-Control-Expose-Headers", "Retry-After, X-Sentry-Error, X-Sentry-Rate-Limits")
-		switch r.Method {
-		case http.MethodOptions:
-			header.Set("Access-Control-Allow-Methods", "POST")
-			header.Set("Access-Control-Allow-Headers", "Authorization, Baggage, Content-Encoding, Content-Type, Sentry-Trace, X-Requested-With, X-Sentry-Auth")
-			header.Set("Access-Control-Max-Age", "3600")
-			w.WriteHeader(http.StatusNoContent)
+		if preflight(w, r) {
 			return nil
+		}
+		switch r.Method {
 		case http.MethodPost:
 		default:
-			header.Set("Allow", "OPTIONS, POST")
+			w.Header().Set("Allow", "OPTIONS, POST")
 			return httpapi.Fail(http.StatusMethodNotAllowed, "Use POST")
 		}
 
@@ -451,4 +452,18 @@ func parseID(text string) (id [16]byte, ok bool) {
 	}
 	_, err := hex.Decode(id[:], []byte(text))
 	return id, err == nil
+}
+
+func preflight(w http.ResponseWriter, r *http.Request) bool {
+	header := w.Header()
+	header.Set("Access-Control-Allow-Origin", "*")
+	header.Set("Access-Control-Expose-Headers", "Retry-After, X-Sentry-Error, X-Sentry-Rate-Limits")
+	if r.Method == http.MethodOptions {
+		header.Set("Access-Control-Allow-Methods", "POST")
+		header.Set("Access-Control-Allow-Headers", "Authorization, Baggage, Content-Encoding, Content-Type, Sentry-Trace, X-Requested-With, X-Sentry-Auth")
+		header.Set("Access-Control-Max-Age", "3600")
+		w.WriteHeader(http.StatusNoContent)
+		return true
+	}
+	return false
 }

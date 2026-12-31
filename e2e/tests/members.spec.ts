@@ -9,6 +9,7 @@ const members = "/api/0/organizations/acme/members/";
 const seed = `insert into users(email,password_hash) select 'other@example.com',password_hash from users limit 1;
   insert into members(organization_id,user_id,role) select 1,id,'manager' from users where email='other@example.com'`;
 
+// Public OTLP ingestion uses a DSN without a member role. See otlp.spec.ts.
 function changes() {
   const routes = new Map<string, string>();
   function add(methods: string, path: string, minimum = "member") {

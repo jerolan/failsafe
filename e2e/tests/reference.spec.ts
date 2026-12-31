@@ -473,3 +473,18 @@ test("unlike GlitchTip 7, release updates replace ordered history and keep deplo
   expect(await (await call(`${release}deploys/`)).json()).toHaveLength(1);
   expect(await (await call(release, "PUT", { refs: [] })).json()).toMatchObject({ commitCount: 0, lastCommit: null });
 });
+
+// GlitchTip's OTLP view assumes protobuf for other media types and queues
+// without partial feedback. Fail early on MIME errors like Relay and report
+// permanent losses per OTLP, so a sender won't resend committed siblings.
+test("OTLP reports permanent record losses and refuses ambiguous media", async ({server,context,database})=>{
+  const {origin,username} = new URL(dsnFor(await createProject(server,{cookie:await logIn(server,context)}),server));
+  const url = `${origin}/v1/logs/?glitchtip_key=${username}`;
+  const bad = await fetch(url,{method:"POST",headers:{"Content-Type":"application/octet-stream"},body:""});
+  expect(bad.status).toBe(415);
+  const body = JSON.stringify({resourceLogs:[{scopeLogs:[{scope:{name:"checkout"},logRecords:[{eventName:"authorized"},{timeUnixNano:"1"}]}]}]});
+  const r = await fetch(url,{method:"POST",headers:{"Content-Type":"application/json"},body});
+  expect(await r.json()).toMatchObject({partialSuccess:{rejectedLogRecords:"1"}});
+  // GlitchTip drops scope metadata. Retain the Relay namespace for correlation.
+  expect(await database.sql(`select attributes->'instrumentation.name'->>'value' from logs where attributes->'event.name'->>'value'='authorized'`)).toBe("checkout");
+});

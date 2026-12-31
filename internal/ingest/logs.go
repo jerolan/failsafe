@@ -21,11 +21,8 @@ type logLimit struct {
 func (l *logLimit) Unwrap() error { return l.Limit }
 
 func (s *Service) saveLogs(ctx context.Context, dest destination, items []item, discarded, lostBytes int64) error {
-	var records []logs.Record
-	var total, invalid, filtered int64
+	write := logWrite{discarded: discarded, lostBytes: lostBytes}
 	now := time.Now().UTC()
-	oldest := now.AddDate(0, 0, -s.logDays).UnixNano()
-	latest := now.Add(time.Minute).UnixNano()
 	for _, it := range items {
 		if it.kind != "log" && it.kind != "otel_log" {
 			continue
@@ -36,29 +33,44 @@ func (s *Service) saveLogs(ctx context.Context, dest destination, items []item, 
 			parse = logs.Parse
 			batch = logBatch(it)
 			if batch == nil {
-				invalid++
+				write.invalid++
 				continue
 			}
 		}
 		for _, data := range batch {
 			r, ok := parse(data, dest.rules)
-			if !ok || r.EventNS < oldest {
-				invalid++
+			if !ok {
+				write.invalid++
 				continue
 			}
-			if r.EventNS > latest {
-				r.EventNS = now.UnixNano()
-			}
-			if dest.rules.FilterHealthChecks && r.Matches(events.HealthCheckText) {
-				filtered++
-				continue
-			}
-			records = append(records, r)
-			total += int64(r.Bytes)
+			write.records = append(write.records, r)
 		}
 	}
-	write := logWrite{records, total, invalid, filtered, discarded, lostBytes, nil}
-	return s.queueLogs(ctx, dest.id, write)
+	_, err := s.admitLogs(ctx, dest, write, now)
+	return err
+}
+
+func (s *Service) admitLogs(ctx context.Context, dest destination, write logWrite, now time.Time) (int64, error) {
+	oldest := now.AddDate(0, 0, -s.logDays).UnixNano()
+	latest := now.Add(time.Minute).UnixNano()
+	kept := write.records[:0]
+	for _, r := range write.records {
+		if r.EventNS < oldest {
+			write.invalid++
+			continue
+		}
+		if r.EventNS > latest {
+			r.EventNS = now.UnixNano()
+		}
+		if dest.rules.FilterHealthChecks && r.Matches(events.HealthCheckText) {
+			write.filtered++
+			continue
+		}
+		kept = append(kept, r)
+		write.total += int64(r.Bytes)
+	}
+	write.records = kept
+	return write.invalid + write.filtered, s.queueLogs(ctx, dest.id, write)
 }
 
 type logWrite struct {

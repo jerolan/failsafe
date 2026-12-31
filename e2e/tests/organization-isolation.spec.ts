@@ -15,6 +15,7 @@ type Probe = { method: string; path: string; body?: unknown; query?: string; emp
 
 // Keep route patterns here, separate from fixture values. Every new registration
 // needs either a probe or an explicit reason why it has no object to select.
+// OTLP is outside RegisterAPI: otlp.spec.ts checks mismatched project keys directly.
 function decisions() {
   const probes: Probe[] = [];
   const add = (methods: string, path: string, options: Omit<Probe, "method" | "path"> = {}) => {
