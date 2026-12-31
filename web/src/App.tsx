@@ -1,3 +1,4 @@
+import { Logs } from "./pages/Logs";
 import { ConfirmEmail, Register } from "./pages/Registration";
 import { PreferencesProvider } from "./preferences";
 import { Profile, ResetPassword } from "./pages/Profile";
@@ -119,6 +120,7 @@ function Account() {
         <Route path="/issues" element={<Issues />} />
         <Route path="/traces/:trace" element={<Trace />} />
         <Route path="/performance/:slug/:transaction" element={<TransactionDetail />} />
+        <Route path="/logs" element={<Logs />} />
         <Route path="/performance" element={<Performance />} />
         <Route path="/issues/:issue" element={<IssuePage />} />
         <Route path="/issues/:issue/events" element={<History tags={false} />} />

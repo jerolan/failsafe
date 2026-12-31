@@ -1,3 +1,4 @@
+import { LogList } from "../pages/Logs";
 import { Link } from "react-router";
 import { usePreferences } from "../preferences";
 import { type ReactNode, useId, useState } from "react";
@@ -42,6 +43,7 @@ export function EventDetail({ event }: { event: Event }) {
             </ol>
           </Section>
         )}
+        {event.trace && <Section title="Logs in this trace"><LogList query={`trace=${event.trace}`} embedded /></Section>}
         <FieldSection title="Additional data" fields={event.extra} />
         {event.packages && (
           <details>

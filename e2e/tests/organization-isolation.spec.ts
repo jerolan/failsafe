@@ -76,6 +76,7 @@ function decisions() {
   add("GET", "/internal/traces/{trace}");
   add("GET", "/internal/performance/{slug}/{transaction}");
   add("GET", "/internal/performance/findings", { query: "?project={slug}", empty: "array" });
+  add("GET", "/internal/logs", { query: "?project={slug}", empty: "array" });
   add("GET", "/internal/performance", { query: "?project={slug}", empty: "array" });
   add("GET", org + "/transaction-groups", { query: "?project={projectID}", empty: "array" });
   add("GET", org + "/transaction-groups/{group}");
