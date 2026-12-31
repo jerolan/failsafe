@@ -43,9 +43,10 @@ test("follow logs from an error and page through tied times", async ({server, pa
   await page.reload();
   await expect(page.getByText("Checking payment 51", {exact:true})).toBeVisible();
   await evidence("list");
-  expect((await post(dsn,batch([{...items[0],body:"New arrival"}]))).ok).toBe(true);
+  expect((await post(dsn,batch([{...items[0],body:"New arrival"},{...items[0],timestamp:timestamp-10,body:"Late arrival"}]))).ok).toBe(true);
   await page.getByRole("button", {name:"Load more"}).click();
   await expect(page.getByText("Checking payment 0", {exact:true})).toBeVisible();
+  await expect(page.locator(".log-list li div > code")).toHaveText(items.map(item=>item.body).reverse());
   const error = {event_id:newId(),message:"Card expired",contexts:{trace:{trace_id,span_id:newId().slice(0,16)}}};
   expect((await post(dsn, `{}\n{"type":"event"}\n${JSON.stringify(error)}\n`)).ok).toBe(true);
   await page.goto(`${server.url}/organizations/acme/issues`);
