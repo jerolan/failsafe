@@ -83,7 +83,13 @@ func (s *Service) logs(w http.ResponseWriter, r *http.Request) error {
 	if err != nil {
 		return err
 	}
-	lower := max(pos.Start, pos.End-int64(7*24*time.Hour))
+	// A missing term has to examine every candidate, including the open
+	// day without GIN. Keep these scans small even when projects are skewed.
+	span := 7 * 24 * time.Hour
+	if q.Get("query") != "" || q.Has("host") || q.Has("service") || q.Has("level") || q.Has("environment") {
+		span = 24 * time.Hour
+	}
+	lower := max(pos.Start, pos.End-int64(span))
 	capacity := limit + 1
 	if public && detail == "" && !q.Has("cursor") {
 		capacity = 1000
@@ -248,7 +254,7 @@ func (s *Service) logResources(w http.ResponseWriter, r *http.Request) error {
 				return httpapi.Invalid("cursor", "Choose a resource position")
 			}
 		}
-		start := end.AddDate(0, 0, -2)
+		start := end.AddDate(0, 0, -1)
 		for _, recent := range []bool{true, false} {
 			source := `select l.* from ` + identity.Projects(ctx) + ` p cross join lateral (
 				select service,environment,host,event_ns from logs where project_id=p.id and day >= $2 and day < $3
