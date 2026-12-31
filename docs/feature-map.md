@@ -96,7 +96,7 @@ The current behavior of Sentry decides how each feature behaves. Where it differ
 
 | Feature | Status | Test |
 | --- | --- | --- |
-| Receive logs from Sentry SDKs | pending | |
+| Receive logs from Sentry SDKs | published | [logs](../e2e/tests/logs.spec.ts), [accessibility](../e2e/tests/accessibility.spec.ts), [isolation](../e2e/tests/organization-isolation.spec.ts), [deletion](../e2e/tests/deletion.spec.ts), [reference](../e2e/tests/reference.spec.ts) |
 | Receive OpenTelemetry data | pending | |
 | Search and filter logs, also by resource | pending | |
 | Log volume chart | pending | |
