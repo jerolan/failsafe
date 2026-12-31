@@ -761,6 +761,8 @@ for(const action of ["Stop","filter","leave","503"])test(`later log request: ${a
     await expect(page.getByText("Order started")).toBeVisible();
     await expect.poll(()=>cursors.length,{timeout:3000}).toBe(2);
     if(action==="503"){
+      // The table lock affects both readers. Let the independent count finish first.
+      await expect(page.getByRole("region",{name:"Log volume"})).toContainText("2 logs total");
       await withBlockedLogReads(database, async () => {
         const response = page.waitForResponse(r => r.url().includes("/internal/logs?") && r.url().includes("cursor="));
         release();
