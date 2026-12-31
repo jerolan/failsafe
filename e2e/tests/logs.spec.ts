@@ -539,7 +539,7 @@ test("search each log filter alone with and without closed day indexes",async ({
   const dsn=dsnFor(await createProject(server,session),server);
   const trace_id=newId();
   const attr=(value:string)=>({type:"string",value});
-  const record={timestamp:Date.now()/1000-120,trace_id,body:"Café PAID",level:"warn",attributes:{"sentry.environment":attr("prod"),"host.name":attr("h1"),"sentry.service":attr("shop"),region:attr("München"),amount:{type:"integer",value:42},cached:{type:"boolean",value:true},labels:{type:"string[]",value:["red","blue"]}}};
+  const record={timestamp:Date.now()/1000-120,trace_id,span_id:"1234567890abcdef",body:"Café PAID",level:"warn",attributes:{"sentry.environment":attr("prod"),"host.name":attr("h1"),"sentry.service":attr("shop"),region:attr("München"),amount:{type:"integer",value:42},cached:{type:"boolean",value:true},labels:{type:"string[]",value:["red","blue"]}}};
   expect((await post(dsn,batch([record]))).ok).toBe(true);
   const verify=async()=>{
     const get=async(k:string,v:string)=>fetch(server.url+"/internal/logs?page=1&"+new URLSearchParams({[k]:v}),{headers:session});
@@ -548,6 +548,20 @@ test("search each log filter alone with and without closed day indexes",async ({
         const r=await get(key,v);
         expect.soft((await r.json()).items,`${key}=${v}`).toHaveLength(v===yes?1:0);
       }
+    }
+    for (const [field,match,miss] of [
+      ["severity","warn","error"], ["level","warn","info"],
+      ["trace",trace_id,newId()], ["span_id","1234567890abcdef","1234567890abcdee"],
+    ]) {
+      for (const term of [`${field}:${match}`,`!${field}:${miss}`,`${field}:[${match},${miss}]`]) {
+        expect.soft((await (await get("query",term)).json()).items,term).toHaveLength(1);
+      }
+      for (const term of [`${field}:${miss}`,`!${field}:${match}`]) {
+        expect.soft((await (await get("query",term)).json()).items,term).toHaveLength(0);
+      }
+    }
+    for (const term of ["severity:unknown","!trace:bad","span_id:*","level:>2","!severity[*]:error"]) {
+      expect.soft((await get("query",term)).status,term).toBe(400);
     }
     for(const q of ["labels[*]:[a,b]","labels[*]:>1","tags[amount,number]:4*"])expect.soft((await get("query",q)).status).toBe(400);
   };

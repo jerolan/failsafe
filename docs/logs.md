@@ -71,6 +71,7 @@ Choose a project, environment, level, service, host, trace ID or interval. Enter
 
 - `payment "card expired"` finds messages containing both substrings. Quote punctuation such as `"status:400"`. `%` and `_` match literally.
 - `message:paid` matches the entire message. `message:*paid*` allows text before and after it.
+- `severity:error` and `level:error` select the same severity group. `!severity:[warn,error]` excludes both groups. Use `trace:` with a 32-digit hexadecimal trace ID or `span_id:` with a 16-digit hexadecimal span ID. These fields accept exact values and lists. Prefix a field with `!` to exclude matches.
 - `region:[east,west] !stage:test` accepts either region and excludes test records. Missing attributes pass a negative filter.
 - `amount:>=10 amount:<20` compares numbers. `amount:10` matches a number and `amount:"10"` matches a string. `region:us-*` matches a prefix.
 

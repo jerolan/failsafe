@@ -1,8 +1,10 @@
 package issues
 
 import (
+	"encoding/hex"
 	"encoding/json"
 	"regexp"
+	"slices"
 	"strconv"
 	"strings"
 
@@ -14,6 +16,14 @@ type logArgs []any
 func (a *logArgs) bind(value any) string {
 	*a = append(*a, value)
 	return "$" + strconv.Itoa(len(*a))
+}
+
+func logLevelIndex(level string) int {
+	level = strings.ToLower(level)
+	if level == "warning" {
+		level = "warn"
+	}
+	return slices.Index(logLevels, level)
 }
 
 var logTerm = regexp.MustCompile(`^(!?)(?:([a-zA-Z0-9_.-]+(?:\[\*\])?):)?(>=|<=|>|<)?("[^"\\]*"|\[[^\[\]"\\]+\]|[^[:space:]():!<>="\[\]\\]+)(?:[[:space:]]|$)`)
@@ -57,7 +67,34 @@ func (a *logArgs) search(query string) (string, error) {
 				predicate = "body like " + a.bind("%"+logLiteral.Replace(v)+"%")
 			case key == "has" || key == "is" || key == "project" || key == "timestamp":
 				return "", invalid
+			case key == "severity" || key == "level" || key == "trace" || key == "span_id":
+				if op != "" {
+					return "", invalid
+				}
+				switch key {
+				case "severity", "level":
+					i := logLevelIndex(v)
+					if i < 0 {
+						return "", httpapi.Invalid("query", "Choose trace, debug, info, warn, error or fatal for severity or level")
+					}
+					predicate = "(severity-1)/4=" + a.bind(i)
+				case "trace":
+					v = strings.ReplaceAll(v, "-", "")
+					if _, err := hex.DecodeString(v); err != nil || len(v) != 32 {
+						return "", httpapi.Invalid("query", "Choose a 32-digit hexadecimal trace ID")
+					}
+					predicate = "trace=" + a.bind(v) + "::text::uuid"
+				case "span_id":
+					if _, err := hex.DecodeString(v); err != nil || len(v) != 16 {
+						return "", httpapi.Invalid("query", "Choose a 16-digit hexadecimal span ID")
+					}
+					predicate = "span=" + a.bind(strings.ToLower(v))
+				}
 			case strings.HasSuffix(key, "[*]"):
+				switch strings.TrimSuffix(key, "[*]") {
+				case "severity", "level", "trace", "span_id":
+					return "", invalid
+				}
 				if op != "" || raw[0] == '[' {
 					return "", invalid
 				}
