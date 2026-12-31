@@ -106,6 +106,21 @@ test("legacy records, privacy, health checks and SDK discards", async ({server,c
   expect(await database.sql("select accepted||':'||filtered||':'||discarded||':'||discarded_bytes from log_usage")).toBe("1:2:2:600");
 });
 
+test("Usage sets independent per-minute project limits and shows refused logs", async ({server, page, context}) => {
+  const cookie = await logIn(server, context);
+  const project = await createProject(server, {cookie});
+  const dsn = dsnFor(project,server);
+  await page.goto(`${server.url}/organizations/acme/usage`);
+  await page.getByLabel(/Logs per minute/).fill("0");
+  await page.getByRole("button", {name:"Save log limits"}).click();
+  await expect(page.getByText("Log limits saved")).toBeVisible();
+  const response = await post(dsn,batch([{timestamp:Date.now()/1000,trace_id:newId(),level:"error",body:"Retry"}]));
+  expect(response.status).toBe(429);
+  expect(response.headers.get("x-sentry-rate-limits")).toContain(":log_item:project:");
+  await page.reload();
+  await expect(page.getByText(/1 refused \(5 bytes\)/)).toBeVisible();
+});
+
 test("kill during a blocked log write and retain every acknowledged row", async ({server, database, context}) => {
   const dsn = dsnFor(await createProject(server,{cookie:await logIn(server, context)}),server);
   const send = (body:string) => post(dsn,batch([{trace_id:newId(),timestamp:Date.now()/1000,body,level:"info"}]));
@@ -156,5 +171,27 @@ test("malformed log items count as invalid without swallowing the following erro
   expect(await database.sql("select count(*) from logs")).toBe("0");
   expect(await database.sql("select invalid from log_usage")).toBe("8");
   expect(await database.sql("select count(*) from events")).toBe("1");
+});
+
+test("log admission counts canonical bytes and keeps client reports out of error usage", async ({server, database, context}) => {
+  const cookie = await logIn(server,context);
+  const project = await createProject(server,{cookie});
+  const dsn = dsnFor(project,server);
+  const set = async (monthly: object, rate: object) => {
+    const r = await fetch(`${server.url}/internal/log-limits`,{method:"PUT",headers:{cookie,"X-Organization":"acme"},body:JSON.stringify({monthly,projects:{[project.slug]:rate}})});
+    expect(r.status).toBe(204);
+  };
+  const item = {timestamp:Date.now()/1000,trace_id:newId(),level:"debug",body:"é",attributes:{id:{type:"integer",value:17},ok:{type:"boolean",value:true}}};
+  await set({}, {bytes:14});
+  const refused = await post(dsn,batch([item]));
+  expect(refused.status).toBe(429);
+  expect(refused.headers.get("x-sentry-rate-limits")).toContain(":log_byte:project:");
+  await set({items:1}, {bytes:15});
+  expect((await post(dsn,batch([item]))).status).toBe(200);
+  const second = await createProject(server,{cookie},"","Second");
+  const limited = await post(dsnFor(second,server),batch([item]));
+  expect(limited.status).toBe(429);
+  expect(limited.headers.get("x-sentry-rate-limits")).toContain(":log_item:organization:");
+  expect(await database.sql("select sum(accepted)||':'||sum(bytes)||':'||sum(refused_bytes) from log_usage")).toBe("1:15:30");
 });
 

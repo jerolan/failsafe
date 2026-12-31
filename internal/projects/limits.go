@@ -19,11 +19,16 @@ func (s *Service) limits(w http.ResponseWriter, r *http.Request) error {
 		from `+identity.Projects(r.Context())+` p cross join month left join quota_usage u on u.project_id=p.id and u.period=month.start
 		where p.organization_id=$1
 	)
-	select jsonb_build_object('monthly',o.monthly_events,'used',coalesce((
+	select jsonb_build_object('monthly',o.monthly_events,'monthlyLogs',o.monthly_logs,'monthlyLogBytes',o.monthly_log_bytes,'used',coalesce((
 		select sum(used) from quota_usage where organization_id=$1 and ($2 or project_id in (select id from totals)) and period=month.start),0),
 		'refused',coalesce((select sum(org_refused) from quota_usage where organization_id=$1 and ($2 or project_id in (select id from totals)) and period=month.start),0),
 		'resets',((month.start at time zone 'UTC') + interval '1 month') at time zone 'UTC',
 		'projects',coalesce(jsonb_agg(jsonb_build_object('slug',t.slug,'name',t.name,'share',t.quota_share,
+		'logs',(select jsonb_build_object('items',p.logs_per_minute,'bytes',p.log_bytes_per_minute,
+			'accepted',coalesce(l.accepted,0),'acceptedBytes',coalesce(l.bytes,0),'invalid',coalesce(l.invalid,0),
+			'filtered',coalesce(l.filtered,0),'refused',coalesce(l.refused,0),'refusedBytes',coalesce(l.refused_bytes,0),
+			'discarded',coalesce(l.discarded,0),'discardedBytes',coalesce(l.discarded_bytes,0))
+			from projects p left join log_usage l on l.project_id=p.id and l.month=(month.start at time zone 'UTC')::date where p.id=t.id),
 		'used',t.used,'refused',t.refused,'keys',coalesce((
 			select jsonb_agg(jsonb_build_object('id',replace(k.public_key::text,'-',''),'name',k.label,'rateLimit',k.rate_limit,
 			'used',case when k.window_start=starts then k.window_used else 0 end,
@@ -120,6 +125,68 @@ func (s *Service) setLimits(w http.ResponseWriter, r *http.Request) error {
 			select p.organization_id,p.id,date_trunc('month',now(),'UTC'),(select count(*) from events where project_id=p.id and day >= date_trunc('month',now() at time zone 'UTC')::date)
 			from active_projects p where p.organization_id=$1 and not exists (select from quota_usage where project_id=p.id)`, org)
 		return err
+	})
+	if err != nil {
+		return err
+	}
+	w.WriteHeader(204)
+	return nil
+}
+
+type logBudget struct {
+	Items *int64
+	Bytes *int64
+}
+
+type logLimits struct {
+	Monthly  logBudget
+	Projects map[string]logBudget
+}
+
+func (b logBudget) valid() bool {
+	for _, value := range []*int64{b.Items, b.Bytes} {
+		if value != nil && (*value < 0 || *value > 9007199254740991) {
+			return false
+		}
+	}
+	return true
+}
+
+func (s *Service) setLogLimits(w http.ResponseWriter, r *http.Request) error {
+	ctx := r.Context()
+	member := identity.From(ctx)
+	if !member.Global() {
+		return httpapi.Fail(403, "Only a manager can change quotas with closed membership.")
+	}
+	var in logLimits
+	if err := httpapi.Read(w, r, &in); err != nil {
+		return err
+	}
+	org := member.Organization.ID
+	invalid := httpapi.Invalid("logs", "Enter a nonnegative whole number up to 9007199254740991")
+	if !in.Monthly.valid() {
+		return invalid
+	}
+	err := pgx.BeginFunc(ctx, s.db, func(tx pgx.Tx) error {
+		if _, err := tx.Exec(ctx, `select pg_advisory_xact_lock(560,hashint8($1))`, org); err != nil {
+			return err
+		}
+		if _, err := tx.Exec(ctx, `update organizations set monthly_logs=$2,monthly_log_bytes=$3 where id=$1`, org, in.Monthly.Items, in.Monthly.Bytes); err != nil {
+			return err
+		}
+		for slug, budget := range in.Projects {
+			if !budget.valid() {
+				return invalid
+			}
+			tag, err := tx.Exec(ctx, `update projects set logs_per_minute=$3,log_bytes_per_minute=$4 where organization_id=$1 and slug=$2 and deleting_at is null`, org, slug, budget.Items, budget.Bytes)
+			if err != nil {
+				return err
+			}
+			if tag.RowsAffected() == 0 {
+				return httpapi.ErrNotFound
+			}
+		}
+		return nil
 	})
 	if err != nil {
 		return err

@@ -26,6 +26,7 @@ function changes() {
   for (const path of ["/internal/organization", org]) add("DELETE", path, "owner");
   add("POST", "/internal/projects", "admin");
   add("PUT", "/internal/limits", "admin");
+  add("PUT", "/internal/log-limits", "admin");
   for (const path of ["/internal/organization", org]) add("PUT", path, "manager");
   for (const path of ["/internal", org]) add("PUT DELETE", path + "/members/{member}", "manager");
   for (const path of ["/internal/members", org + "/members"]) add("POST", path, "manager");

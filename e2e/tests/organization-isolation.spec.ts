@@ -51,6 +51,7 @@ function decisions() {
   add("GET", org + "/shortids/{issue}");
   add("GET PUT DELETE", "/internal/alert-rules/{rule}", { body: { ...rule, name: "Changed" } });
   add("GET", "/internal/alert-rules/{rule}/alerts");
+  add("PUT", "/internal/log-limits", { body: { projects: { private: { items: 1 } } } });
   add("PUT", "/internal/limits", { body: { shares: { private: 5 } } });
   for (const base of ["/internal/releases/{version}", org + "/releases/{version}", project + "/releases/{version}"]) {
     add("GET PUT", base, { body: { ref: "changed" } });
@@ -182,6 +183,9 @@ for (const closed of [false, true]) test(closed ? "each route isolates closed pr
   const dsn = dsnFor(remote, server);
   const now = Date.now() / 1000;
   const sharedTrace = newId(), visibleTransaction = newId();
+  const hiddenLog = {timestamp:now,trace_id:sharedTrace,level:"warn",body:"classified-log"};
+  expect((await post(dsn,`{}\n{"type":"log","item_count":1,"content_type":"application/vnd.sentry.items.log+json"}\n${JSON.stringify({items:[hiddenLog]})}\n`)).ok).toBe(true);
+  expect(await beta(`/logs?trace=${sharedTrace}`)).toMatchObject([{body:"classified-log"}]);
   expect((await post(dsn, `{}\n{"type":"transaction"}\n${JSON.stringify({ event_id: newId(), transaction: "classified-route", spans:[{span_id:newId().slice(0,16),op:"db",description:"SELECT classified FROM records",start_timestamp:now-1,timestamp:now}], contexts: { trace: { trace_id: sharedTrace, span_id: newId().slice(0,16) } }, start_timestamp: now - 1, timestamp: now })}\n`)).ok).toBe(true);
   expect(await beta("/performance/findings")).toMatchObject([{kind:"slow"}]);
   expect(await beta("/performance")).toMatchObject([{ name: "classified-route" }]);
@@ -242,6 +246,7 @@ for (const closed of [false, true]) test(closed ? "each route isolates closed pr
   expect((await request("beta", `/api/0/issues/${issue.id}/`)).status).toBe(200);
   if (closed) {
     await database.sql("update members set role='admin' where organization_id=2");
+    expect(await beta(`/logs?trace=${sharedTrace}`)).toEqual([]);
     const trace = await beta(`/traces/${sharedTrace}`);
     expect(trace.partial).toBe(true);
     expect(trace.parts).toHaveLength(2);
@@ -296,7 +301,7 @@ for (const closed of [false, true]) test(closed ? "each route isolates closed pr
       const response = await request(active, target, method, method === "PATCH" ? { ...change, ids: [issue.id] } : probe.body);
       const label = `${method} ${path}`;
       if (closed) expect.soft(await response.clone().text(), label).not.toMatch(forbidden);
-      const denied = closed && (path === "/internal/limits" || (method !== "GET" && path.endsWith("/members/{member}")));
+      const denied = closed && (path === "/internal/limits" || path === "/internal/log-limits" || (method !== "GET" && path.endsWith("/members/{member}")));
       expect.soft(response.status, label).toBe(denied ? 403 : empty ? 200 : invalid ? 400 : 404);
       if (empty || invalid) {
         const data = await response.json();
