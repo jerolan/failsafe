@@ -355,3 +355,35 @@ test("a reader delays only publication; the replacement retains new columns and 
     await rm(archive, { recursive: true, force: true });
   }
 });
+
+test("archive skips expired partitions even when retention has not dropped them yet", async ({server,database}) => {
+  const archive = await mkdtemp(`${tmpdir()}/failsafe-e2e-`);
+  try {
+    await chmod(archive,0o777);
+    const dsn = dsnFor(await createProject(server,await setUp(server)),server);
+    for (const message of ["expired","retained"]) {
+      expect((await post(dsn,JSON.stringify({event_id:newId(),message}),{endpoint:"store"})).ok).toBe(true);
+    }
+    await server.kill();
+    await age(database);
+    await database.sql(`do $$ declare d date := (now() at time zone 'utc')::date - 5; begin
+      execute format('create table events_%s partition of events for values from (%L) to (%L)', to_char(d,'YYYYMMDD'),d,d+1);
+      update events set day=d where event_id=(select event_id from events limit 1);
+    end $$`);
+    // Keep retention on another connection until publication finishes.
+    let key = 2166136261;
+    for (const c of "delete expired data") key = Math.imul(key ^ c.charCodeAt(0),16777619);
+    const holding = "from pg_stat_activity where datname=current_database() and application_name='hold_expiry' and wait_event='PgSleep'";
+    const lock = database.sql(`set application_name='hold_expiry'; select pg_advisory_lock(7237122,${key}); select pg_sleep(45)`).catch(()=>{});
+    try {
+      await expect.poll(()=>database.sql(`select count(*) ${holding}`)).toBe("1");
+      await Server.start(database,{archive,env:{...env,RETENTION_DAYS:"4"}});
+      await expect.poll(()=>database.sql("select count(*) from archive_objects where live and day=(now() at time zone 'utc')::date-3")).toBe("1");
+      expect(await live(database)).toBe("1");
+      expect(await readdir(archive)).toHaveLength(1);
+    } finally {
+      await database.sql(`select pg_terminate_backend(pid) ${holding}`);
+      await lock;
+    }
+  } finally { await rm(archive,{recursive:true,force:true}); }
+});

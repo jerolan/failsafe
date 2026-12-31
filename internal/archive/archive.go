@@ -78,12 +78,13 @@ func Available(ctx context.Context, db schedule.DB) error {
 
 // Run holds the schedule lock, including during cleanup. A retry discards
 // unpublished objects first. No transaction spans a storage request.
-func Run(ctx context.Context, db schedule.DB, age int) error {
+func Run(ctx context.Context, db schedule.DB, age, retention int) error {
 	if err := collect(ctx, db); err != nil {
 		return err
 	}
 	rows, err := db.Query(ctx, `select distinct day from events where day < (now() at time zone 'utc')::date - $1::int
-		and substring(data for 4) <> 'FS01'::bytea order by day`, age)
+		and day >= (now() at time zone 'utc')::date - $2::int
+		and substring(data for 4) <> 'FS01'::bytea order by day`, age, retention)
 	if err != nil {
 		return err
 	}
@@ -92,7 +93,12 @@ func Run(ctx context.Context, db schedule.DB, age int) error {
 		return err
 	}
 	for _, day := range days {
-		if err := publish(ctx, db, day); err != nil {
+		if err := publish(ctx, db, day, retention); err != nil {
+			// Midnight can move the cutoff after discovery, including while
+			// uploading. Only forgive a vanished, now expired partition.
+			if expiredPartition(ctx, db, "events_", day, retention, err) {
+				continue
+			}
 			return err
 		}
 	}
@@ -101,12 +107,31 @@ func Run(ctx context.Context, db schedule.DB, age int) error {
 
 const packed = `int4send(octet_length(e.data)) || e.data || coalesce(e.originals, ''::bytea)`
 
-func publish(ctx context.Context, db schedule.DB, day time.Time) error {
+func expiredPartition(ctx context.Context, db schedule.DB, prefix string, day time.Time, retention int, err error) bool {
+	var pg *pgconn.PgError
+	name := prefix + day.Format("20060102")
+	if !errors.Is(err, changedDay) && !(errors.As(err, &pg) && pg.Code == "42P01" && pg.Message == `relation "`+name+`" does not exist`) {
+		return false
+	}
+	rows, err := db.Query(ctx, `select $1::date < (now() at time zone 'utc')::date - $2::int and to_regclass($3) is null`, day, retention, name)
+	if err != nil {
+		return false
+	}
+	gone, err := pgx.CollectExactlyOneRow(rows, pgx.RowTo[bool])
+	return err == nil && gone
+}
+
+var changedDay = errors.New("archive count changed during publication")
+
+func publish(ctx context.Context, db schedule.DB, day time.Time, retention int) error {
 	tag, err := db.Exec(ctx, `insert into archive_objects(day,project_id,event_id,digest)
 		select day,project_id,event_id,sha256(`+packed+`) from events e
-		where day=$1 and substring(data for 4) <> 'FS01'::bytea`, day)
+		where day=$1 and day >= (now() at time zone 'utc')::date - $2::int and substring(data for 4) <> 'FS01'::bytea`, day, retention)
 	if err != nil {
 		return err
+	}
+	if tag.RowsAffected() == 0 {
+		return nil
 	}
 	var project, written int64
 	var event [16]byte
@@ -129,7 +154,7 @@ func publish(ctx context.Context, db schedule.DB, day time.Time) error {
 			return err
 		}
 		if len(batch) == 0 {
-			return errors.New("archive count changed during upload")
+			return changedDay
 		}
 		for _, item := range batch {
 			if len(item.Body) > maxBody {
@@ -166,7 +191,7 @@ func publish(ctx context.Context, db schedule.DB, day time.Time) error {
 			return err
 		}
 		if len(batch) == 0 {
-			return errors.New("archive count changed during verification")
+			return changedDay
 		}
 		for _, item := range batch {
 			if _, err := checked(ctx, item.ID[:], item.Digest); err != nil {
@@ -177,7 +202,7 @@ func publish(ctx context.Context, db schedule.DB, day time.Time) error {
 		}
 	}
 	for attempt := 0; ; attempt++ {
-		err := swap(ctx, db, day, verified)
+		err := swap(ctx, db, day, verified, retention)
 		var pg *pgconn.PgError
 		if !schedule.GaveWay(err) && !(errors.As(err, &pg) && pg.Code == "57014" && ctx.Err() == nil) {
 			return err
@@ -198,7 +223,7 @@ func publish(ctx context.Context, db schedule.DB, day time.Time) error {
 // writes to this old partition pause during the copy. Readers (including
 // ingestion's duplicate check) still see the original. Use the current issue
 // and grouping metadata so a concurrent move is never undone.
-func swap(ctx context.Context, db schedule.DB, day time.Time, verified int64) error {
+func swap(ctx context.Context, db schedule.DB, day time.Time, verified int64, retention int) error {
 	name := "events_" + day.Format("20060102")
 	bounds := "('" + day.Format(time.DateOnly) + "') to ('" + day.AddDate(0, 0, 1).Format(time.DateOnly) + "')"
 	// Creating the FKs briefly locks issues and projects against writes.
@@ -212,6 +237,10 @@ func swap(ctx context.Context, db schedule.DB, day time.Time, verified int64) er
 	}
 	return pgx.BeginFunc(ctx, db, func(tx pgx.Tx) error {
 		if _, err := tx.Exec(ctx, `set local lock_timeout='250ms'; lock table `+name+` in share row exclusive mode`); err != nil {
+			return err
+		}
+		var expired bool
+		if err := tx.QueryRow(ctx, `select $1::date < (clock_timestamp() at time zone 'utc')::date - $2::int`, day, retention).Scan(&expired); err != nil || expired {
 			return err
 		}
 		var columns string
@@ -239,7 +268,7 @@ func swap(ctx context.Context, db schedule.DB, day time.Time, verified int64) er
 			return err
 		}
 		if copied.RowsAffected() != total || changed.RowsAffected() != verified || registered != total {
-			return errors.New("archive count changed during verification")
+			return changedDay
 		}
 		_, err = tx.Exec(ctx, `create trigger archive_delete after delete on archive_copy for each row execute function retire_archive_object();
 			set local statement_timeout='400ms';
