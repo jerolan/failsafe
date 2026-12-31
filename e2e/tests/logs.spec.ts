@@ -782,7 +782,11 @@ for(const action of ["Stop","filter","leave","503"])test(`later log request: ${a
       // Let React commit the navigation before releasing the held response.
       // Otherwise it can finish before the old list unmounts.
       if(action==="filter")await expect(page.getByText("No matching logs")).toBeVisible();
-      if(action==="leave")await expect(page.getByRole("heading",{name:"Issues",exact:true})).toBeVisible();
+      if(action==="leave"){
+        await expect(page).toHaveURL(server.url+"/organizations/acme/issues");
+        // This project only received logs. The Issues heading is transient while the list loads.
+        await expect(page.getByRole("heading",{name:"No issues yet",exact:true})).toBeVisible();
+      }
       release();await cancelled;
       if(action!=="Stop"){
         await expect(page.getByText("Order started")).toHaveCount(0);
