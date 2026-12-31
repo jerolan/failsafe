@@ -245,17 +245,40 @@ func (s *Service) logResources(w http.ResponseWriter, r *http.Request) error {
 		Type     string    `json:"type"`
 		LastSeen time.Time `json:"lastSeen"`
 	}
-	rows, err := s.db.Query(ctx, `select name,kind,to_timestamp(max(ns)/1e9) from (
-		select l.service,l.environment,l.host,max(l.event_ns) ns from logs l join `+identity.Projects(ctx)+` p on l.project_id=p.id
-		where p.organization_id=$1 group by 1,2,3) x cross join lateral
-		(values ('service',service),('environment',environment),('host',host)) v(kind,name)
-		where name<>'' and ($2='' or kind=$2) group by name,kind order by max(ns) desc,kind,name limit 100`, identity.From(ctx).Organization.ID, r.URL.Query().Get("resource_type"))
-	if err != nil {
-		return err
+	kind := r.URL.Query().Get("resource_type")
+	if kind != "" && kind != "environment" && kind != "service" && kind != "host" {
+		return httpapi.Write(w, 200, []resource{})
 	}
-	items, err := pgx.CollectRows(rows, pgx.RowToStructByPos[resource])
-	if err != nil {
-		return err
+	// Once the newest prefix has 100 names, older rows cannot improve it.
+	// Include ties at the boundary so alphabetical tie-breaking stays exact.
+	source := `select l.* from ` + identity.Projects(ctx) + ` p cross join lateral (
+		select service,environment,host,event_ns from logs where project_id=p.id
+		order by event_ns desc fetch first 1024 rows with ties) l where p.organization_id=$1
+		order by l.event_ns desc fetch first 1024 rows with ties`
+	for _, recent := range []bool{true, false} {
+		if !recent {
+			source = `select service,environment,host,event_ns from logs where project_id in
+				(select id from ` + identity.Projects(ctx) + ` where organization_id=$1)`
+		}
+		query := `select name,kind,to_timestamp(max(ns)/1e9) from (
+			select service,environment,host,max(event_ns) ns from (` + source + `) visible group by 1,2,3) x
+			cross join lateral (values ('service',service),('environment',environment),('host',host)) v(kind,name)
+			where name<>'' group by name,kind order by max(ns) desc,kind,name limit 100`
+		if kind != "" {
+			query = `select ` + kind + `,'` + kind + `',to_timestamp(max(event_ns)/1e9) from (` + source + `) visible
+				where ` + kind + `<>'' group by 1 order by max(event_ns) desc,1 limit 100`
+		}
+		rows, err := s.db.Query(ctx, query, identity.From(ctx).Organization.ID)
+		if err != nil {
+			return err
+		}
+		items, err := pgx.CollectRows(rows, pgx.RowToStructByPos[resource])
+		if err != nil {
+			return err
+		}
+		if !recent || len(items) == 100 {
+			return httpapi.Write(w, 200, items)
+		}
 	}
-	return httpapi.Write(w, 200, items)
+	return nil
 }
