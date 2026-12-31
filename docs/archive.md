@@ -2,6 +2,8 @@
 
 Use an archive when event bodies take up too much space in PostgreSQL. Leave the archive variables unset to keep everything in PostgreSQL. No other service is required.
 
+The archive covers error event bodies. Logs, transactions and spans stay in PostgreSQL and expire there.
+
 ## Enable after the upgrade
 
 1. Upgrade **all** servers with archiving off. Wait for the last old process to exit. An old server can use the migrated schema but cannot read an archived body.
