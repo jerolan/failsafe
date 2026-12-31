@@ -72,6 +72,25 @@ test("show slow and repeated queries once across replicas without retaining SQL 
   expect(await database.sql("select count(*) from query_findings")).toBe("0");
 });
 
+test("a text that is not a known query has a clear label instead of its stored placeholder",async ({server,page,context})=>{
+  const headers = {cookie:await logIn(server,context)};
+  const project = await createProject(server,headers);
+  const t = checkout();
+  t.spans = t.spans.slice(0,3);
+  Object.assign(t.spans[1]!,{op:"db.query",description:`Find items ${secret}`});
+  Object.assign(t.spans[2]!,{op:"http.client",description:`Fetch ${secret}`});
+  expect((await post(dsnFor(project,server),classic(t))).status).toBe(200);
+  await page.goto(`${server.url}/organizations/acme/performance/shop/${t.event_id}`);
+  const rows = page.locator("ol.waterfall li");
+  await expect(rows.filter({hasText:"db.query"})).toContainText("Unrecognized query");
+  await expect(rows.filter({hasText:"http.client"})).toContainText("Description hidden");
+  await expect(rows.filter({hasText:"db.sql"})).toContainText("SELECT count(*) FROM orders");
+  await expect(page.getByText("*",{exact:true})).toHaveCount(0);
+  await page.goto(`${server.url}/organizations/acme/performance`);
+  await page.getByRole("link",{name:"Trend and queries"}).click();
+  await expect(page.getByRole("link",{name:"Unrecognized query"})).toBeVisible();
+});
+
 for (const sdk of ["python-1","python"]) test(`SQLAlchemy ${sdk}: lazy, literal and eager loading`,async ({server,database})=>{
   const headers = await setUp(server);
   const dsn = dsnFor(await createProject(server,headers),server);
@@ -115,7 +134,7 @@ test("a killed worker rolls back, a second replica replaces findings after late 
 
 test("pre-0056 transactions stay intact and retries never backfill findings",async ({database})=>{
   // Last published receiver before findings.
-  const old = await Server.start(database,{image:"ghcr.io/jerolan/failsafe:d5a3ed0f6540e91db54731075233a248325e930f"});
+  const old = await Server.start(database,{image:"ghcr.io/jerolan/failsafe:0b7b2dca8d193d405dbdbaa75a900c5d7522b1c7"});
   const headers = await setUp(old);
   const project = await createProject(old,headers);
   const before = classic(checkout()), during = classic(checkout()), after = classic(checkout());
@@ -205,7 +224,7 @@ test("a root arriving after the rootless deadline recovers the original spans",a
 
 test("yesterday's streamed root accepts late findings after migration",async ({database})=>{
   // Last published version: its root predates both the queue and findings partitions.
-  const old = await Server.start(database,{image:"ghcr.io/jerolan/failsafe:d5a3ed0f6540e91db54731075233a248325e930f"});
+  const old = await Server.start(database,{image:"ghcr.io/jerolan/failsafe:0b7b2dca8d193d405dbdbaa75a900c5d7522b1c7"});
   const headers = await setUp(old);
   const project = await createProject(old,headers);
   await database.sql(`do $$ declare d date:=current_date-1; begin

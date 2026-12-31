@@ -134,7 +134,7 @@ export function Waterfall({root, spans, findings = []}: {root?: Span; spans: Spa
         <div style={{paddingInlineStart: `${Math.min(5, level - 1) * .8}rem`}}>
           {labels.has(span.id) && <div><strong>{labels.get(span.id)}</strong></div>}
           <small>Level {level}{note && ` · ${note}`}</small> {span.project && <>{span.project} · </>}<strong>{span.op}</strong>
-          <div>{span.href ? <Link to={span.href}>{span.description}</Link> : span.op.startsWith("db") ? displaySQL(span.description) : span.description}</div>
+          <div>{span.href ? <Link to={span.href}>{span.description}</Link> : span.op.startsWith("db") ? displaySQL(span.description) : span.description === "*" ? "Description hidden" : span.description}</div>
         </div>
         <div>
           <div className="span-track" aria-hidden="true"><div style={{
