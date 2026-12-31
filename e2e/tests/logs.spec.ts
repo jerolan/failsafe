@@ -1,3 +1,5 @@
+import { AxeBuilder } from "@axe-core/playwright";
+import type { Page } from "@playwright/test";
 import { runSdk, serveBrowserApp } from "../sdks.ts";
 import { queuedWrites } from "../queued-writes.ts";
 import { createToken, docker, Server, setUp } from "../harness.ts";
@@ -344,22 +346,27 @@ test("old log records expire at admission and far future logs display at receipt
   expect(await database.sql("select accepted||':'||invalid from log_usage")).toBe("2:1");
 });
 
-test("search typed logs and continue across empty ranges", async ({server,context,page}) => {
-  const cookie = await logIn(server,context);
-  const dsn = dsnFor(await createProject(server,{cookie}),server);
-  const record = {timestamp:Date.now()/1000,trace_id:newId(),body:"Payment 10%_ cleared",level:"info",attributes:{region:{type:"string",value:"west"},amount:{type:"integer",value:42}}};
-  expect((await post(dsn,batch([record,{...record,body:"Declined",attributes:{}}]))).ok).toBe(true);
-  await page.goto(`${server.url}/organizations/acme/logs`);
-  async function capture(state:string) {
+async function capture(page:Page,state:string) {
     for (const colorScheme of ["light","dark"] as const) for (const width of [1200,360]) {
       await page.emulateMedia({colorScheme});
       await page.setViewportSize({width,height:850});
       expect(await page.evaluate(()=>document.documentElement.scrollWidth)).toBeLessThanOrEqual(width);
+      if ((width===360 && colorScheme==="dark") || (width===1200 && colorScheme==="light")) {
+        const result=await new AxeBuilder({page}).withTags(["wcag2a","wcag2aa","wcag21a","wcag21aa","wcag22aa"]).analyze();
+        expect(result.violations.map(v=>[v.id,v.nodes.map(n=>n.target)])).toEqual([]);
+      }
       await page.screenshot({path:`../.tmp/evidence/562/${state}-${colorScheme}-${width}.png`,fullPage:true});
     }
   }
+
+test("search typed logs and continue across empty ranges", async ({server,context,page}) => {
+  const cookie = await logIn(server,context);
+  const dsn = dsnFor(await createProject(server,{cookie}),server);
+  const record = {timestamp:Date.now()/1000,trace_id:newId(),body:"Payment 10%_ cleared",level:"info",attributes:{region:{type:"string",value:"west"},amount:{type:"integer",value:42,unit:"millisecond"},order_id:{type:"integer",value:"exact-integer"},labels:{type:"string[]",value:["paid","priority"]},reference:{type:"string",value:"x".repeat(120)}}};
+  expect((await post(dsn,batch([record,{...record,body:"Declined",attributes:{}}]).replace('"exact-integer"',"9223372036854775807"))).ok).toBe(true);
+  await page.goto(`${server.url}/organizations/acme/logs`);
   await expect(page.getByText("Declined")).toBeVisible();
-  await capture("list");
+  await capture(page,"list");
   const input = page.getByLabel("Search logs");
   await page.getByLabel("Interval").selectOption("now-1h");
   await input.fill('10%_ region:west region:w* !region:east amount:>=42');
@@ -367,24 +374,22 @@ test("search typed logs and continue across empty ranges", async ({server,contex
   await expect(page.getByText("Declined")).toHaveCount(0);
   await page.reload();
   await expect(page.getByText(record.body)).toBeVisible();
-  await capture("filtered");
+  await capture(page,"filtered");
   await page.getByText("Details",{exact:true}).press("Enter");
-  await expect(page.getByText(/integer/)).toBeVisible();
-  await capture("detail");
+  const attrs=page.getByRole("table",{name:"Attributes"});
+  await expect(attrs.getByRole("rowheader")).toHaveText(["amount","labels","order_id","reference","region"]);
+  await expect(attrs.getByRole("row").filter({hasText:"order_id"})).toContainText("9223372036854775807");
+  await expect(attrs.getByRole("row").filter({hasText:"amount"})).toContainText(/42.*integer.*millisecond/);
+  await expect(attrs.getByRole("row").filter({hasText:"labels"})).toContainText(/paid.*priority.*string/);
+  await capture(page,"detail");
   await input.fill("foo OR bar");
   await input.press("Enter");
   await expect(page.getByText(/Unsupported search/)).toBeVisible();
-  await capture("error");
+  await capture(page,"error");
   await page.getByLabel("Interval").selectOption("now-30d");
   await input.fill("absent");
   await input.press("Enter");
-  const more = page.getByRole("button",{name:"Continue search"});
-  await expect(more).toBeVisible();
-  await capture("partial");
-  const before = await page.getByRole("status").filter({hasText:"Searched"}).innerText();
-  await more.click();
-  await expect(page.getByRole("status").filter({hasText:"Searched"})).toBeVisible();
-  await expect(page.getByRole("status").filter({hasText:"Searched"})).not.toHaveText(before);
+  await expect(page.getByText("No matching logs")).toBeVisible();
 });
 
 test("a database owner can install pg_trgm; restricted installations can search without it",async ({database})=>{
@@ -670,4 +675,120 @@ test("a cancelled scan retries a smaller suffix without skipping the prefix",asy
   const last=await (await fetch(path+"&cursor="+first.next,{headers:session})).json();
   expect(last.items).toMatchObject([{body:"retry 5"}]);
   expect(last.next).toBe("");
+});
+
+test("one Apply searches oldest logs sequentially and follows an old trace",async({server,page,context})=>{
+  const dsn=dsnFor(await createProject(server,{cookie:await logIn(server,context)}),server);
+  const trace_id=newId();
+  const items=[29.5,20].map(age=>({timestamp:Date.now()/1000-age*86400,body:age===20?"Trace twenty days ago":"Rarest marker",trace_id,level:"info"}));
+  expect((await post(dsn,batch(items))).ok).toBe(true);
+  await page.goto(server.url+"/organizations/acme/logs");
+  await expect(page.getByText("No logs yet")).toBeVisible();
+  let active=0,peak=0,calls=0;
+  const searched=(url:string)=>new URL(url).pathname==="/internal/logs" && new URL(url).searchParams.get("query")==="Rarest";
+  page.on("request",r=>{if(searched(r.url())){calls++;peak=Math.max(peak,++active)}});
+  page.on("requestfinished",r=>{if(searched(r.url()))active--});
+  await page.getByLabel("Interval").selectOption("now-30d");
+  await page.getByLabel("Search logs").fill("Rarest");
+  await page.getByRole("button",{name:"Apply"}).press("Enter");
+  await expect(page.getByText("Rarest marker")).toBeVisible();
+  expect(peak).toBe(1);expect(calls).toBe(30);
+  await page.getByRole("link",{name:"Open trace"}).press("Enter");
+  await expect(page.getByText("Trace twenty days ago")).toBeVisible();
+  await expect(page.getByText("Rarest marker")).toBeVisible();
+  await capture(page,"old-trace");
+});
+
+for(const action of ["Stop","filter","leave","503"])test(`later log request: ${action}`,async({server,page,context})=>{
+  const dsn=dsnFor(await createProject(server,{cookie:await logIn(server,context)}),server);
+  const items=[0,2].map(age=>({timestamp:Date.now()/1000-age*86400,body:age?"Order completed":"Order started",trace_id:newId(),level:"info"}));
+  expect((await post(dsn,batch(items))).ok).toBe(true);
+  const cursors:string[]=[];
+  let release!:()=>void;
+  const gate=new Promise<void>(r=>release=r);
+  await page.route("**/internal/logs?*",async route=>{
+    const params=new URL(route.request().url()).searchParams;
+    if(params.get("query")==="Order"){
+      cursors.push(params.get("cursor")??"");
+      if(cursors.length===2){
+        if(action==="503")return route.fulfill({status:503,json:{detail:"Log search timed out. Choose a shorter interval or a single project."}});
+        await gate;
+      }
+    }
+    await route.continue();
+  });
+  try {
+    await page.goto(server.url+"/organizations/acme/logs?query=Order&start=now-7d");
+    await expect(page.getByText("Order started")).toBeVisible();
+    await expect.poll(()=>cursors.length,{timeout:3000}).toBe(2);
+    if(action==="503"){
+      await expect(page.getByRole("alert")).toContainText("shorter interval");
+      await expect(page.getByText("Order started")).toBeVisible();
+      await capture(page,"retry");
+      await page.getByRole("button",{name:/Retry|Try again/}).press("Enter");
+    }else{
+      const cancelled=page.waitForEvent("requestfailed",r=>r.url().includes("/internal/logs?")&&r.url().includes("cursor="));
+      if(action==="Stop"){
+        await expect(page.getByText(/Searched .*UTC/)).toBeVisible();
+        await capture(page,"searching");
+        await page.getByRole("button",{name:"Stop",exact:true}).press("Enter");
+      }else if(action==="filter"){
+        await page.getByLabel("Search logs").fill("unrelated");
+        await page.getByLabel("Search logs").press("Enter");
+      }else await page.getByRole("link",{name:"Issues",exact:true}).first().click();
+      // Let React commit the navigation before releasing the held response.
+      // Otherwise it can finish before the old list unmounts.
+      if(action==="filter")await expect(page.getByText("No matching logs")).toBeVisible();
+      if(action==="leave")await expect(page.getByRole("heading",{name:"Issues",exact:true})).toBeVisible();
+      release();await cancelled;
+      if(action!=="Stop"){
+        await expect(page.getByText("Order started")).toHaveCount(0);
+        await expect(page.getByText("Order completed")).toHaveCount(0);
+        return;
+      }
+      await expect(page.getByText("Order started")).toBeVisible();
+      await capture(page,"partial");
+      await page.getByRole("button",{name:"Continue search"}).press("Enter");
+    }
+    await expect(page.getByText("Order completed")).toBeVisible();
+    await expect(page.getByText("Order started")).toHaveCount(1);
+    expect(cursors[2]).toBe(cursors[1]);
+    expect(cursors.filter(c=>!c)).toHaveLength(1);
+    await expect(page.getByRole("alert")).toHaveCount(0);
+  }finally{release()}
+});
+
+test("automatic search pauses on its deadline and never declares an unfinished range empty",async({server,page,context})=>{
+  await logIn(server,context);
+  await page.clock.install();
+  let release!:()=>void;
+  const gate=new Promise<void>(r=>release=r);
+  let calls=0;
+  await page.route("**/internal/logs?*",async route=>{
+    if(++calls===2)await gate;
+    await route.continue();
+  });
+  try {
+    await page.goto(server.url+"/organizations/acme/logs?query=missing&start=now-30d");
+    await expect.poll(()=>calls).toBe(2);
+    await page.clock.fastForward(16000);
+    await expect(page.getByText(/Search paused/)).toBeVisible();
+    await expect(page.getByText("No matching logs")).toHaveCount(0);
+    release();
+    await page.getByRole("button",{name:"Continue search"}).press("Enter");
+    await expect(page.getByText("No matching logs")).toBeVisible();
+  }finally{release()}
+});
+
+test("a full log page stops at fifty even when a slice crosses the boundary",async({server,context,page})=>{
+  const dsn=dsnFor(await createProject(server,{cookie:await logIn(server,context)}),server);
+  const now=Date.now()/1000;
+  const items=Array.from({length:75},(_,i)=>({timestamp:now-Math.floor(i/30)*86400,trace_id:newId(),body:`Invoice ${i}`,level:"info"}));
+  expect((await post(dsn,batch(items))).ok).toBe(true);
+  await page.goto(server.url+"/organizations/acme/logs?query=Invoice&start=now-7d");
+  const list=page.getByRole("list",{name:"Logs, newest first"});
+  await expect(list.getByRole("listitem")).toHaveCount(50);
+  await page.getByRole("button",{name:"Load more"}).press("Enter");
+  await expect(list.getByRole("listitem")).toHaveCount(75);
+  await expect(page.getByRole("button",{name:"Stop",exact:true})).toHaveCount(0);
 });
