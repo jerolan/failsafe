@@ -194,3 +194,82 @@ test("custom UTC interval fits the filter and preserves exact bounds",async({ser
   expect(q.get("start")).toBe(start);
   expect(q.get("end")).toBe(end);
 });
+
+for(const reason of ["stop","deadline"])test(`volume ${reason} cancels a slice and resumes after the list becomes empty`,async({server,context,page})=>{
+  await logIn(server,context);
+  if(reason==="deadline")await page.clock.install();
+  let finishList!:()=>void,finishCount!:()=>void;
+  let finishResume!:()=>void;
+  const resumeGate=new Promise<void>(r=>finishResume=r);
+  const listGate=new Promise<void>(r=>finishList=r);
+  const countGate=new Promise<void>(r=>finishCount=r);
+  const cursors:string[]=[];
+  await page.route("**/internal/logs?*",async route=>{
+    if(route.request().url().includes("cursor="))await listGate;
+    await route.continue();
+  });
+  await page.route("**/internal/logs/stats?*",async route=>{
+    cursors.push(new URL(route.request().url()).searchParams.get("cursor")??"");
+    if(cursors.length===2)await countGate;
+    if(reason==="deadline" && cursors.length===3)await resumeGate;
+    await route.continue();
+  });
+  const volume=page.getByRole("region",{name:"Log volume"});
+  try {
+    await page.goto(server.url+"/organizations/acme/logs?query=absent&start=now-7d");
+    await expect.poll(()=>cursors.length).toBe(2);
+    await expect(volume.getByRole("button",{name:"Stop counting"})).toBeVisible();
+    const cancelled=page.waitForEvent("requestfailed",r=>r.url().includes("/internal/logs/stats?")&&r.url().includes("cursor="));
+    if(reason==="stop")await volume.getByRole("button",{name:"Stop counting"}).press("Enter");
+    else await page.clock.fastForward(16000);
+    const resume=volume.getByRole("button",{name:"Continue counting"});
+    await expect(resume).toBeVisible();
+    finishCount();await cancelled;
+    finishList();
+    if(reason==="deadline")await page.getByRole("button",{name:"Continue search"}).click();
+    await expect(page.getByText("No matching logs")).toBeVisible();
+    await expect(resume).toBeVisible();
+    expect(cursors).toHaveLength(2);
+    await volume.getByText("Volume values").click();
+    await expect(volume.locator("tbody tr").first()).toContainText("Not counted yet");
+    await expect(volume.locator("tbody tr").last().locator("td").last()).toHaveText("0");
+    await volume.getByText("Volume values").click();
+    if(reason==="stop")await capture(page,"paused");
+    await resume.press("Enter");
+    if(reason==="deadline"){
+      await expect.poll(()=>cursors.length).toBe(3);
+      await page.clock.fastForward(16000);
+      await expect(volume.getByRole("button",{name:"Stop counting"})).toBeVisible();
+      await page.clock.fastForward(15000);
+      await expect(resume).toBeVisible();
+      finishResume();
+      await resume.press("Enter");
+    }
+    await expect(volume).toContainText("0 logs total");
+    expect(cursors[2]).toBe(cursors[1]);
+    expect(cursors.filter(c=>!c)).toHaveLength(1);
+  }finally{finishList();finishCount();finishResume()}
+});
+
+test("volume pauses every 32 slices without truncating the total",async({server,page,context})=>{
+  const headers={cookie:await logIn(server,context)};
+  await seed(dsnFor(await createProject(server,headers),server));
+  const calls:string[]=[];
+  await page.route("**/internal/logs/stats?*",async route=>{
+    calls.push(new URL(route.request().url()).searchParams.get("cursor")??"");
+    await route.continue();
+  });
+  await page.goto(server.url+"/organizations/acme/logs?start=now-65d");
+  const chart=page.getByRole("region",{name:"Log volume"});
+  const more=chart.getByRole("button",{name:"Continue counting"});
+  for(const count of [32,64]){
+    await expect(chart).toContainText("Counting paused");
+    expect(calls).toHaveLength(count);
+    await expect(chart).toContainText("Not counted yet");
+    await expect(chart).not.toContainText("logs total");
+    await more.press("Enter");
+    await expect.poll(()=>calls.length).toBeGreaterThan(count);
+  }
+  await expect(chart).toContainText("6 logs total");
+  expect(new Set(calls).size).toBe(65);
+});
