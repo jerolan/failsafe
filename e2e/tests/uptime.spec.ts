@@ -1,0 +1,216 @@
+import { createServer } from "node:http";
+import { once } from "node:events";
+import { createToken, expect, Server, setUp, test, until } from "../harness.ts";
+
+const options = { env: { ALLOW_PRIVATE_MONITORS: "true" } };
+const path = "/api/0/organizations/acme/monitors/";
+const local = { name: "Shop", monitorType: "GET", url: "http://127.0.0.1:8000/healthz", interval: 1 };
+async function client(server: Server) {
+  const token = await createToken(server, await setUp(server), ["org:read", "project:write"]);
+  return (method: string, suffix = "", data?: unknown) => fetch(server.url + path + suffix, {
+    method, headers: { Authorization: `Bearer ${token}` }, body: JSON.stringify(data),
+  });
+}
+
+test("monitor API blocks private destinations by default", async ({ server }) => {
+  const call = await client(server);
+  expect((await call("GET")).status).toBe(200);
+  for (const url of [local.url, "http://localhost", "http://[::ffff:127.0.0.1]", "https://user:pass@localhost"]) {
+    expect((await call("POST", "", { ...local, url })).status).toBe(400);
+  }
+});
+
+test("two replicas confirm outages, recover and fence interrupted POSTs", async ({ database }) => {
+  const server = await Server.start(database, options);
+  const call = await client(server);
+  const other = await Server.start(database, options);
+  const hits: string[] = [];
+  let status = 503;
+  const receiver = createServer((req, res) => {
+    hits.push(req.method!);
+    if (status === 0) return;
+    res.writeHead(status);
+    res.write("fo");
+    setImmediate(() => res.end("und"));
+  }).listen(0);
+  await once(receiver, "listening");
+  try {
+    const address = receiver.address();
+    if (!address || typeof address === "string") throw Error("missing port");
+    const target = { ...local, monitorType: "POST", expectedBody: "found", recoveryThreshold: 2, timeout: 2, url: `http://host.docker.internal:${address.port}/secret-target` };
+    const saved = await call("POST", "", target);
+    expect(saved.status).toBe(201);
+    const id = `${(await saved.json()).id}/`;
+    const read = async () => (await call("GET", id)).json();
+    await until("third failure", async () => (await read()).isUp === false);
+    expect(hits).toEqual(["POST", "POST", "POST"]);
+    expect((await read()).checks).toHaveLength(3);
+    status = 200;
+    await until("two successes", async () => (await read()).isUp === true);
+    expect(hits).toHaveLength(5);
+    status = 0;
+    await until("request arrives", async () => hits.length === 6);
+    await Promise.all([server.kill(), other.kill()]);
+    status = 200;
+    await server.restart();
+    await until("next complete slot", async () => (await read()).checks[0].isUp === true && hits.length >= 7);
+    const result = await read();
+    expect(result.checks[1].isUp).toBeNull();
+    expect(result.isUp).toBe(true);
+    expect(result.checks).toHaveLength(hits.length);
+    expect(await server.logs()).not.toContain("secret-target");
+    expect((await call("DELETE", id)).status).toBe(204);
+    expect((await call("GET", id)).status).toBe(404);
+  } finally { receiver.closeAllConnections(); receiver.close(); }
+});
+
+test("navigate Uptime by keyboard on a phone, edit and remove a monitor", async ({ database, page }) => {
+  const server = await Server.start(database, options);
+  const { logIn } = await import("../harness.ts");
+  await logIn(server, page.context());
+  await page.setViewportSize({ width: 360, height: 780 });
+  await page.goto(server.url + "/organizations/acme/uptime");
+  await page.getByRole("link", { name: "Create monitor" }).press("Enter");
+  await page.getByLabel("Monitor name").fill("Service health");
+  await page.getByLabel("Target").fill(local.url);
+  await page.getByRole("button", { name: "Save monitor" }).press("Enter");
+  await expect(page.getByRole("heading", { name: "Service health" })).toBeVisible();
+  await expect(page.getByText("Up", { exact: true }).first()).toBeVisible();
+  expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(360);
+  await page.getByRole("button", { name: "Edit monitor" }).press("Enter");
+  await page.getByLabel("Monitor name").fill("Renamed");
+  await page.getByRole("button", { name: "Save monitor" }).press("Enter");
+  await expect(page.getByRole("heading", { name: "Renamed" })).toBeVisible();
+  page.once("dialog", dialog => dialog.accept());
+  await page.getByRole("button", { name: "Delete monitor" }).press("Enter");
+  await expect(page.getByText("No monitors")).toBeVisible();
+});
+
+test("GlitchTip 7 monitor contract with documented policy differences", async ({ server }) => {
+  const { readFile } = await import("node:fs/promises");
+  const reference = JSON.parse(await readFile(new URL("../reference/monitors.json", import.meta.url), "utf8"));
+  const { createProject } = await import("../harness.ts");
+  const session = await setUp(server);
+  const project = await createProject(server, session);
+  const token = await createToken(server, session, ["org:read", "project:write"]);
+  const input = { name: "Website", monitorType: "GET", url: "https://shop.example.invalid/", interval: 60, expectedBody: "", expectedStatus: 200, timeout: null, project: "1" };
+  const compare = async (key: string, method: string, suffix = "", body?: unknown) => {
+    const res = await fetch(server.url + path + suffix, { method, headers: { authorization: `Bearer ${token}` }, body: JSON.stringify(body) });
+    const data = res.status === 204 ? {} : await res.json();
+    const expected = { ...reference[key] };
+    if (key === "get") expected.confirmationThreshold = 3;
+    if (expected.status === 422) expected.status = 400;
+    if (key === "missingProject") { expected.status = 400; delete expected.projectID; expected.field = "project"; }
+    if (key === "missingStatus") { expected.status = 201; expected.expectedStatus = null; }
+    expect({ ...data, status: res.status }, key).toMatchObject(expected);
+    return data;
+  };
+  const saved = await compare("get", "POST", "", input);
+  expect(saved).toMatchObject({ projectID: "1", projectName: project.name, environmentID: null, checks: [], isUp: null });
+  const id = `${saved.id}/`;
+  await compare("edit", "PUT", id, { ...input, name: "Edited", interval: 5, confirmationThreshold: 3 });
+  await compare("detail", "GET", id);
+  expect(Array.isArray(await compare("checks", "GET", id + "checks/"))).toBe(true);
+  for (const [key, fields] of Object.entries({
+    ping: { monitorType: "Ping", expectedStatus: null }, post: { monitorType: "POST" }, tcp: { monitorType: "TCP Port", url: "shop.example.invalid:443", expectedStatus: null },
+    minimum: { interval: 1 }, maximum: { interval: 86400 }, invalid: { interval: 0 }, missingStatus: { expectedStatus: null }, missingProject: { project: "999999" },
+    private: { url: "http://127.0.0.1:18210/" }, privatePort: { monitorType: "TCP Port", url: "127.0.0.1:18210" },
+  })) await compare(key, "POST", "", { ...input, ...fields });
+  expect((await compare("list", "GET", "?sort=name"))[0].name).toBe("Edited");
+  await compare("delete", "DELETE", id);
+});
+
+test("controlled checks cover GET, HEAD, TCP, TLS, redirects, response limits and timeout", async ({ database }) => {
+  const server = await Server.start(database, options);
+  const call = await client(server);
+  const methods = new Set<string>();
+  const receiver = createServer((req, res) => {
+    methods.add(`${req.method} ${req.url}`);
+    if (req.url === "/wait") return;
+    if (req.url === "/redirect") res.writeHead(302, { location: "/ok" });
+    if (req.url === "/bad") res.writeHead(503);
+    if (req.url === "/big") res.write("x".repeat(2_000_000));
+    res.end("private-response");
+  }).listen(0);
+  await once(receiver, "listening");
+  try {
+    const address = receiver.address();
+    if (!address || typeof address === "string") throw Error("missing port");
+    const host = `host.docker.internal:${address.port}`;
+    for (const [url, fields, detail] of [
+      [`http://${host}/redirect`, { expectedBody: "private-response" }, null],
+      [`http://${host}/bad`, { monitorType: "Ping" }, null],
+      [`http://${host}/bad`, { expectedStatus: 503 }, null],
+      [`http://${host}/bad`, { expectedStatus: 204 }, "Wrong status"],
+      [`http://${host}/big`, { expectedBody: "private-response" }, "Missing text"],
+      [`http://${host}/wait`, { timeout: 1 }, "Timeout"],
+      [`https://${host}/`, {}, "TLS error"],
+      [host, { monitorType: "TCP Port" }, null],
+      ["127.0.0.1:1", { monitorType: "TCP Port" }, "Network error"],
+    ] as const) {
+      const saved = await call("POST", "", { ...local, interval: 60, ...fields, url });
+      expect(saved.status).toBe(201);
+      const id = `${(await saved.json()).id}/`;
+      const check = await until("completed check", async () => {
+        const c = (await (await call("GET", id + "checks/")).json())[0];
+        return c?.responseTime != null && c;
+      });
+      expect(check, url).toMatchObject({ isUp: !detail, detail });
+      if (detail === "Timeout") expect(check.responseTime).toBeLessThan(2000);
+    }
+    expect(methods.has("HEAD /bad")).toBe(true);
+    expect(methods.has("GET /ok")).toBe(true);
+    expect(await server.logs()).not.toContain("private-response");
+  } finally { receiver.closeAllConnections(); receiver.close(); }
+});
+
+test("rolling migration keeps old projects live and expires history without losing state", async ({ database }) => {
+  // Last image before monitors: it must keep serving the migrated database.
+  const old = await Server.start(database, { image: "ghcr.io/jerolan/failsafe:b0fb1929351bd5ca8ae276683f159414816403c2" });
+  const session = await setUp(old);
+  const current = await Server.start(database, options);
+  const { createProject } = await import("../harness.ts");
+  expect((await createProject(old, session)).name).toBe("Shop");
+  const create = await fetch(current.url + "/internal/monitors", { method: "POST", headers: session, body: JSON.stringify({ ...local, interval: 86400, project: "1" }) });
+  expect(create.status).toBe(201);
+  const path = "/internal/monitors/" + (await create.json()).id;
+  const read = async () => (await fetch(current.url + path, { headers: session })).json();
+  await until("first up", async () => (await read()).isUp === true);
+  const { lastChange } = await read();
+  await current.kill();
+  // Move a real check to a day beyond retention; only the clock is a fixture.
+  await database.sql(`do $$ declare d date := (now() at time zone 'UTC')::date - 400; begin
+    execute format('create table monitor_checks_%s partition of monitor_checks for values from (%L) to (%L)', to_char(d,'YYYYMMDD'),d,d+1);
+    update monitor_checks set started_at=d::timestamp at time zone 'UTC'; end $$`);
+  await current.restart();
+  await until("expired", async () => (await read()).checks.length === 0);
+  expect(await read()).toMatchObject({ isUp: true, lastChange });
+});
+
+test("editing and deleting while the receiver is busy discard late results", async ({ database }) => {
+  const server = await Server.start(database, options);
+  const call = await client(server);
+  const pending: (() => void)[] = [];
+  const receiver = createServer((_, response) => {
+    pending.push(() => { response.writeHead(503); response.end(); });
+  }).listen(0);
+  await once(receiver, "listening");
+  try {
+    const addr = receiver.address();
+    if (!addr || typeof addr === "string") throw Error("missing port");
+    const body = { ...local, url: `http://host.docker.internal:${addr.port}`, confirmationThreshold: 1, interval: 60 };
+    const id = `${(await (await call("POST", "", body)).json()).id}/`;
+    await until("first pending", async () => pending.length === 1);
+    expect((await call("PUT", id, { ...local, interval: 60 })).status).toBe(200);
+    pending[0]!();
+    const read = async () => (await call("GET", id)).json();
+    await until("edited monitor up", async () => (await read()).isUp === true);
+    expect((await read()).checks).toMatchObject([{ isUp: true }, { isUp: null }]);
+    expect((await call("PUT", id, body)).status).toBe(200);
+    await until("second pending", async () => pending.length === 2);
+    expect((await call("DELETE", id)).status).toBe(204);
+    pending[1]!();
+    expect((await call("GET", id + "checks/")).status).toBe(404);
+    expect(await (await call("GET")).json()).toEqual([]);
+  } finally { receiver.closeAllConnections(); receiver.close(); }
+});

@@ -1,0 +1,18 @@
+{
+  "get": {"status":201,"monitorType":"GET","name":"Website","expectedStatus":200,"interval":60,"confirmationThreshold":1},
+  "edit": {"status":200,"monitorType":"GET","name":"Edited","expectedStatus":200,"interval":5,"confirmationThreshold":3},
+  "detail": {"status":200,"monitorType":"GET","name":"Edited","expectedStatus":200,"interval":5,"confirmationThreshold":3},
+  "checks": {"status":200},
+  "ping": {"status":201,"monitorType":"Ping","expectedStatus":null},
+  "post": {"status":201,"monitorType":"POST","expectedStatus":200},
+  "tcp": {"status":201,"monitorType":"TCP Port","expectedStatus":null,"url":"shop.example.invalid:443"},
+  "minimum": {"status":201,"interval":1},
+  "maximum": {"status":201,"interval":86400},
+  "invalid": {"status":422},
+  "missingStatus": {"status":422},
+  "missingProject": {"status":201,"projectID":null},
+  "private": {"status":422},
+  "privatePort": {"status":422},
+  "list": {"status":200},
+  "delete": {"status":204}
+}
