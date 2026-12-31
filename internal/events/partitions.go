@@ -26,7 +26,7 @@ func (s *Store) Partitions(ctx context.Context, db schedule.DB) error {
 }
 
 func createPartitions(ctx context.Context, db schedule.DB, days int) error {
-	for _, table := range []string{"events", "transactions", "spans", "query_findings", "logs"} {
+	for _, table := range []string{"events", "transactions", "spans", "query_findings", "logs", "monitor_checks"} {
 		if err := ensureDays(ctx, db, table, days); err != nil {
 			return err
 		}
@@ -83,6 +83,9 @@ func Days(ctx context.Context, tx pgx.Tx, start, end time.Time) (string, error) 
 // complete partitions, and then what no event needs. The cutoff is a complete
 // UTC day, so each event stays for at least the number of days.
 func (s *Store) DeleteExpired(ctx context.Context, db schedule.DB, days int) error {
+	if err := dropExpired(ctx, db, "monitor_checks", days); err != nil {
+		return err
+	}
 	if err := dropExpired(ctx, db, "events", days); err != nil {
 		return err
 	}

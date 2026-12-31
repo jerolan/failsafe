@@ -17,11 +17,13 @@ import (
 	"github.com/jerolan/failsafe/internal/projects"
 	"github.com/jerolan/failsafe/internal/releases"
 	"github.com/jerolan/failsafe/internal/sourcemaps"
+	"github.com/jerolan/failsafe/internal/uptime"
 	"github.com/jerolan/failsafe/web"
 )
 
 // Options holds what the server needs.
 type Options struct {
+	Uptime *uptime.Service
 	Health     *pgxpool.Pool
 	Version    string
 	Identity   *identity.Service
@@ -76,6 +78,7 @@ func (o Options) RegisterAPI(account, private, public httpapi.Registrar) {
 	o.Issues.Register(private)
 	o.Releases.Register(private)
 	o.Alerts.Register(private)
+	o.Uptime.Register(private, public, o.Identity)
 	o.Identity.RegisterPublic(public)
 	o.Issues.RegisterPublic(public, o.Identity)
 	o.Projects.RegisterPublic(public, o.Identity)

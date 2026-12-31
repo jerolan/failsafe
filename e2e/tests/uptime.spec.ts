@@ -214,3 +214,34 @@ test("editing and deleting while the receiver is busy discard late results", asy
     expect(await (await call("GET")).json()).toEqual([]);
   } finally { receiver.closeAllConnections(); receiver.close(); }
 });
+
+test("a worker rechecks DNS at dispatch even when a prior writer allowed the host", async ({ database }) => {
+  const writer = await Server.start(database, options);
+  const session = await setUp(writer);
+  const hits: string[] = [];
+  const receiver = createServer((req, res) => {
+    hits.push(req.url!);
+    res.writeHead(302, { location: "http://secret:credential@host.docker.internal/forbidden" });
+    res.end();
+  }).listen(0);
+  await once(receiver, "listening");
+  try {
+    const addr = receiver.address();
+    if (!addr || typeof addr === "string") throw Error("missing port");
+    const base = "/internal/monitors";
+    const saved = await fetch(writer.url + base, { method: "POST", headers: session,
+      body: JSON.stringify({ ...local, interval: 3, url: `http://host.docker.internal:${addr.port}/first` }) });
+    expect(saved.status).toBe(201);
+    const path = base + "/" + (await saved.json()).id;
+    const read = async (server: Server) => (await fetch(server.url + path, { headers: session })).json();
+    await until("credential redirect blocked", async () => (await read(writer)).checks[0]?.detail === "Blocked destination");
+    expect(await writer.logs()).not.toContain("credential@");
+    await writer.kill();
+    const worker = await Server.start(database);
+    await until("private host blocked before connecting", async () => {
+      const { checks } = await read(worker);
+      return checks.length >= 2 && checks[0].detail === "Blocked destination";
+    });
+    expect(hits).toEqual(["/first"]);
+  } finally { receiver.closeAllConnections(); receiver.close(); }
+});

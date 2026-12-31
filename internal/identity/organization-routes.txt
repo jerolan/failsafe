@@ -255,3 +255,15 @@ allow GET /internal/tokens
 allow POST /internal/tokens
 allow DELETE /internal/tokens/{id}
 allow GET /internal/usage
+allow GET /internal/monitors
+allow POST /internal/monitors
+allow GET /internal/monitors/{monitor}
+allow PUT /internal/monitors/{monitor}
+allow DELETE /internal/monitors/{monitor}
+allow GET /internal/monitors/{monitor}/checks
+allow GET /api/0/organizations/{org}/monitors
+allow POST /api/0/organizations/{org}/monitors
+allow GET /api/0/organizations/{org}/monitors/{monitor}
+allow PUT /api/0/organizations/{org}/monitors/{monitor}
+allow DELETE /api/0/organizations/{org}/monitors/{monitor}
+allow GET /api/0/organizations/{org}/monitors/{monitor}/checks

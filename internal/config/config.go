@@ -35,6 +35,7 @@ type Config struct {
 	// AllowPrivateWebhooks lets members send alerts to the network of the server.
 	AllowPrivateWebhooks       bool
 	AllowPrivateProviders bool
+	AllowPrivateMonitors bool
 	EnableOrganizationCreation bool
 	EnableRegistration bool
 	Issuer, ClientID, ClientSecret string
@@ -94,6 +95,14 @@ func Load(getenv func(string) string) (Config, error) {
 			invalid("SOCIAL_AUTH_BLOCK_PRIVATE_IPS", "Use true or false")
 		}
 		cfg.AllowPrivateProviders = !block
+	}
+
+	if value := getenv("ALLOW_PRIVATE_MONITORS"); value != "" {
+		allow, err := strconv.ParseBool(value)
+		if err != nil {
+			invalid("ALLOW_PRIVATE_MONITORS", "Use true or false")
+		}
+		cfg.AllowPrivateMonitors = allow
 	}
 
 	if value := getenv("ALLOW_PRIVATE_WEBHOOKS"); value != "" {

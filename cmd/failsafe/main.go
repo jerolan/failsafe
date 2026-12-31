@@ -27,6 +27,7 @@ import (
 	"github.com/jerolan/failsafe/internal/schedule"
 	"github.com/jerolan/failsafe/internal/server"
 	"github.com/jerolan/failsafe/internal/sourcemaps"
+	"github.com/jerolan/failsafe/internal/uptime"
 )
 
 var version = "dev"
@@ -142,6 +143,7 @@ func serve() error {
 
 	versions := releases.New(pool, cfg.URL)
 	alerting := alerts.New(pool, cfg.URL, cfg.AllowPrivateWebhooks, cfg.Email)
+	monitors := &uptime.Service{DB: pool, Private: cfg.AllowPrivateMonitors}
 
 	receiver := ingest.New(pool, store, maps, cfg.LogsDays)
 	defer receiver.Close()
@@ -149,6 +151,7 @@ func serve() error {
 	httpServer := &http.Server{
 		Addr: fmt.Sprintf(":%d", cfg.Port),
 		Handler: server.New(server.Options{
+			Uptime: monitors,
 			Health: health, Version: version, Identity: identities, Projects: projects.New(pool, cfg.URL),
 			Issues: issues.New(pool, cfg.URL, cfg.Email != nil), Releases: versions,
 			Ingest: receiver, SourceMaps: maps, Alerts: alerting,
@@ -207,6 +210,7 @@ func serve() error {
 		stop()
 		deliveries.Wait()
 	}()
+	deliveries.Go(func() { monitors.Run(ctx) })
 	deliveries.Go(func() { alerting.Deliver(ctx) })
 	if cfg.Email != nil {
 		deliveries.Go(func() { identities.DeliverMail(ctx) })
