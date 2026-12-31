@@ -25,6 +25,7 @@ func (s *Service) RegisterMoves(mux httpapi.Registrar, auth *identity.Service) {
 	auth.Public(mux, "GET "+logs, identity.ReadEvents, s.logs)
 	auth.Public(mux, "GET "+logs+"{log}/", identity.ReadEvents, s.logs)
 	auth.Public(mux, "GET "+logs+"resources/", identity.ReadEvents, s.logResources)
+	auth.Public(mux, "GET "+logs+"stats/", identity.ReadEvents, s.logStats)
 	auth.Public(mux, "PUT "+list, identity.WriteEvents, s.bulk)
 	auth.Public(mux, "PUT /api/0/projects/{org}/{project}/issues/", identity.WriteEvents, s.bulk)
 	auth.Public(mux, "DELETE "+list, identity.AdminEvents, s.bulk)

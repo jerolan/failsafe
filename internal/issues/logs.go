@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"net/http"
+	"net/url"
 	"strconv"
 	"strings"
 	"time"
@@ -125,58 +126,12 @@ func (s *Service) logs(w http.ResponseWriter, r *http.Request) error {
 		capacity = 1000
 	}
 	a := logArgs{identity.From(ctx).Organization.ID, lower, pos.End, pos.NS, pos.ID, capacity, limit}
-	project := ""
-	if q.Get("project") != "" {
-		if public {
-			project = " and p.id::text=any(" + a.bind(q["project"]) + "::text[])"
-		} else {
-			project = " and p.slug=" + a.bind(q.Get("project"))
-		}
+	project, filters, err := a.logFilters(q, public, false)
+	if err != nil {
+		return err
 	}
-	filters := ""
 	if detail != "" {
-		filters = " and id=$5"
-	}
-	for _, key := range []string{"service", "environment", "host"} {
-		if v := q.Get(key); v != "" {
-			filters += " and " + key + "=" + a.bind(v)
-		}
-	}
-	trace := strings.ReplaceAll(q.Get("trace")+q.Get("traceId"), "-", "")
-	if trace != "" {
-		if _, err := hex.DecodeString(trace); err != nil || len(trace) != 32 {
-			return httpapi.Invalid("trace", "Choose a trace ID")
-		}
-		filters += " and trace=" + a.bind(trace) + "::text::uuid"
-	}
-	var levels []string
-	var seen [6]bool
-	for _, level := range q["level"] {
-		found := false
-		for i, name := range logLevels {
-			if strings.EqualFold(level, name) || name == "warn" && strings.EqualFold(level, "warning") {
-				if !seen[i] {
-					levels = append(levels, fmt.Sprintf("severity between %d and %d", i*4+1, i*4+4))
-					seen[i] = true
-				}
-				found = true
-			}
-		}
-		if !found && !public && level != "" {
-			return httpapi.Invalid("level", "Choose a log level")
-		}
-	}
-	if len(levels) > 0 {
-		filters += " and (" + strings.Join(levels, " or ") + ")"
-	}
-	if public && q.Get("query") != "" {
-		filters += " and body ilike " + a.bind("%"+logLiteral.Replace(q.Get("query"))+"%")
-	} else {
-		search, err := a.search(q.Get("query"))
-		if err != nil {
-			return err
-		}
-		filters += search
+		filters += " and id=$5"
 	}
 	// Keep the lookahead and bounded count in PostgreSQL. A record may be
 	// 2 MiB. Stop before sending another row once the page has used 6 MiB.
@@ -266,7 +221,7 @@ func (s *Service) logs(w http.ResponseWriter, r *http.Request) error {
 		out[i] = row{item, item.uuid(), fields}
 	}
 	if q.Has("page") {
-		return httpapi.Write(w, 200, map[string]any{"items": out, "next": next, "more": more, "from": time.Unix(0, lower).UTC(), "until": time.Unix(0, pos.Until).UTC()})
+		return httpapi.Write(w, 200, map[string]any{"items": out, "start": time.Unix(0, pos.Start).UTC(), "next": next, "more": more, "from": time.Unix(0, lower).UTC(), "until": time.Unix(0, pos.Until).UTC()})
 	}
 	return httpapi.Write(w, 200, out)
 }
@@ -344,4 +299,60 @@ func (s *Service) logResources(w http.ResponseWriter, r *http.Request) error {
 	}
 	s.logLinks(w, r, q, next, len(items), next != "")
 	return httpapi.Write(w, 200, items)
+}
+
+func (a *logArgs) logFilters(q url.Values, public, repeated bool) (string, string, error) {
+	project := ""
+	if q.Get("project") != "" {
+		if public {
+			project = " and p.id::text=any(" + a.bind(q["project"]) + "::text[])"
+		} else {
+			project = " and p.slug=" + a.bind(q.Get("project"))
+		}
+	}
+	filters := ""
+	for _, key := range []string{"service", "environment", "host"} {
+		if repeated && q.Has(key) {
+			filters += " and " + key + "=any(" + a.bind(q[key]) + "::text[])"
+		} else if v := q.Get(key); v != "" {
+			filters += " and " + key + "=" + a.bind(v)
+		}
+	}
+	trace := strings.ReplaceAll(q.Get("trace")+q.Get("traceId"), "-", "")
+	if trace != "" {
+		if _, err := hex.DecodeString(trace); err != nil || len(trace) != 32 {
+			return "", "", httpapi.Invalid("trace", "Choose a trace ID")
+		}
+		filters += " and trace=" + a.bind(trace) + "::text::uuid"
+	}
+	var levels []string
+	var seen [6]bool
+	for _, level := range q["level"] {
+		found := false
+		for i, name := range logLevels {
+			if strings.EqualFold(level, name) || name == "warn" && strings.EqualFold(level, "warning") {
+				if !seen[i] {
+					levels = append(levels, fmt.Sprintf("severity between %d and %d", i*4+1, i*4+4))
+					seen[i] = true
+				}
+				found = true
+			}
+		}
+		if !found && !public && level != "" {
+			return "", "", httpapi.Invalid("level", "Choose a log level")
+		}
+	}
+	if len(levels) > 0 {
+		filters += " and (" + strings.Join(levels, " or ") + ")"
+	}
+	if public && q.Get("query") != "" {
+		filters += " and body ilike " + a.bind("%"+logLiteral.Replace(q.Get("query"))+"%")
+	} else {
+		search, err := a.search(q.Get("query"))
+		if err != nil {
+			return "", "", err
+		}
+		filters += search
+	}
+	return project, filters, nil
 }
