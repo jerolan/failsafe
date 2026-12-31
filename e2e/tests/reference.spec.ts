@@ -502,6 +502,8 @@ test("GlitchTip log list, detail and resources", async ({server,context}) => {
   expect((await post(dsnFor(project,server),payload)).ok).toBe(true);
   const list = await call(`?project=${new URL(project.dsn).pathname.split("/").pop()}&level=WARNING&query=paid%2010%25_&limit=1`);
   expect(list.status).toBe(200);
+  expect(list.headers.get("x-hits")).toBe("2");
+  expect(list.headers.get("x-max-hits")).toBe("1000");
   const [row] = await list.json();
   expect(row).toMatchObject({body:record.body,level:"warn",service:"checkout"});
   expect(await (await call(`${row.id}/`)).json()).toEqual(row);

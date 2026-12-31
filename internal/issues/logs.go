@@ -163,10 +163,11 @@ func (s *Service) logs(w http.ResponseWriter, r *http.Request) error {
 		}
 		filters += search
 	}
+	match := ` from logs where project_id=p.id and event_ns >= $2 and event_ns < $3 and (event_ns,id)<($4,$5)
+		and id <= $6` + filters
 	rows, err := s.db.Query(ctx, `select p.name,p.id,coalesce(replace(l.trace::text,'-',''),''),coalesce(l.span,''),
 		l.event_ns::text,l.severity,l.service,l.environment,l.host,l.body,l.attributes,l.id from `+identity.Projects(ctx)+` p cross join lateral (
-		select * from logs where project_id=p.id and event_ns >= $2 and event_ns < $3 and (event_ns,id)<($4,$5)
-		and id <= $6`+filters+` order by event_ns desc,id desc limit $7) l
+		select *`+match+` order by event_ns desc,id desc limit $7) l
 		where p.organization_id=$1`+project+` order by l.event_ns desc,l.id desc limit $7`, a...)
 	if err != nil {
 		return err
@@ -197,10 +198,25 @@ func (s *Service) logs(w http.ResponseWriter, r *http.Request) error {
 		next = base64.RawURLEncoding.EncodeToString(data)
 	}
 	if public {
+		hits := len(items)
+		if !q.Has("cursor") && more {
+			a[6] = 1000
+			err := s.db.QueryRow(ctx, `select count(*) from (select 1 from `+identity.Projects(ctx)+` p
+				cross join lateral (select 1`+match+` limit $7) l
+				where p.organization_id=$1`+project+` limit $7) bounded`, a...).Scan(&hits)
+			if err != nil {
+				return err
+			}
+		}
+		w.Header().Set("X-Hits", strconv.Itoa(hits))
+		w.Header().Set("X-Max-Hits", "1000")
+		q.Del("cursor")
+		base := s.publicURL + r.URL.EscapedPath() + "?"
+		previous := `<` + base + q.Encode() + `>; rel="previous"; results="false"`
 		if next != "" {
 			q.Set("cursor", next)
-			w.Header().Set("Link", `<`+r.URL.EscapedPath()+`?`+q.Encode()+`>; rel="next"; results="true"; cursor="`+next+`"`)
 		}
+		w.Header().Set("Link", fmt.Sprintf(`%s, <%s%s>; rel="next"; results="%t"; cursor="%s"`, previous, base, q.Encode(), more, next))
 		out := make([]map[string]any, len(items))
 		for i, item := range items {
 			out[i] = item.public()
