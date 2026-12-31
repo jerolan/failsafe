@@ -332,3 +332,12 @@ test("an invalid event and refused logs both count in one envelope",async ({serv
   await expect.poll(()=>database.sql("select coalesce(sum(refused),0) from ingestion_outcomes")).toBe("1");
   expect(response.status).toBe(400);
 });
+
+test("old log records expire at admission and far future logs display at receipt",async ({server,context,database})=>{
+  const dsn = dsnFor(await createProject(server,{cookie:await logIn(server,context)}),server);
+  const now = Date.now()/1000;
+  const items = [-31*86400,3600,-30].map((delta,i)=>({timestamp:now+delta,trace_id:newId(),level:"info",body:["Old","Future","Recent"][i]}));
+  expect((await post(dsn,batch(items))).status).toBe(200);
+  expect(await database.sql("select string_agg(body,',' order by event_ns desc) from logs where event_ns<=extract(epoch from now())*1000000000")).toBe("Future,Recent");
+  expect(await database.sql("select accepted||':'||invalid from log_usage")).toBe("2:1");
+});

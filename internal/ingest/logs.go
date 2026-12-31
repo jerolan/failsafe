@@ -23,6 +23,9 @@ func (l *logLimit) Unwrap() error { return l.Limit }
 func (s *Service) saveLogs(ctx context.Context, dest destination, items []item, discarded, lostBytes int64) error {
 	var records []logs.Record
 	var total, invalid, filtered int64
+	now := time.Now().UTC()
+	oldest := now.AddDate(0, 0, -s.logDays).UnixNano()
+	latest := now.Add(time.Minute).UnixNano()
 	for _, it := range items {
 		if it.kind != "log" && it.kind != "otel_log" {
 			continue
@@ -39,9 +42,12 @@ func (s *Service) saveLogs(ctx context.Context, dest destination, items []item, 
 		}
 		for _, data := range batch {
 			r, ok := parse(data, dest.rules)
-			if !ok || len(r.Service)+len(r.Environment) > 2000 {
+			if !ok || r.EventNS < oldest {
 				invalid++
 				continue
+			}
+			if r.EventNS > latest {
+				r.EventNS = now.UnixNano()
 			}
 			if dest.rules.FilterHealthChecks && r.Matches(events.HealthCheckText) {
 				filtered++

@@ -33,6 +33,7 @@ type Service struct {
 	maps     *sourcemaps.Service
 	memory   memory
 	tracing  memory
+	logDays  int
 	logSlots chan struct{}
 	logMu    sync.Mutex
 	logWait  map[int64]*logGroup
@@ -42,8 +43,8 @@ type Service struct {
 }
 
 // New returns the ingestion service.
-func New(db *pgxpool.Pool, store *events.Store, maps *sourcemaps.Service) *Service {
-	s := &Service{db: db, store: store, maps: maps, logSlots: make(chan struct{}, 2), queue: make(chan observation), drained: make(chan struct{})}
+func New(db *pgxpool.Pool, store *events.Store, maps *sourcemaps.Service, logDays int) *Service {
+	s := &Service{db: db, store: store, maps: maps, logDays: logDays, logSlots: make(chan struct{}, 2), queue: make(chan observation), drained: make(chan struct{})}
 	s.logWait = make(map[int64]*logGroup)
 	s.outcomes.pending = make(map[bucket]counts)
 	s.outcomes.stop = make(chan struct{})
