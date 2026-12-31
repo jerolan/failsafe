@@ -2,7 +2,7 @@ import { AxeBuilder } from "@axe-core/playwright";
 import type { Page } from "@playwright/test";
 import { runSdk, serveBrowserApp } from "../sdks.ts";
 import { queuedWrites } from "../queued-writes.ts";
-import { createToken, docker, Server, setUp } from "../harness.ts";
+import { createToken, type Database, docker, Server, setUp } from "../harness.ts";
 import { newId, post } from "../corpus.ts";
 import { createProject, dsnFor, expect, logIn, test } from "../harness.ts";
 
@@ -649,11 +649,7 @@ test("log read budgets end lock waits and return an explicit error",async({serve
   expect((await fetch(server.url+"/internal/logs",{headers:session})).status).toBe(200);
 });
 
-test("a cancelled scan retries a smaller suffix without skipping the prefix",async({server,database})=>{
-  const session=await setUp(server);
-  const dsn=dsnFor(await createProject(server,session),server);
-  const rows=[1,5].map(hours=>({timestamp:Date.now()/1000-hours*3600,trace_id:newId(),level:"info",body:`retry ${hours}`}));
-  expect((await post(dsn,batch(rows))).ok).toBe(true);
+async function cancelFirstLogScan(database: Database, url: string, cookie: string) {
   // Hold only until the first reader abandons its lock request. The second
   // transaction has a different virtual transaction ID even on the same PID.
   const blocker=database.sql(`begin;set application_name='slow_slice';lock only logs in access exclusive mode;
@@ -666,8 +662,49 @@ test("a cancelled scan retries a smaller suffix without skipping the prefix",asy
     while exists(select from pg_locks where virtualtransaction=first_reader and relation='logs'::regclass and not granted) loop perform pg_sleep(0.01); end loop;
     end $$;commit`);
   await expect.poll(()=>database.sql(`select count(*) from pg_stat_activity where datname=current_database() and application_name='slow_slice' and wait_event='PgSleep'`)).toBe("1");
+  const [response]=await Promise.all([fetch(url,{headers:{cookie}}),blocker]);
+  return response;
+}
+
+test("dense retry resumes across tied timestamps without dropping older matches", async ({server,database})=>{
+  const session=await setUp(server);
+  await createProject(server,session);
+  await database.sql(`insert into logs(project_id,event_ns,severity,environment,service,host,body,attributes,bytes)
+    select 1,(extract(epoch from now()-interval '1 minute')*1000000000)::bigint,9,'','','',
+      case when i=1 then 'Invoice old' when i=904 then 'Invoice below' when i=905 then 'Invoice boundary'
+        when i=5000 then 'Invoice new' else 'Checkout started' end,'{}',16
+    from generate_series(1,5000) i order by i`);
+  const url=server.url+"/internal/logs?page=1&start=now-1d&query=Invoice";
+  const direct=await fetch(url,{headers:session});
+  expect(direct.status).toBe(200);
+  expect((await direct.json()).items).toMatchObject([{body:"Invoice new"},{body:"Invoice boundary"}]);
+  const r=await cancelFirstLogScan(database,url,session.cookie);
+  expect(r.status).toBe(200);
+  const page=await r.json();
+  expect(page.items).toMatchObject([{body:"Invoice new"},{body:"Invoice boundary"}]);
+  expect(page.next).toBeTruthy();
+  const next=await fetch(url+"&cursor="+page.next,{headers:session});
+  expect(next.status).toBe(200);
+  expect(await next.json()).toMatchObject({items:[{body:"Invoice below"},{body:"Invoice old"}],next:""});
+
+  const rare=url.replace("query=Invoice","query=old");
+  const empty=await cancelFirstLogScan(database,rare,session.cookie);
+  expect(empty.status).toBe(200);
+  const partial=await empty.json();
+  expect(partial.items).toEqual([]);
+  expect(partial.next).toBeTruthy();
+  const later=await fetch(rare+"&cursor="+partial.next,{headers:session});
+  expect(later.status).toBe(200);
+  expect(await later.json()).toMatchObject({items:[{body:"Invoice old"}],next:""});
+});
+
+test("a cancelled scan retries a smaller suffix without skipping the prefix",async({server,database})=>{
+  const session=await setUp(server);
+  const dsn=dsnFor(await createProject(server,session),server);
+  const rows=[1,5].map(hours=>({timestamp:Date.now()/1000-hours*3600,trace_id:newId(),level:"info",body:`retry ${hours}`}));
+  expect((await post(dsn,batch(rows))).ok).toBe(true);
   const path=server.url+"/internal/logs?page=1&start=now-1d&query=retry";
-  const [r]=await Promise.all([fetch(path,{headers:session}),blocker]);
+  const r=await cancelFirstLogScan(database,path,session.cookie);
   expect(r.status).toBe(200);
   const first=await r.json();
   expect(first.items).toMatchObject([{body:"retry 1"}]);

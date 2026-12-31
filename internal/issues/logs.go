@@ -181,26 +181,60 @@ func (s *Service) logs(w http.ResponseWriter, r *http.Request) error {
 	// Keep the lookahead and bounded count in PostgreSQL. A record may be
 	// 2 MiB. Stop before sending another row once the page has used 6 MiB.
 	var items []logRow
+	var boundaryID int64
+	// The newest minutes can contain a whole burst. Bound those reads
+	// from the first request, before scanning bodies. Older searches can
+	// use the closed-day indexes. A trace already has a selective index.
+	bounded := filters != "" && detail == "" && q.Get("trace") == "" && q.Get("traceId") == "" &&
+		(public || q.Has("page")) && pos.End > time.Now().Add(-15*time.Minute).UnixNano()
 	read := func(ctx context.Context, tx pgx.Tx) error {
-		rows, err := tx.Query(ctx, `with matches as (
-			select p.name,l.* from `+identity.Projects(ctx)+` p cross join lateral (
-				select * from logs where project_id=p.id and event_ns >= $2 and event_ns < $3
-				and (event_ns,id)<($4,$5)`+filters+` order by event_ns desc,id desc limit $6) l
-			where p.organization_id=$1`+project+` order by l.event_ns desc,l.id desc limit $6
-		), page as (
+		// Ingestion caps future timestamps at one minute. Allow three UTC
+		// days of clock skew between the receiver and PostgreSQL. Never
+		// cap the receipt day at the event end: late arrivals can be newer.
+		args := a[:len(a):len(a)]
+		firstDay := args.bind(time.Unix(0, lower).UTC().AddDate(0, 0, -3))
+		predicate, count := filters, "$6"
+		if bounded {
+			predicate, count = "", "4096"
+		}
+		source := `select p.name,l.* from `+identity.Projects(ctx)+` p cross join lateral (
+			select * from logs where project_id=p.id and day >= `+firstDay+`::date and event_ns >= $2 and event_ns < $3
+			and (event_ns,id)<($4,$5)`+predicate+` order by event_ns desc,id desc limit `+count+`) l
+			where p.organization_id=$1`+project+` order by l.event_ns desc,l.id desc limit `+count
+		query := `with matches as (`+source
+		marker := ""
+		if bounded {
+			// Return the last inspected key in the same snapshot even if
+			// none matched. Negative hits distinguish it from real rows.
+			query = `with candidates as materialized (`+source+`), matches as (
+				select * from candidates where true`+filters+` order by event_ns desc,id desc limit $6`
+			marker = ` union all select -1,'',0,'','',event_ns::text,0,'','','','','{}'::jsonb,id
+				from (select event_ns,id from candidates order by event_ns desc,id desc offset 4095) boundary`
+		}
+		rows, err := tx.Query(ctx, query+`), page as (
 			select count(*) over () hits, * from matches order by event_ns desc,id desc limit $7
 		), sized as (
 			select *,sum(octet_length(body)+octet_length(attributes::text)+octet_length(service)+
 				octet_length(host)+octet_length(environment)) over (order by event_ns desc,id desc) used,
 				row_number() over (order by event_ns desc,id desc) ordinal from page
 		)
-		select hits,name,project_id,coalesce(replace(trace::text,'-',''),''),coalesce(span,''),
+		(select hits,name,project_id,coalesce(replace(trace::text,'-',''),''),coalesce(span,''),
 			event_ns::text,severity,service,environment,host,body,attributes,id
-		from sized where used<=6291456 or ordinal=1 order by ordinal`, a...)
+		from sized where used<=6291456 or ordinal=1 order by ordinal)`+marker, args...)
 		if err != nil {
 			return err
 		}
 		items, err = pgx.CollectRows(rows, pgx.RowToStructByPos[logRow])
+		if err == nil && bounded {
+			for i, row := range items {
+				if row.Hits == -1 {
+					lower, _ = strconv.ParseInt(row.Time, 10, 64)
+					boundaryID = row.ID
+					items = append(items[:i], items[i+1:]...)
+					break
+				}
+			}
+		}
 		return err
 	}
 	// Cold heap reads can exhaust a whole day's budget. Retry a smaller
@@ -208,8 +242,10 @@ func (s *Service) logs(w http.ResponseWriter, r *http.Request) error {
 	ctx, cancel := context.WithTimeout(ctx, 900*time.Millisecond)
 	defer cancel()
 	err = s.logRead(ctx, 400*time.Millisecond, read)
-	if err == logTimeout && pos.End-lower > int64(time.Hour) {
-		lower = pos.End - (pos.End-lower)/8
+	if err == logTimeout && detail == "" {
+		if pos.End-lower > int64(time.Hour) {
+			lower = pos.End - (pos.End-lower)/8
+		}
 		a[1] = lower
 		err = s.logRead(ctx, 400*time.Millisecond, read)
 	}
@@ -227,15 +263,19 @@ func (s *Service) logs(w http.ResponseWriter, r *http.Request) error {
 	if len(items) > 0 {
 		hits = items[0].Hits
 	}
-	partial := lower > pos.Start
+	partial := lower > pos.Start || boundaryID != 0
 	more := hits > len(items)
-	if more || lower > pos.Start {
+	if more || partial {
 		if more {
 			last := items[len(items)-1]
 			pos.NS, _ = strconv.ParseInt(last.Time, 10, 64)
 			pos.ID = last.ID
 			pos.End = pos.NS + 1 // Keep ties eligible while moving the search window.
 			lower = pos.NS
+		} else if boundaryID != 0 {
+			// All matches through the boundary were returned, even if there
+			// were none. Older IDs at the same timestamp still need a scan.
+			pos.NS, pos.ID, pos.End = lower, boundaryID, lower+1
 		} else {
 			pos.End = lower
 		}
