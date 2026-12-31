@@ -26,6 +26,42 @@ func logLevelIndex(level string) int {
 	return slices.Index(logLevels, level)
 }
 
+// Resolve Sentry's public log aliases before choosing an operator. Only
+// explicitly reserved names bypass ordinary user attributes.
+func logSearchKey(raw string) (string, error) {
+	key, array := strings.CutSuffix(raw, "[*]")
+	unsupported := func() (string, error) {
+		return "", httpapi.Invalid("query", "Unsupported search field: "+raw)
+	}
+	switch key {
+	case "level", "severity_text", "log.severity_text":
+		key = "severity"
+	case "log.severity_number":
+		key = "severity_number"
+	case "log.body":
+		key = "message"
+	case "message", "severity", "severity_number", "trace", "span_id", "service", "environment", "host":
+		// Scalar columns on the log row.
+	case "browser.name", "browser.version", "message.template", "trace.parent_span_id", "sdk.name", "sdk.version", "origin":
+		key = "sentry." + key
+	case "replay.id", "replay_id":
+		key = "sentry.replay_id"
+	case "has", "is", "id", "timestamp", "timestamp_precise", "observed_timestamp", "payload_size",
+		"organization.id", "project", "project.id", "project_id", "project.name", "project.slug",
+		"sentry.item_type", "sentry.organization_id", "release", "release.stage", "release.version", "release.package", "release.build":
+		return unsupported()
+	default:
+		if !strings.HasPrefix(key, "message.parameter.") {
+			return raw, nil
+		}
+		return "sentry." + raw, nil
+	}
+	if array {
+		return unsupported()
+	}
+	return key, nil
+}
+
 var logTerm = regexp.MustCompile(`^(!?)(?:([a-zA-Z0-9_.-]+(?:\[\*\])?):)?(>=|<=|>|<)?("[^"\\]*"|\[[^\[\]"\\]+\]|[^[:space:]():!<>="\[\]\\]+)(?:[[:space:]]|$)`)
 var logNumber = regexp.MustCompile(`^-?(0|[1-9][0-9]*)(\.[0-9]+)?$`)
 var logLiteral = strings.NewReplacer(`\`, `\\`, `%`, `\%`, `_`, `\_`)
@@ -42,7 +78,13 @@ func (a *logArgs) search(query string) (string, error) {
 			return "", invalid
 		}
 		query = strings.TrimSpace(query[len(m[0]):])
-		key, op, raw := m[2], m[3], m[4]
+		key, err := logSearchKey(m[2])
+		if err != nil {
+			return "", err
+		}
+		// Sentry string fields such as sdk.version can look numeric.
+		stringAlias := key != m[2] && strings.HasPrefix(key, "sentry.") && !strings.HasPrefix(m[2], "message.parameter.")
+		op, raw := m[3], m[4]
 		values := []string{raw}
 		if raw[0] == '[' {
 			if key == "" || op != "" {
@@ -65,14 +107,22 @@ func (a *logArgs) search(query string) (string, error) {
 					return "", invalid
 				}
 				predicate = "body like " + a.bind("%"+logLiteral.Replace(v)+"%")
-			case key == "has" || key == "is" || key == "project" || key == "timestamp":
-				return "", invalid
-			case key == "severity" || key == "level" || key == "trace" || key == "span_id":
+			case key == "severity_number":
+				n, err := strconv.ParseInt(value, 10, 32)
+				if err != nil {
+					return "", httpapi.Invalid("query", "Unsupported search: severity_number requires an integer")
+				}
+				comparison := op
+				if comparison == "" {
+					comparison = "="
+				}
+				predicate = "severity::integer" + comparison + a.bind(int32(n))
+			case key == "severity" || key == "trace" || key == "span_id":
 				if op != "" {
 					return "", invalid
 				}
 				switch key {
-				case "severity", "level":
+				case "severity":
 					i := logLevelIndex(v)
 					if i < 0 {
 						return "", httpapi.Invalid("query", "Choose trace, debug, info, warn, error or fatal for severity or level")
@@ -91,10 +141,6 @@ func (a *logArgs) search(query string) (string, error) {
 					predicate = "span=" + a.bind(strings.ToLower(v))
 				}
 			case strings.HasSuffix(key, "[*]"):
-				switch strings.TrimSuffix(key, "[*]") {
-				case "severity", "level", "trace", "span_id":
-					return "", invalid
-				}
 				if op != "" || raw[0] == '[' {
 					return "", invalid
 				}
@@ -102,7 +148,7 @@ func (a *logArgs) search(query string) (string, error) {
 				pattern := a.bind(strings.ReplaceAll(logLiteral.Replace(v), "*", "%"))
 				predicate = "exists(select from jsonb_array_elements_text(case when jsonb_typeof(" + x + ")='array' then " + x + " end) element where element like " + pattern + ")"
 			case op != "":
-				if field != "" || !logNumber.MatchString(value) {
+				if field != "" || stringAlias || !logNumber.MatchString(value) {
 					return "", invalid
 				}
 				x := "attributes->" + a.bind(key) + "::text->'value'"
@@ -117,7 +163,7 @@ func (a *logArgs) search(query string) (string, error) {
 				predicate = field + "=" + a.bind(v)
 			default:
 				var scalar any = v
-				if logNumber.MatchString(value) || value == "true" || value == "false" {
+				if !stringAlias && (logNumber.MatchString(value) || value == "true" || value == "false") {
 					scalar = json.RawMessage(value)
 				}
 				data, _ := json.Marshal(map[string]any{key: map[string]any{"value": scalar}})

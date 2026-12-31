@@ -74,6 +74,8 @@ Choose a project, environment, level, service, host, trace ID or interval. Enter
 - `payment "card expired"` finds messages containing both substrings. Quote punctuation such as `"status:400"`. `%` and `_` match literally.
 - `message:paid` matches the entire message. `message:*paid*` allows text before and after it.
 - `severity:error` and `level:error` select the same severity group. `!severity:[warn,error]` excludes both groups. Use `trace:` with a 32-digit hexadecimal trace ID or `span_id:` with a 16-digit hexadecimal span ID. These fields accept exact values and lists. Prefix a field with `!` to exclude matches.
+- `severity_number:>=17` compares the stored severity number (1–24). `log.severity_number` is equivalent. `severity_text` and `log.severity_text` mean `severity`; `log.body` means `message`.
+- `browser.name`, `browser.version`, `sdk.name`, `sdk.version`, `origin`, `message.template`, `message.parameter.*` and `trace.parent_span_id` search the matching `sentry.` attributes. `replay.id` and `replay_id` search `sentry.replay_id`. Reserved fields such as `payload_size`, `observed_timestamp` and `release.version` return a validation error. Other attribute names, including `log.custom`, stay literal.
 - `region:[east,west] !stage:test` accepts either region and excludes test records. Missing attributes pass a negative filter.
 - `amount:>=10 amount:<20` compares numbers. `amount:10` matches a number and `amount:"10"` matches a string. `region:us-*` matches a prefix.
 

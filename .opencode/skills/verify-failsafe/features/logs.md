@@ -18,7 +18,7 @@
 
 Run `npx playwright test logs.spec.ts` with the built image. Compare list, filtered, detail, searching, partial, retry, error and old-trace screenshots in `.tmp/evidence/562/` at 360 and 1200 px in light and dark. Check the full-width search field and keyboard focus on **Details**. Verify sorted rows, units, arrays, wrapped values and `9223372036854775807`.
 
-Compare `severity:error` and `level:error` with the Error selector. Use `trace:` and `span_id:` with IDs from a known record. Negate each with `!` and confirm the row disappears. Check `!trace:bad` returns a validation message.
+Compare `severity:error` and `level:error` with the Error selector. Use `trace:` and `span_id:` with IDs from a known record. Negate each with `!` and confirm the row disappears. Check `!trace:bad` returns a validation message. Compare `severity_number:>=17` with `log.severity_number:>=17`, and `message:*paid*` with `log.body:*paid*`. Run `npx playwright test log-aliases.spec.ts` for conflicting custom attributes, negation and unsupported fields.
 
 Apply a 30-day search with only an oldest-day match. Expect sequential requests and a result without more clicks. Check a 20-day-old trace. Stop mid-search, then resume at the last cursor. Check the pause after 15 seconds on the first search and after 30 seconds on each continuation. Verify the UTC range and count. Change filters or leave to cancel. Block the second list read with an exclusive lock on `ONLY logs`. Expect HTTP 503, then release the lock: rows must remain and **Try again** must repeat only the failed cursor. Expect an empty state only after exhaustion.
 
