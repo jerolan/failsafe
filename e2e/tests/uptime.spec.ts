@@ -282,3 +282,24 @@ test("kill after receiver response but before commit leaves the POST unknown for
     expect(await (await call("GET", id)).json()).toMatchObject({ isUp: null, lastChange: null, checks: [{ isUp: null, responseTime: null }] });
   } finally { receiver.closeAllConnections(); receiver.close(); }
 });
+
+test("project and environment must match on create and edit, even for owners", async ({ server }) => {
+  const { createProject, dsnFor } = await import("../harness.ts");
+  const { newId, post } = await import("../corpus.ts");
+  const session = await setUp(server);
+  const first = await createProject(server, session);
+  await createProject(server, session, "", "Other");
+  const event = { event_id: newId(), message: "probe", environment: "staging" };
+  expect((await post(dsnFor(first, server), `{}\n{"type":"event"}\n${JSON.stringify(event)}\n`)).ok).toBe(true);
+  const env = await until("project environment", async () => (await (await fetch(server.url + "/internal/projects/shop/environments", { headers: session })).json())[0]);
+  const target = { name: "Website", url: "https://shop.example.invalid/", environmentID: env.id };
+  const base = server.url + "/internal/monitors";
+  const save = (project: string | null, suffix = "") => fetch(base + suffix, { method: suffix ? "PUT" : "POST", headers: session, body: JSON.stringify({ ...target, project }) });
+  expect((await save(null)).status).toBe(400);
+  expect((await save("2")).status).toBe(400);
+  const valid = await save("1");
+  expect(valid.status).toBe(201);
+  const suffix = "/" + (await valid.json()).id;
+  expect((await save("2", suffix)).status).toBe(400);
+  expect(await (await fetch(base + suffix, { headers: session })).json()).toMatchObject({ projectID: "1", environmentID: env.id, envName: "staging" });
+});
