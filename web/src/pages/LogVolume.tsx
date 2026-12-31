@@ -1,9 +1,10 @@
-import { useInfiniteQuery, useIsFetching } from "@tanstack/react-query";
-import { useEffect, useState } from "react";
+import { useInfiniteQuery, useIsFetching, useQueryClient } from "@tanstack/react-query";
+import { useCallback, useEffect, useMemo, useState } from "react";
 import { useSearchParams } from "react-router";
 import { api, projectsQuery } from "../api";
 import { ErrorMessage } from "../components/feedback";
 
+const requestLimit = 32;
 const levels = ["Trace", "Debug", "Info", "Warn", "Error", "Fatal"];
 const utc = new Intl.DateTimeFormat("en-GB", {timeZone:"UTC", day:"numeric", month:"short", hour:"2-digit", minute:"2-digit", second:"2-digit"});
 type Slice = {
@@ -34,9 +35,13 @@ export function LogVolume(range:Range) {
   const {query,start,end} = range;
   const [,setParams] = useSearchParams();
   const [active,setActive] = useState(0);
+  const client = useQueryClient();
+  const queryKey = useMemo(()=>["log-volume",query,start,end], [query,start,end]);
+  const [windowStart,setWindowStart] = useState<number | null>(null);
+  const [pause,setPause] = useState<"stopped" | "deadline" | null>(null);
   const loadingProjects = useIsFetching({queryKey:projectsQuery.queryKey}) > 0;
   const {data,error,isFetching,fetchNextPage} = useInfiniteQuery({
-    queryKey:["log-volume",query,start,end], initialPageParam:"", enabled:false, retry:false, gcTime:0,
+    queryKey, initialPageParam:"", enabled:false, retry:false, gcTime:0,
     queryFn:({signal,pageParam}) => {
       const params = new URLSearchParams(query);
       params.set("start",start);
@@ -48,9 +53,30 @@ export function LogVolume(range:Range) {
     getNextPageParam: page => page.next || undefined,
   });
   const last = data?.pages.at(-1);
+  const completed = data?.pages.length ?? 0;
+  const incomplete = !last || !!last.next;
+  const capped = incomplete && completed - (windowStart ?? 0) >= requestLimit;
+  const running = incomplete && !pause && !capped && !error;
+  const stop = useCallback((reason:"stopped" | "deadline") => {
+    setPause(reason);
+    void client.cancelQueries({queryKey,exact:true});
+  }, [client,queryKey]);
+
+  // The time limit spans all slices. Even fast empty responses must yield
+  // control on long shared intervals. Only committed pages advance the cursor.
   useEffect(() => {
-    if (!loadingProjects && !error && !isFetching && (!last || last.next)) void fetchNextPage({cancelRefetch:false});
-  }, [last,error,isFetching,fetchNextPage,loadingProjects]);
+    if (!running) return;
+    const timer = window.setTimeout(()=>stop("deadline"),windowStart===null ? 15_000 : 30_000);
+    return () => window.clearTimeout(timer);
+  }, [running,stop,windowStart]);
+  useEffect(() => {
+    if (running && !loadingProjects && !isFetching) void fetchNextPage({cancelRefetch:false});
+  }, [running,last,isFetching,fetchNextPage,loadingProjects]);
+  function resume() {
+    setWindowStart(completed);
+    setPause(null);
+    if (error) void fetchNextPage({cancelRefetch:false});
+  }
   const rows = last && data ? buckets(data.pages,last,range) : [];
   const known = rows.filter(r=>r.known);
   const peak = Math.max(0,...known.map(r=>r.total));
@@ -68,16 +94,20 @@ export function LogVolume(range:Range) {
   return <section className="duration-chart log-volume" aria-label="Log volume">
     <div className="chart-scale">
       <h2>Log volume</h2>
-      <strong>{!last || last.next ? error ? "Count incomplete" : "Counting…" : `${total.toLocaleString("en")} ${total===1?"log":"logs"} total`}</strong>
+      {!incomplete && <strong>{total.toLocaleString("en")} {total===1?"log":"logs"} total</strong>}
+      {running && <button onClick={()=>stop("stopped")}>Stop counting</button>}
+      {(pause || capped) && <button onClick={resume}>Continue counting</button>}
     </div>
-    {error && <ErrorMessage error={error} onRetry={()=>void fetchNextPage({cancelRefetch:false})} />}
+    {incomplete && <p role="status">{error ? "Count incomplete." : capped ? `Counting paused after ${requestLimit} requests.` :
+      pause==="deadline" ? "Counting paused at the time limit." : pause ? "Counting stopped." : "Counting…"}</p>}
+    {error && <ErrorMessage error={error} onRetry={resume} />}
     {last && <>
       <div className="volume-key">
         {levels.map((level,i)=><span key={level}><i data-series={i} />{level}</span>)}
         {last.next && <span><i className="uncounted" />Not counted yet</span>}
       </div>
       <div className="chart-scale"><span>{width} · UTC</span><span>Peak {known.length ? peak : "—"}</span></div>
-      <div className="volume-bars" role="slider" tabIndex={0} aria-label="Log interval" aria-valuemin={1}
+      <div className="volume-bars" role="slider" tabIndex={0} aria-label="Volume bucket" aria-valuemin={1}
         aria-valuemax={rows.length} aria-valuenow={active+1} aria-valuetext={description}
         onKeyDown={event=>{
           const next = ({ArrowLeft:active-1,ArrowRight:active+1,ArrowDown:active-1,ArrowUp:active+1,Home:0,End:rows.length-1} as Record<string,number>)[event.key];
