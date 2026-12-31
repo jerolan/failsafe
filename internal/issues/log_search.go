@@ -16,12 +16,12 @@ func (a *logArgs) bind(value any) string {
 	return "$" + strconv.Itoa(len(*a))
 }
 
-var logTerm = regexp.MustCompile(`^(!?)(?:([a-zA-Z0-9_.-]+):)?(>=|<=|>|<)?("[^"\\]*"|\[[^\[\]"\\]+\]|[^[:space:]():!<>="\[\]\\]+)(?:[[:space:]]|$)`)
+var logTerm = regexp.MustCompile(`^(!?)(?:([a-zA-Z0-9_.-]+(?:\[\*\])?):)?(>=|<=|>|<)?("[^"\\]*"|\[[^\[\]"\\]+\]|[^[:space:]():!<>="\[\]\\]+)(?:[[:space:]]|$)`)
 var logNumber = regexp.MustCompile(`^-?(0|[1-9][0-9]*)(\.[0-9]+)?$`)
 var logLiteral = strings.NewReplacer(`\`, `\\`, `%`, `\%`, `_`, `\_`)
 
 func (a *logArgs) search(query string) (string, error) {
-	invalid := httpapi.Invalid("query", `Unsupported search. Use words, "quoted text", message:*text*, !key:value, key:[a,b] or amount:>=10. Separate filters with spaces.`)
+	invalid := httpapi.Invalid("query", `Unsupported search. Use words, "quoted text", message:*text*, !key:value, key:[a,b], labels[*]:red or amount:>=10. Array membership accepts one value. Separate filters with spaces.`)
 	if len(query) > 2048 || strings.ContainsRune(query, 0) {
 		return "", invalid
 	}
@@ -57,6 +57,13 @@ func (a *logArgs) search(query string) (string, error) {
 				predicate = "body like " + a.bind("%"+logLiteral.Replace(v)+"%")
 			case key == "has" || key == "is" || key == "project" || key == "timestamp":
 				return "", invalid
+			case strings.HasSuffix(key, "[*]"):
+				if op != "" || raw[0] == '[' {
+					return "", invalid
+				}
+				x := "attributes->" + a.bind(strings.TrimSuffix(key, "[*]")) + "::text->'value'"
+				pattern := a.bind(strings.ReplaceAll(logLiteral.Replace(v), "*", "%"))
+				predicate = "exists(select from jsonb_array_elements_text(case when jsonb_typeof(" + x + ")='array' then " + x + " end) element where element like " + pattern + ")"
 			case op != "":
 				if field != "" || !logNumber.MatchString(value) {
 					return "", invalid
@@ -65,7 +72,8 @@ func (a *logArgs) search(query string) (string, error) {
 				predicate = "case when jsonb_typeof(" + x + ")='number' then (" + x + ")::numeric " + op + " " + a.bind(v) + "::text::numeric end"
 			case strings.Contains(v, "*"):
 				if field == "" {
-					field = "attributes->" + a.bind(key) + "::text->>'value'"
+					x := "attributes->" + a.bind(key) + "::text"
+					field = "case when jsonb_typeof(" + x + "->'value')='string' then " + x + "->>'value' end"
 				}
 				predicate = field + " like " + a.bind(strings.ReplaceAll(logLiteral.Replace(v), "*", "%"))
 			case field != "":
