@@ -41,6 +41,36 @@ func (l logRow) uuid() string {
 	return x[:8] + "-" + x[8:12] + "-" + x[12:16] + "-" + x[16:20] + "-" + x[20:]
 }
 
+type logAttribute struct {
+	Type  string `json:"type"`
+	Value string `json:"value"`
+	Unit  string `json:"unit,omitempty"`
+}
+
+// Keep numeric tokens (including array elements) out of JavaScript Number.
+// PostgreSQL already separates array elements with spaces in jsonb output.
+func displayAttributes(data json.RawMessage) (map[string]logAttribute, error) {
+	var values map[string]struct {
+		Type  string
+		Value json.RawMessage
+		Unit  string
+	}
+	if err := json.Unmarshal(data, &values); err != nil {
+		return nil, err
+	}
+	out := make(map[string]logAttribute, len(values))
+	for key, attr := range values {
+		text := string(attr.Value)
+		if strings.HasPrefix(text, `"`) {
+			if err := json.Unmarshal(attr.Value, &text); err != nil {
+				return nil, err
+			}
+		}
+		out[key] = logAttribute{attr.Type, text, attr.Unit}
+	}
+	return out, nil
+}
+
 func (l logRow) public() map[string]any {
 	ns, _ := strconv.ParseInt(l.Time, 10, 64)
 	attrs := map[string]struct{ Value json.RawMessage }{}
@@ -224,12 +254,16 @@ func (s *Service) logs(w http.ResponseWriter, r *http.Request) error {
 	}
 	type row struct {
 		logRow
-		Cursor string `json:"cursor"`
-		Raw    string `json:"raw"`
+		Cursor string                  `json:"cursor"`
+		Fields map[string]logAttribute `json:"fields"`
 	}
 	out := make([]row, len(items))
 	for i, item := range items {
-		out[i] = row{item, item.uuid(), string(item.Attributes)}
+		fields, err := displayAttributes(item.Attributes)
+		if err != nil {
+			return err
+		}
+		out[i] = row{item, item.uuid(), fields}
 	}
 	if q.Has("page") {
 		return httpapi.Write(w, 200, map[string]any{"items": out, "next": next, "more": more, "from": time.Unix(0, lower).UTC(), "until": time.Unix(0, pos.Until).UTC()})
