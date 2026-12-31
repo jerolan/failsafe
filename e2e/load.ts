@@ -28,6 +28,38 @@ const groupCount = 5000;
 const seededTransactions = 1_000_000;
 const seeded = 3_000_000;
 
+// Counts the time when a disk of this computer has writes in progress and
+// finishes none. Every commit waits then. It explains a slow result, and it
+// never excuses one: the limits apply all the same.
+function watchDisks() {
+  const last = new Map<string, { writes: string; since: number }>();
+  let longest = 0, stopped = 0, active = true;
+  const done = (async () => {
+    while (active) {
+      const now = performance.now();
+      for (const line of (await readFile("/proc/diskstats", "utf8")).split("\n")) {
+        const fields = line.trim().split(/\s+/);
+        const [name, writes, inProgress] = [fields[2], fields[7], fields[11]];
+        if (!name || !writes || !/^(sd[a-z]+|vd[a-z]+|nvme\d+n\d+)$/.test(name)) continue;
+        const before = last.get(name);
+        const pause = before ? now - before.since : 0;
+        if (before && before.writes === writes && Number(inProgress) > 0) {
+          longest = Math.max(longest, pause);
+          continue;
+        }
+        if (pause >= 200) stopped += pause;
+        last.set(name, { writes, since: now });
+      }
+      await sleep(50);
+    }
+  })();
+  return async () => {
+    active = false;
+    await done;
+    return longest >= 200 ? `the disk finished no writes for up to ${Math.round(longest)} ms at a time, ${Math.round(Math.max(stopped, longest))} ms in total` : "the disk did not stop";
+  };
+}
+
 const run = `failsafe-load-${randomBytes(4).toString("hex")}`;
 process.env.E2E_RUN = run;
 process.env.FAILSAFE_IMAGE ??= "failsafe:dev";
@@ -191,6 +223,7 @@ async function measure() {
     const count = Math.round(rate * seconds);
     // PostgreSQL makes a checkpoint each 5 minutes, so the peak has one too.
     const checkpoint = name === "peak" ? sleep(60_000).then(() => database.sql("checkpoint")) : undefined;
+    const disks = watchDisks();
     const begin = performance.now() + 100;
     // Additional fixed-schedule reads keep the short phases measurable
     // even if the mixed reader is busy on other pages.
@@ -287,6 +320,7 @@ async function measure() {
     const took = (performance.now() - begin) / 1000;
     const result = { "events/s": Math.round((count / took) * 10) / 10, events: count, p50: percentile(times, 0.5), p99: percentile(times, 0.99), max: percentile(times, 1), "pages p95": percentile(pages[name] ?? [], 0.95), "pages max": percentile(pages[name] ?? [], 1) };
     console.log(name.padEnd(16), JSON.stringify(result));
+    console.log(`${name}: ${await disks()}`);
     if (result.p99 > (name === "burst" ? limits.burst : limits.peak)) problems.push(`${name}: p99 is ${result.p99} ms`);
     if (result["pages p95"] > limits.page) problems.push(`${name}: p95 of the pages is ${result["pages p95"]} ms`);
   }
