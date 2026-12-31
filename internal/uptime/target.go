@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"net"
+	"net"
 	"net/netip"
 	"net/url"
 	"strconv"
@@ -27,6 +28,9 @@ func target(raw string, tcp bool) (string, error) {
 		return "", invalidTarget
 	}
 	if u.Port() != "" {
+		if host, _, err := net.SplitHostPort(u.Host); err != nil || host == "" {
+			return "", invalidTarget
+		}
 		port, err := strconv.ParseUint(u.Port(), 10, 16)
 		if err != nil || port == 0 {
 			return "", invalidTarget
