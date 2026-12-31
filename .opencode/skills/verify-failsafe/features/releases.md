@@ -30,9 +30,9 @@ Log in, and select "API tokens" or "Releases".
    ```
 
 4. Look at `/releases` after `new` ("Not finalized") and after `finalize` (a time). Look at it at 390 px width too.
-5. Do step 3 with version 2 (`node_modules/sentry-cli-2/bin/sentry-cli`) and version 4 (`node node_modules/@sentry/cli/dist/bin.cjs`). In version 4, `org list` and `project list` replace `organizations list` and `projects list`, and `releases delete` needs `--yes`.
+5. Use a new release name for each CLI version. An existing release keeps its finalization time. Repeat step 3 with version 2 (`node_modules/sentry-cli-2/bin/sentry-cli`) and version 4 (`node node_modules/@sentry/cli/dist/bin.cjs`). In version 4, `org list` and `project list` replace `organizations list` and `projects list`, and `releases delete` needs `--yes`.
 6. From a Git checkout, run `$cli releases set-commits demo@1.0 --local`. Then run `$cli releases deploys demo@1.0 new -e production -n Demo` and `$cli releases deploys demo@1.0 list`. Version 4 uses `release deploy demo@1.0 production Demo` and `release deploys demo@1.0`. See `docs/release-history.md`.
-7. Open **Releases**, check the repository and select `demo@1.0`. Check the author, revision and deploy. New issues show after an SDK sends an error with this release. Two deploys to one environment show only the latest. Upload maps as in [source maps](source-maps.md) using this release. Delete one file, reload and check the other files.
+7. Open **Releases**, check the repository and select `demo@1.0`. Check the author, revision and deploy. New issues show after an SDK sends an error with this release. Two deploys to one environment show only the latest. Upload maps as in [source maps](source-maps.md) using this release. Confirm deletion of one file, reload and check the other files.
 8. Use Enter on **Archive**. Check the default list, choose **Archived**, open the release and choose **Restore**. Repeat on a dark phone.
 9. Revoke the token. The next command fails and says that the token is not valid.
 

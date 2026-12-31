@@ -5,7 +5,7 @@ A build uploads its scripts and source maps with `sentry-cli`. Then an error of 
 ## Sub-features
 
 - Find a file by debug ID (`sourcemaps inject`), or by release, dist, and name (`--release`).
-- The title, the place, and the grouping of an issue come from the source code.
+- Check the original title and location. With default grouping, compare the original frames. An explicit SDK fingerprint can override that grouping.
 - Each frame also shows the place in the minified file ("From ...").
 - If a source map is missing or not usable, the event stays readable, and "Some frames do not show the source code" tells the reason.
 

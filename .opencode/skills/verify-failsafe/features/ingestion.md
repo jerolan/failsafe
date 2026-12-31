@@ -9,7 +9,7 @@ A developer changes only the DSN of an application. Its next error reaches Fails
 - Accept events from browser applications on other sites.
 - Reject a wrong key, and an event over 1 MB, and a request over 200 MB after decompression. Sentry has the same limits.
 - Answer 503 with `Retry-After` when the server or its database cannot take more.
-- Keep errors, [transactions](performance.md), their spans, streamed v2 spans and [feedback](feedback.md). Accept and discard sessions, logs, attachments, and unknown item types, but keep the error of the same envelope.
+- Keep errors, [transactions](performance.md), their spans, streamed v2 spans, [logs](logs.md) and [feedback](feedback.md). Accept and discard sessions, attachments, and unknown item types, but keep the error of the same envelope.
 - Count the errors that an SDK reports as discarded. [Usage](usage.md) shows them.
 - Show when the first event arrived.
 

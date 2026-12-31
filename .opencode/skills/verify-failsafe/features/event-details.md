@@ -31,7 +31,7 @@ Automated proof: `cd e2e && npx playwright test event reference`. The second one
 
 - The order of events is the time when the server received them, not the clock of the application.
 - Go and browser SDKs do not send the code around a call.
-- The most recent call is at the top.
+- In Profile, set **Stack trace order** to **Most recent call first**. Check the newest call is at the top. Switch to **Most recent call last** and check that both the rendered and raw traces reverse.
 - Browser SDKs send only the user agent. The browser and operating system come from it, so their names can differ a little from GlitchTip, for example "Safari" for "Mobile Safari".
 - Values are text as the SDK sent them, after [data scrubbing](projects.md#scrub-incoming-data): `[Filtered]` replaces sensitive parts. `null` is a value too, but a tag that is `null` does not show.
 

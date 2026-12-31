@@ -4,7 +4,7 @@ A developer opens the issue list and sees one line for each problem, with its co
 
 ## Sub-features
 
-- Group equal events of one project. Match the exception type and application calls or the full stack. Without a stack, compare messages after removing variable values.
+- Group equal events of one project. Match the exception type and application calls or the full stack. For JavaScript and Node, send `ChunkLoadError` from two different call sites without a custom fingerprint. Check for one issue with two events. Without a stack, compare messages after removing variable values.
 - Follow a fingerprint that the SDK sets. `{{ default }}` in it stands for the default rule.
 - Show the short ID, title, culprit, level, project, event count, trend, comments, and first and last occurrence. "Moving events" shows during a large merge.
 - Count each event ID one time, also with several replicas.

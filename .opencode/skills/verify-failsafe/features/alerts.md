@@ -7,7 +7,7 @@ Failsafe sends an email or calls a webhook when an issue has enough events in a 
 - Create, edit, and delete the rules of a project: number of events, minutes, environments, and recipients.
 - Send a test to a recipient before you save the rule. It shows the newest issue of the project, or "Failsafe test" if there is none.
 - An issue that meets a rule sends one alert for that rule, with a link to the issue. A regression does not send another one. Issues that meet the rule at the same time share one alert.
-- A failed delivery is tried again: 5 attempts in about 36 minutes. Only a failed connection and the answers 408, 429, and 5xx are tried again. The page of the rule shows the result.
+- A failed delivery is tried again: 5 attempts in about 36 minutes. Check for retries after connection failures and HTTP 408, 429 and 5xx. Feishu, Zulip and Slack can also trigger a retry if a successful response cannot be read. The page of the rule shows the result.
 - Each email address gets its own email. Without `SMTP_HOST`, Failsafe works, and the form explains that email is not configured.
 - Webhooks cannot reach the network of the server, unless the operator sets `ALLOW_PRIVATE_WEBHOOKS`.
 

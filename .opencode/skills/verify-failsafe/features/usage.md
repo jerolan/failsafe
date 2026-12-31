@@ -9,6 +9,6 @@
 
 ## Transactions and spans
 
-On a fresh project, set the DSN limit to one event per 3600 seconds. Send the `node` and `go` telemetry cases from [Performance](performance.md). Check one accepted error, two transactions and two spans. The Node SDK streams a root span. The Go SDK sends a transaction. Each root counts in both tables.
+On a fresh project, set the DSN limit to one event per 3600 seconds. Send the `node` and `go` telemetry cases from [Performance](performance.md). Check one accepted error, two transactions and two spans. The Node SDK streams a root span. The Go SDK sends a transaction. Each root counts in both tables. Follow the project links: the error table opens the project, while the transaction and span tables open Performance filtered to that project.
 
 DSN windows apply only to errors and security events. The monthly quota applies separately to errors, transactions and spans. Clear the DSN limit after the check. In a fresh organization, set **Monthly events** to 2 and send both cases again. Expect two accepted errors, two transactions and two spans.

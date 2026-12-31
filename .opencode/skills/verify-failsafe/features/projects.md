@@ -4,7 +4,7 @@ A developer creates one project for each application, and copies its DSN into a 
 
 ## Sub-features
 
-- Create a project with a name and a platform.
+- Choose a team, a name and a platform. If no team is available, create or join one first.
 - Copy the DSN, and read setup steps for browser JavaScript, Node.js, Python, and Go.
 - Read general instructions for the platform "Other".
 - Move between projects. The select shows the address of projects with equal names too, for example "API (api-2)".

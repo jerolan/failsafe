@@ -12,7 +12,7 @@ A developer keeps the list for open work, and sees when a resolved problem retur
 
 ## How to get to it (user POV)
 
-Log in and open `/issues`. Each issue has a check box. The buttons "Resolve", "Ignore", and "Reopen" are above the list and on the page of an issue.
+Log in and open `/issues`. Each issue has a check box. The buttons "Resolve", "Ignore", and "Reopen" are above the list. On an issue, check that the action for its current status is absent. Resolve an open issue and verify that Reopen replaces Resolve.
 
 ## Driving it with real SDKs
 

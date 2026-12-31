@@ -16,7 +16,7 @@ The README explains Docker, Docker Compose, Railway, and the upgrade.
 
 1. `docker run --rm ghcr.io/jerolan/failsafe:main version` prints the commit.
 2. `curl <live address>/healthz` prints the same commit after Railway deploys it.
-3. `cd e2e && node live.ts <file with the live login>`. It also makes one release with each version of `sentry-cli`, and sends one alert to a webhook that is the live service itself. A real SDK sends two equal errors, and the issue counts them. "stored before" counts the unresolved issues of all projects at the start. To prove that a deployment keeps data, compare `GET /internal/issues?status=all` before and after it, before you run the script.
+3. `cd e2e && node live.ts <file with the live login>`. It also makes one release with each version of `sentry-cli`, and sends one alert to a webhook that is the live service itself. A real SDK sends two equal errors, and the issue counts them. Check that the two SDK transactions appear in Performance and leave the error count unchanged. "stored before" counts the unresolved issues of all projects at the start. To prove that a deployment keeps data, compare `GET /internal/issues?status=all` before and after it, before you run the script.
 4. The acceptance checks 1 to 8 of the spec have the tags `@check-1` to `@check-8`. Run them with the published image: `cd e2e && FAILSAFE_IMAGE=ghcr.io/jerolan/failsafe:<SHA> npx playwright test -g @check`.
 5. Load at the target volume: `cd e2e && FAILSAFE_IMAGE=<image> node load.ts`. It prints `PASSED` or the limits that it missed. ADR 0002 has the last result.
 

@@ -4,7 +4,7 @@ A developer finds the relevant issues in a long list.
 
 ## Sub-features
 
-- Filter by project, environment, status, and time. A period such as "Last 24 hours" uses the last event. "Between dates" needs an event on these UTC days.
+- Filter by project, environment, status, assignee and time. Compare **Me** with **Unassigned** and reload each filtered URL. A period such as "Last 24 hours" uses the last event. "Between dates" needs an event on these UTC days.
 - Search by text: the title, the culprit, the message, and each exception in the chain. All words must match.
 - Search by tag: `release:shop@1.0`, `"payment card":"visa gold"`, `has:release`, `level:warning`, or an event ID. Between quotes, `\"` is a quote. `is:ignored`, `is:resolved`, and `is:unresolved` change the filter "Status".
 - Open an issue directly with its short ID, for example `DEMO-1`.

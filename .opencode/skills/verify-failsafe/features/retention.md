@@ -2,6 +2,8 @@
 
 Failsafe deletes events that are older than `RETENTION_DAYS` (default 90), at the start and then each hour. An issue goes with its last event, as in Sentry. An issue that stays keeps its total count, but its tags and trends come only from the events that remain.
 
+`LOGS_RETENTION_DAYS` defaults to 30. The shorter of this setting and `RETENTION_DAYS` controls log retention. Run `npx playwright test logs.spec.ts` in `e2e/` to check expiry and late arrivals.
+
 ## Drive
 
 Time cannot pass in a test, so this feature is the one exception to the rule about tables: move real data to the past, and never create it with SQL.
@@ -22,7 +24,7 @@ Time cannot pass in a test, so this feature is the one exception to the rule abo
 
 ## Expect
 
-- `instance.sh logs` shows one `deleted expired events` line with the partition of that day.
+- `instance.sh logs` shows one `deleted expired data` line with the partition of that day.
 - The first issue is not in the list anymore.
 - The page of the second issue shows its event as before.
 - After you send the first error again, it is a new issue with 1 event.
