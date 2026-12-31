@@ -12,7 +12,7 @@ Failsafe is an independent project. It is not affiliated with Sentry or GlitchTi
 
 You need PostgreSQL 16 or later. The database must be empty, and only Failsafe can use it.
 
-One CPU and 512 MB of memory for Failsafe, and one CPU and 1 GB for PostgreSQL, are enough for 1 million events per month with [peaks of 500 events per second](docs/adr/0002-postgresql-is-the-only-dependency.md). Plan 2 to 6 KB of disk for each stored event.
+The [self-hosting requirements](docs/requirements.md) show the tested CPU, memory, and disk budget for one million events per month. They include measured response times for errors, transactions, and logs during a ten-second burst.
 
 Each commit on `main` that passes the tests publishes an image for `linux/amd64`:
 
