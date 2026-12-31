@@ -84,6 +84,16 @@ async function measure() {
   await database.sql("select pack_transaction_day(current_date-n) from generate_series(1,30) n");
   if (Number(await database.sql("select count(*) from transactions")) !== seededTransactions) throw Error("Missing transaction history");
   await seedSpans(database);
+  await database.sql(`do $$ declare d date; begin
+    for d in select current_date - n from generate_series(1,29) n loop
+      execute format('create table if not exists logs_%s partition of logs for values from (%L) to (%L)', to_char(d,'YYYYMMDD'),d,d+1);
+    end loop; end $$`);
+  await database.sql(`insert into logs(day,project_id,event_ns,severity,environment,service,host,body,attributes,bytes)
+    select current_date-((n-1)*30::bigint/1000000)::int,1,(extract(epoch from now())*1000000000)::bigint-n::bigint*2500000000,
+      case when n%5=0 then 17 else 9 end,'production','checkout','worker','Invoice '||n,
+      jsonb_build_object('invoice',jsonb_build_object('type','integer','value',n)),23+length(n::text)
+    from generate_series(1,1000000) n`);
+  if (await database.sql("select count(*) from logs") !== "1000000") throw Error("Missing log history");
   await database.sql("select pack_query_day(current_date-n) from generate_series(1,32) n");
   await database.sql("vacuum analyze");
   await database.sql("checkpoint"); // The seeded data is on disk before the test.
@@ -102,6 +112,8 @@ async function measure() {
   const memory: Record<string, number> = {};
   let accepted = 0;
   let transactions = 0;
+  let logs = 0;
+  const logPages: Record<string, number[]> = {};
   let phase = "";
   const pages: Record<string, number[]> = {};
   const groupPages: Record<string, number[]> = {};
@@ -142,7 +154,7 @@ async function measure() {
   }
   const reader = (async () => {
     while (active) {
-      for (const path of ["issues", "issues?sort=events&status=all", "issues?query=problem+environment:environment-7", "issues/2/events/latest", "environments", "performance", groupPage]) {
+      for (const path of ["issues", "issues?sort=events&status=all", "issues?query=problem+environment:environment-7", "issues/2/events/latest", "environments", "performance", groupPage, "logs"]) {
         if (path === groupPage) {
           await readGroups(path, groupPages[phase] ??= []);
           continue;
@@ -154,7 +166,7 @@ async function measure() {
         const response = await fetch(`${server.url}/internal/${path}`, { headers: { cookie: session.cookie } });
         await response.arrayBuffer();
         if (!response.ok) problems.push(`${path}: ${response.status}`);
-        const readings = path === "performance" ? performancePages : pages;
+        const readings = path === "logs" ? logPages : path === "performance" ? performancePages : pages;
         const elapsed = performance.now() - start;
         if (elapsed >= limits.page) console.log(`${phase}: ${path} ${Math.round(elapsed)} ms`);
         (readings[phase] ??= []).push(elapsed);
@@ -217,7 +229,25 @@ async function measure() {
       }
       tracing.push(performance.now() - due);
     });
-    await Promise.all([...sends, ...extraReads, ...Array.from({ length: count }, async (_, i) => {
+    const logTimes: number[] = [];
+    const logRate = rate * 10;
+    const batchSize = Math.min(logRate,100);
+    const batches = Array.from({length: logRate*seconds/batchSize}, async (_, i) => {
+      const due = begin + i*1000*batchSize/logRate;
+      await sleep(due - performance.now());
+      const items = Array.from({length:batchSize}, () => ({timestamp:Date.now()/1000, trace_id:newId(),
+        level:"info",body:"Checkout started",attributes:{"sentry.service":{type:"string",value:"checkout"},"sentry.environment":{type:"string",value:"production"}}}));
+      try {
+        const response = await post(dsn, `{}\n{"type":"log","item_count":${batchSize},"content_type":"application/vnd.sentry.items.log+json"}\n${JSON.stringify({items})}\n`);
+        await response.arrayBuffer();
+        if (response.status === 200) logs += batchSize;
+        else problems.push(`${name}: log ${response.status}`);
+      } catch (error) {
+        problems.push(`${name}: log ${error}`);
+      }
+      logTimes.push(performance.now()-due);
+    });
+    await Promise.all([...batches, ...sends, ...extraReads, ...Array.from({ length: count }, async (_, i) => {
       const due = begin + (i * 1000) / rate;
       await sleep(due - performance.now());
       const id = newId();
@@ -244,6 +274,11 @@ async function measure() {
       console.log(`${name}: ${samples.length} ${view} pages, p95 ${p95} ms`);
       if (p95 >= limits.page || samples.length < 20) problems.push(`${name}: ${view} p95 ${p95} ms from ${samples.length} samples`);
     }
+    const logLatency = percentile(logTimes,0.99);
+    const logPage = percentile(logPages[name] ?? [],0.95);
+    console.log(`${name}: ${logRate*seconds} logs, p99 ${logLatency} ms, Logs p95 ${logPage} ms`);
+    if (logLatency > (name === "burst" ? limits.burst : limits.peak)) problems.push(`${name}: logs p99 ${logLatency} ms`);
+    if (!logPages[name]?.length || logPage > limits.page) problems.push(`${name}: Logs page p95 ${logPage} ms`);
     const pageLatency = percentile(performancePages[name] ?? [], 0.95);
     if (pageLatency > limits.page || !performancePages[name]?.length) problems.push(`${name}: Performance page p95 ${pageLatency} ms`);
     const latency = percentile(tracing, 0.99);
@@ -258,6 +293,9 @@ async function measure() {
   active = false;
   await Promise.all([reader, watcher]);
 
+  const storedLogs = Number(await database.sql("select count(*) from logs"))-1_000_000;
+  console.log(`logs accepted ${logs}, stored ${storedLogs}`);
+  if (storedLogs !== logs || logs !== 125240) problems.push("logs are missing");
   const observed = Number(await database.sql("select count(*) from transactions")) - seededTransactions;
   console.log(`transactions accepted ${transactions}, stored ${observed}`);
   if (observed !== transactions || transactions !== accepted) problems.push("transactions are missing");
