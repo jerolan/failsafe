@@ -34,3 +34,29 @@ A successful write commits the records and usage together. A connection failure 
 During a rolling upgrade, route log envelopes to upgraded receivers. Older replicas can continue accepting errors on the migrated database but skip log items. They cannot recover skipped messages later.
 
 PostgreSQL stores daily partitions by UTC receipt date. Startup and hourly maintenance drop complete days older than `LOGS_RETENTION_DAYS` (default 30, capped by `RETENTION_DAYS`). The event archive excludes logs, transactions and spans. Deleting a project removes its logs. The organization retains aggregate spending through the monthly rollover so deletion cannot restore quota. Organization deletion removes the counters too.
+
+## Send OpenTelemetry logs
+
+Use OTLP over HTTP. Take the public key (the username) and numeric project ID from the DSN. For example, configure the Python HTTP exporter with:
+
+```sh
+export OTEL_EXPORTER_OTLP_LOGS_ENDPOINT=https://failsafe.example.com/v1/logs
+export OTEL_EXPORTER_OTLP_LOGS_PROTOCOL=http/protobuf
+export OTEL_EXPORTER_OTLP_LOGS_HEADERS="Authorization=Bearer%20${PUBLIC_KEY}"
+export OTEL_EXPORTER_OTLP_LOGS_COMPRESSION=gzip
+```
+
+Choose one credential and POST an `ExportLogsServiceRequest` to either address, with or without a final slash:
+
+- `/v1/logs` accepts `Authorization: Bearer <public-key>`, `sentry_key` or `glitchtip_key` in the query, or a Sentry header.
+- `/api/<project>/integration/otlp/v1/logs` accepts a Sentry header, HTTP Basic with the public key as username, or `sentry_key` in the query. The key must belong to that project.
+
+A Sentry header is `X-Sentry-Auth: Sentry sentry_key=<public-key>` or the same value in `Authorization`. Use `application/x-protobuf` or `application/json` with identity or gzip. Send lower camel case JSON fields, numeric severity and hexadecimal trace and span IDs. Disable OTLP traces and metrics: both URL families return HTTP 400 (`UNIMPLEMENTED`) for those signals. Failsafe has no gRPC receiver.
+
+The [Relay conversion](https://github.com/getsentry/relay/blob/2fade7c98223a2dfd1b3fee6d0a173f917a59fa3/relay-otel/src/logs.rs) groups severity numbers 1–24 into six levels of four each. Failsafe keeps the number within the level. Other numbers use severity text, defaulting to info. Time uses positive signed 64-bit event nanoseconds, then observed nanoseconds, then receipt time. The SDK clock and retention rules above apply. Missing or unusable trace IDs receive random IDs; those links have no corresponding spans.
+
+Look for `resource.*`, `instrumentation.*`, `event.name` and `sentry.origin` (`auto.otlp.logs`). Resource `service.name`, `deployment.environment.name` and `host.name` also populate service, environment and host. Record attributes win on collisions. Flat homogeneous arrays keep their types. Mixed arrays and key-value lists become JSON strings. Nested compound elements are skipped.
+
+Keep both compressed and expanded requests within 12 MiB, with up to 10,000 records, 24 nesting levels, 65,536 protobuf fields or JSON structural tokens (opening braces, opening brackets and commas), and 16 MiB of estimated repeated metadata. Split exports that receive 413.
+
+[OTLP responses](https://opentelemetry.io/docs/specs/otlp/#otlphttp) use the request encoding. HTTP 200 acknowledges committed logs. `partialSuccess.rejectedLogRecords` counts invalid, expired and filtered records, even if all were rejected. Do not retry partial success. A quota refusal stores no logs from the export: HTTP 429 with `Retry-After` and `X-Sentry-Rate-Limits` applies to the whole request. Usage counts otherwise admissible rows as refused and records invalid and filtered rows separately. Storage or capacity failures return 503. Retry 429 and 503 after the indicated delay; other receiver errors are permanent. Errors carry `google.rpc.Status`. Python OTLP HTTP exporter 1.37.0 retries 503 but drops 429; use a Collector with retries enabled if you need quota backoff.
