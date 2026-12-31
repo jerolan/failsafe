@@ -157,11 +157,9 @@ func (s *Service) handle(receive receiver) http.Handler {
 		ctx, cancel := context.WithTimeout(context.WithoutCancel(r.Context()), 30*time.Second)
 		defer cancel()
 		id, err := s.save(ctx, sent)
+		var logErr error
 		if body.hasLogs || body.logItems+body.logBytes > 0 {
-			if logErr := s.saveLogs(ctx, project, sent.events, body.logItems, body.logBytes); logErr != nil {
-				s.outcomes.record(project.id, body.discarded, 0, 0)
-				return explain(w, logErr)
-			}
+			logErr = s.saveLogs(ctx, project, sent.events, body.logItems, body.logBytes)
 		}
 		if err != nil {
 			var limited *transactionLimit
@@ -173,12 +171,24 @@ func (s *Service) handle(receive receiver) http.Handler {
 					s.outcomes.performance(project.id, 0, 1, 0)
 				}
 				s.outcomes.record(project.id, body.discarded, 0, 0)
-				return explain(w, err)
+			} else {
+				s.outcomes.record(project.id, body.discarded, 1, 0)
 			}
-			s.outcomes.record(project.id, body.discarded, 1, 0)
+		} else {
+			s.outcomes.record(project.id, body.discarded, 0, 0)
+		}
+		// Keep both categories' backoff headers. A storage failure must
+		// still request a retry even when a sibling was permanently invalid.
+		if logErr != nil {
+			response := explain(w, logErr)
+			var refusal *logLimit
+			if err == nil || !errors.As(logErr, &refusal) {
+				return response
+			}
+		}
+		if err != nil {
 			return explain(w, err)
 		}
-		s.outcomes.record(project.id, body.discarded, 0, 0)
 		if id == "" {
 			return httpapi.Write(w, http.StatusOK, struct{}{})
 		}
@@ -201,7 +211,11 @@ func explain(w http.ResponseWriter, err error) error {
 		if errors.As(err, &transaction) {
 			category = transaction.category
 		}
-		w.Header().Set("X-Sentry-Rate-Limits", seconds+":"+category+":"+limit.Scope+":"+limit.Scope+"_quota")
+		value := seconds + ":" + category + ":" + limit.Scope + ":" + limit.Scope + "_quota"
+		if previous := w.Header().Get("X-Sentry-Rate-Limits"); previous != "" {
+			value = previous + "," + value
+		}
+		w.Header().Set("X-Sentry-Rate-Limits", value)
 		name := map[string]string{"key": "DSN", "project": "Project", "organization": "Organization"}[limit.Scope]
 		return httpapi.Fail(429, name+" event limit reached until "+limit.Resets.UTC().Format(time.RFC3339)+". Change limits on Usage")
 	}

@@ -322,3 +322,13 @@ test("PostgreSQL stores every accepted SDK and legacy record across numeric and 
   expect(await database.sql("select count(*) from logs")).toBe("16");
   expect(await database.sql("select accepted||':'||invalid from log_usage")).toBe("16:28");
 });
+
+test("an invalid event and refused logs both count in one envelope",async ({server,context,database})=>{
+  const dsn = dsnFor(await createProject(server,{cookie:await logIn(server,context)}),server);
+  await database.sql("update organizations set monthly_logs=0");
+  const response = await post(dsn,numericLog("Refused","1")+'{"type":"event"}\n[]\n');
+  expect(response.headers.get("x-sentry-rate-limits")).toContain(":log_item:organization:");
+  expect(await database.sql("select refused from log_usage")).toBe("1");
+  await expect.poll(()=>database.sql("select coalesce(sum(refused),0) from ingestion_outcomes")).toBe("1");
+  expect(response.status).toBe(400);
+});
