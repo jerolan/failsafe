@@ -271,3 +271,54 @@ test("replicas split queued batches at envelope boundaries before counting any l
   expect(await database.sql("select count(*) from logs")).toBe("8");
   expect(await database.sql("select sum(accepted)||':'||sum(bytes)||':'||sum(refused)||':'||sum(refused_bytes) from log_usage")).toBe("8:56:54:378");
 });
+
+function numericLog(body:string, number:string) {
+  return batch([{timestamp:Date.now()/1000,trace_id:newId(),level:"info",body,attributes:{a:{type:"double",value:"NUMBER"}}}]).replace('"NUMBER"',number);
+}
+
+test("a numeric underflow cannot poison a sibling or a queued sender",async ({server, context, database}) => {
+  const dsn = dsnFor(await createProject(server,{cookie:await logIn(server,context)}),server);
+  const row = {timestamp:Date.now()/1000,trace_id:newId(),level:"info",body:"Sibling"};
+  const mixed = batch([row,{...row,body:"Bad",attributes:{a:{type:"double",value:"NUMBER"}}}]).replace('"NUMBER"','1e-99999');
+  expect.soft((await post(dsn,mixed)).status).toBe(200);
+  const holding = "from pg_stat_activity where datname=current_database() and application_name='hold_numeric' and wait_event='PgSleep'";
+  const holder = database.sql(`begin; set application_name='hold_numeric'; select pg_advisory_xact_lock(560,hashint8(id)) from organizations; select pg_sleep(40); rollback`).catch(()=>undefined);
+  const pending:Promise<Response>[] = [];
+  try {
+    await expect.poll(()=>database.sql(`select count(*) ${holding}`)).toBe("1");
+    pending.push(post(dsn,batch([row])),post(dsn,batch([row])));
+    await expect.poll(()=>database.sql("select count(*) from pg_stat_activity where datname=current_database() and wait_event='advisory'")).toBe("2");
+    for(let i=0;i<12;i++) pending.push(post(dsn,numericLog("Bad","1e-99999")),post(dsn,batch([{...row,body:`Other ${i}`}])));
+  } finally {
+    await database.sql(`select pg_terminate_backend(pid) ${holding}`);
+    await holder;
+  }
+  expect.soft((await Promise.all(pending)).map(r=>r.status)).toEqual(Array(26).fill(200));
+  expect(await database.sql("select count(*)||':'||count(distinct body) from logs where body<>'Bad'")).toBe("15:13");
+  expect(await database.sql("select accepted+invalid from log_usage")).toBe("28");
+});
+
+test("PostgreSQL stores every accepted SDK and legacy record across numeric and text boundaries",async ({server,context,database}) => {
+  const dsn = dsnFor(await createProject(server,{cookie:await logIn(server,context)}),server);
+  await database.sql(`update projects set privacy='{"scrubEmails":true,"dataScrubber":true,"dataScrubberDefaults":true}'`);
+  const numbers = ["1e-99999","0e999999999","0e-999999999","1e100000","1e-"+"9".repeat(200),"-1.7e308","5e-324","1.234","0","1.0e-5"];
+  const valid = {timestamp:Date.now()/1000,trace_id:newId(),level:"info",body:"safe"};
+  const items = numbers.flatMap((_,i)=>["NUMBER"+i,["NUMBER"+i]].map(value=>({...valid,attributes:{value:{type:"double",value}}})));
+  const invalid = [
+    {x:{type:"string",value:"\0"}}, {"x\0":{type:"string",value:"v"}}, {x:{type:"string",value:"v",unit:"m\0"}},
+    {x:{type:"string\0",value:"v"}}, {x:{type:"string",value:[["nested"]]}}, {x:{type:"integer",value:Array(300000).fill(0)}},
+    {"service.name":{type:"string",value:"x".repeat(3000)}},
+  ];
+  let data = batch([...items,...invalid.map(attributes=>({...valid,attributes})),{...valid,body:"a@example.com",attributes:{"service.name":{type:"string",value:"a@example.com"}}}]);
+  for (const [i,n] of numbers.entries()) data=data.replaceAll(`"NUMBER${i}"`,n);
+  const legacy = numbers.map(n=>`{"type":"otel_log"}\n{"timeUnixNano":"${Date.now()}000000","body":{"stringValue":"legacy"},"attributes":[{"key":"n","value":{"doubleValue":${n}}}]}\n`).join("");
+  const malformed = [
+    {key:"bad\0",value:{stringValue:"text"}}, {key:"name",value:{stringValue:"\0"}},
+    {key:"name",value:{stringValue:[["nested"]]}}, {key:"n",value:{doubleValue:Array(300000).fill(0)}},
+    {key:"n",value:{intValue:"9223372036854775808"}}, {key:"service.name",value:{stringValue:"a".repeat(3000)}},
+  ].map(attribute=>`{"type":"otel_log"}\n${JSON.stringify({timeUnixNano:`${Date.now()}000000`,body:{stringValue:"legacy"},attributes:[attribute]})}\n`).join("");
+  expect((await post(dsn,data+legacy+malformed)).status).toBe(200);
+  expect(await database.sql("select count(*) from logs where service='[email]' and body='[email]'")).toBe("1");
+  expect(await database.sql("select count(*) from logs")).toBe("16");
+  expect(await database.sql("select accepted||':'||invalid from log_usage")).toBe("16:28");
+});

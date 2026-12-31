@@ -6,6 +6,7 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"math/big"
+	"strconv"
 	"strings"
 	"time"
 
@@ -52,8 +53,21 @@ func scalar(kind string, v any) (int, bool) {
 			_, err := x.Int64()
 			return 8, err == nil
 		}
-		_, err := x.Float64()
-		return 8, kind == "double" && err == nil && len(x) < 128
+		// Float64 can silently underflow to zero. PostgreSQL reads the
+		// original decimal in jsonb, including its exponent even for zero.
+		if kind != "double" || len(x) > 128 {
+			return 0, false
+		}
+		mantissa := string(x)
+		if i := strings.IndexAny(mantissa, "eE"); i >= 0 {
+			exponent, err := strconv.ParseInt(mantissa[i+1:], 10, 16)
+			if err != nil || exponent < -512 || exponent > 512 {
+				return 0, false
+			}
+			mantissa = mantissa[:i]
+		}
+		value, err := x.Float64()
+		return 8, err == nil && (value != 0 || strings.Trim(mantissa, "-0.") == "")
 	}
 	return 0, false
 }
@@ -93,7 +107,7 @@ func Parse(data []byte, settings privacy.Settings) (Record, bool) {
 	var input wireRecord
 	d := json.NewDecoder(bytes.NewReader(data))
 	d.UseNumber()
-	if !json.Valid(data) || d.Decode(&input) != nil || input.Body == nil || strings.ContainsRune(*input.Body, 0) || !identifier(input.Trace, 32) || input.Span != "" && !identifier(input.Span, 16) {
+	if !validRecord(data) || d.Decode(&input) != nil || input.Body == nil || strings.ContainsRune(*input.Body, 0) || !identifier(input.Trace, 32) || input.Span != "" && !identifier(input.Span, 16) {
 		return Record{}, false
 	}
 	ns, ok := timestamp(input.Timestamp)
@@ -171,8 +185,13 @@ func (input wireRecord) record(ns int64, settings privacy.Settings) (Record, boo
 	r.Service = text("sentry.service", "service.name")
 	r.Environment = text("sentry.environment", "deployment.environment.name")
 	r.Host = text("host.name")
-	r.Attributes, _ = json.Marshal(attrs)
-	return r, true
+	// Keep promoted values within a PostgreSQL B-tree entry, after scrubbing.
+	if len(r.Service)+len(r.Environment) > 2000 || strings.ContainsRune(r.Body, 0) {
+		return Record{}, false
+	}
+	var err error
+	r.Attributes, err = json.Marshal(attrs)
+	return r, err == nil
 }
 
 // Matches applies the project filter to individual fields, including array elements.
@@ -197,4 +216,33 @@ func (r Record) Matches(match func(string) bool) bool {
 		}
 	}
 	return false
+}
+
+// Bound expansion before decoding an array of tiny values into interfaces.
+// Count structural delimiters only: a long string is still a single value.
+func validRecord(data []byte) bool {
+	if !json.Valid(data) {
+		return false
+	}
+	const limit = 65536
+	if len(data) <= limit {
+		return true
+	}
+	count := 0
+	for i := 0; i < len(data); i++ {
+		switch data[i] {
+		case '"':
+			for i++; i < len(data) && data[i] != '"'; i++ {
+				if data[i] == '\\' {
+					i++
+				}
+			}
+		case ',', '{', '[':
+			count++
+			if count > limit {
+				return false
+			}
+		}
+	}
+	return true
 }

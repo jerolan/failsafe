@@ -26,6 +26,8 @@ func TestRecord(t *testing.T) {
 
 func FuzzRecord(f *testing.F) {
 	f.Add([]byte(sdk))
+	f.Add([]byte(strings.Replace(sdk, `"integer","value":9223372036854775807`, `"double","value":1e-99999`, 1)))
+	f.Add([]byte(`{"timeUnixNano":"123","body":{"stringValue":"Hello"},"attributes":[{"key":"count","value":{"doubleValue":0e-99999}}]}`))
 	f.Add([]byte(`{"timeUnixNano":"123","body":{"stringValue":"Hello"}}`))
 	f.Fuzz(func(t *testing.T, data []byte) {
 		r, ok := logs.Parse(data, privacy.Settings{ScrubEmails: true})

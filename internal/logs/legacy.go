@@ -15,7 +15,7 @@ func Legacy(data []byte, settings privacy.Settings) (Record, bool) {
 	var fields map[string]any
 	d := json.NewDecoder(bytes.NewReader(data))
 	d.UseNumber()
-	if !json.Valid(data) || d.Decode(&fields) != nil {
+	if !validRecord(data) || d.Decode(&fields) != nil {
 		return Record{}, false
 	}
 	get := func(names ...string) string {
