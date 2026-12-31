@@ -93,3 +93,45 @@ test("Relay precedence, named events and nanosecond times",async ({server,contex
   expect(await database.sql(`select concat_ws(':',body,service,environment,host,severity,event_ns,replace(trace::text,'-',''),span,attributes->'event.name'->>'value',attributes->'instrumentation.name'->>'value',attributes->'instrumentation.version'->>'value',attributes->'instrumentation.region'->>'value',attributes->'resource.service.name'->>'value',attributes->'sentry.platform'->>'value') from logs where body='OK'`)).toBe(`OK:card:test:abc:18:${timeUnixNano}:${traceId.toLowerCase()}:0123456789abcdef:payment:checkout:2:north:basket:node`);
   expect(await database.sql("select concat_ws(':',service,severity,event_ns,trace is not null) from logs where body='' ")).toBe(`basket:13:${observedTimeUnixNano}:t`);
 });
+
+test("JSON nonfinite doubles survive and invalid metadata affects only its own records", async ({server, context, database}) => {
+  const {origin,username} = new URL(dsnFor(await createProject(server,{cookie:await logIn(server,context)}),server));
+  const attrs = (value:unknown,key="ratio") => ({attributes:[{key,value}]});
+  const resourceLogs = [
+    {resource:attrs({stringValue:"bad"},"key\0"),scopeLogs:[{logRecords:[{},{}]}]},
+    {resource:attrs({doubleValue:"NaN"}),scopeLogs:[
+      {scope:attrs({intValue:"9223372036854775808"}),logRecords:[{}]},
+      {scope:attrs({stringValue:"INVALID"}),logRecords:[{}]},
+      {scope:attrs({doubleValue:"Infinity"}),logRecords:[attrs({doubleValue:"-Infinity"})]},
+    ]},
+  ];
+  const body = Buffer.from(JSON.stringify({resourceLogs}));
+  body[body.indexOf("INVALID")] = 0xff;
+  const r = await fetch(`${origin}/v1/logs?sentry_key=${username}`,{method:"POST",headers:json,body});
+  expect(r.status).toBe(200);
+  expect(await r.json()).toMatchObject({partialSuccess:{rejectedLogRecords:"4"}});
+  expect(await database.sql(`select concat_ws(':',attributes->'resource.ratio'->>'value',attributes->'instrumentation.ratio'->>'value',attributes->'ratio'->>'value') from logs`)).toBe("NaN:Infinity:-Infinity");
+  expect(await database.sql("select accepted||':'||invalid from log_usage")).toBe("1:4");
+});
+
+test("protobuf isolates invalid resource and scope attributes and preserves infinities", async ({server, context, database}) => {
+  const {origin,username} = new URL(dsnFor(await createProject(server,{cookie:await logIn(server,context)}),server));
+  // All fixture messages fit a single length byte.
+  const field = (id:number,...data:Buffer[]) => {
+    const bytes = Buffer.concat(data);
+    expect(bytes.length).toBeLessThan(128);
+    return Buffer.concat([Buffer.from([id*8+2,bytes.length]),bytes]);
+  };
+  const pair = (value:Buffer,key="n") => Buffer.concat([field(1,Buffer.from(key)),field(2,value)]);
+  const group = (attribute:Buffer) => field(1,field(1,field(1,attribute)),field(2,field(2)));
+  const scope = (attribute:Buffer) => field(2,field(1,field(3,attribute)),field(2));
+  const bad = pair(field(1,Buffer.from([255])));
+  const overflow = pair(Buffer.from([24,...Array(9).fill(255),2]));
+  const infinity = (sign:number) => pair(Buffer.from([33,0,0,0,0,0,0,240,sign]));
+  const body = Buffer.concat([group(bad),group(pair(field(1),"\0")),group(overflow),group(infinity(127)),field(1,scope(bad),scope(overflow),scope(infinity(255)))]);
+  const r = await fetch(`${origin}/v1/logs?sentry_key=${username}`,{method:"POST",headers:{"Content-Type":"application/x-protobuf"},body});
+  expect(r.status).toBe(200);
+  expect(Buffer.from(await r.arrayBuffer()).subarray(2,5)).toEqual(Buffer.from([8,5,18]));
+  expect(await database.sql("select accepted||':'||invalid from log_usage")).toBe("2:5");
+  expect(await database.sql(`select coalesce(attributes->'resource.n',attributes->'instrumentation.n')->>'value' from logs order by id`)).toBe("Infinity\n-Infinity");
+});

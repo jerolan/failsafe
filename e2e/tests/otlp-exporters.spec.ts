@@ -4,8 +4,8 @@ import { join } from "node:path";
 import { built } from "../sdks.ts";
 import { createProject, docker, dsnFor, expect, logIn, test, until } from "../harness.ts";
 
-function python(endpoint:string, key:string, body:string) {
-  const child = spawn(join(built,"otel/bin/python"),["sdks/python/otlp.py",endpoint,key,body]);
+function python(endpoint:string, key:string, body:string, ...options:string[]) {
+  const child = spawn(join(built,"otel/bin/python"),["sdks/python/otlp.py",endpoint,key,body,...options]);
   let output = "";
   child.stderr.on("data",chunk=>output+=chunk);
   return {output:()=>output, finished:once(child,"close").then(([code])=>expect(code,output).toBe(0))};
@@ -63,4 +63,11 @@ test("Read Python and Collector exports together after quota backoff",async ({se
   } finally {
     await docker("rm","-f",name);
   }
+});
+
+test("Python keeps NaN on the resource and the log", async ({server, context, database}) => {
+  const {origin, username} = new URL(dsnFor(await createProject(server, {cookie:await logIn(server,context)}), server));
+  const sender = python(`${origin}/v1/logs`, username, "Missing ratio", "nan");
+  await sender.finished;
+  expect(await database.sql(`select concat_ws(':',body,attributes->'resource.ratio'->>'value',attributes->'ratio'->>'value') from logs`), sender.output()).toBe("Missing ratio:NaN:NaN");
 });

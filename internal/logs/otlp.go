@@ -26,13 +26,24 @@ var (
 // LogRecords are elements of arrays at depth six in ExportLogsServiceRequest.
 func jsonExport(data []byte) (map[string]any, error) {
 	depth, tokens, records := 0, 0, 0
+	var repaired []byte
+	start := 0
 	for i := 0; i < len(data); i++ {
 		switch data[i] {
 		case '"':
+			quote := i
 			for i++; i < len(data) && data[i] != '"'; i++ {
 				if data[i] == '\\' {
 					i++
 				}
+			}
+			// encoding/json silently repairs invalid UTF-8. Replace the
+			// entire bad string with one forbidden scalar, so only records
+			// inheriting this value are rejected, without expanding each byte.
+			if i < len(data) && !utf8.Valid(data[quote:i]) {
+				repaired = append(repaired, data[start:quote]...)
+				repaired = append(repaired, `"\u0000"`...)
+				start = i + 1
 			}
 		case '[', '{':
 			depth++
@@ -52,10 +63,16 @@ func jsonExport(data []byte) (map[string]any, error) {
 			return nil, ErrExportSize
 		}
 	}
+	if !json.Valid(data) {
+		return nil, errExport
+	}
+	if repaired != nil {
+		data = append(repaired, data[start:]...)
+	}
 	var root map[string]any
 	d := json.NewDecoder(bytes.NewReader(data))
 	d.UseNumber()
-	if !utf8.Valid(data) || !json.Valid(data) || d.Decode(&root) != nil || root == nil {
+	if d.Decode(&root) != nil || root == nil {
 		return nil, errExport
 	}
 	return root, nil
@@ -209,6 +226,19 @@ func anyValue(raw any, settings privacy.Settings) (attribute, bool) {
 	for key, v := range fields {
 		var next attribute
 		switch key {
+		case "doubleValue":
+			// Relay can carry nonfinite doubles through its protobuf store.
+			// PostgreSQL JSONB needs the proto3 text spelling instead.
+			switch v {
+			case "NaN", "Infinity", "-Infinity":
+				next = stringAttr(v.(string))
+			default:
+				number, ok := v.(json.Number)
+				if !ok {
+					return attribute{}, false
+				}
+				next = attribute{Type: "double", Value: number}
+			}
 		case "bytesValue":
 			b, ok := v.([]byte)
 			if !ok {
@@ -230,7 +260,7 @@ func anyValue(raw any, settings privacy.Settings) (attribute, bool) {
 				return attribute{}, false
 			}
 		default:
-			if key != "intValue" && key != "doubleValue" && key != "boolValue" && key != "stringValue" {
+			if key != "intValue" && key != "boolValue" && key != "stringValue" {
 				continue
 			}
 			if _, array := v.([]any); array {

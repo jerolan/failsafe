@@ -55,6 +55,10 @@ A Sentry header is `X-Sentry-Auth: Sentry sentry_key=<public-key>` or the same v
 
 The [Relay conversion](https://github.com/getsentry/relay/blob/2fade7c98223a2dfd1b3fee6d0a173f917a59fa3/relay-otel/src/logs.rs) groups severity numbers 1–24 into six levels of four each. Failsafe keeps the number within the level. Other numbers use severity text, defaulting to info. Time uses positive signed 64-bit event nanoseconds, then observed nanoseconds, then receipt time. The SDK clock and retention rules above apply. Missing or unusable trace IDs receive random IDs; those links have no corresponding spans.
 
+[Relay stores doubles in protobuf](https://github.com/getsentry/relay/blob/2fade7c98223a2dfd1b3fee6d0a173f917a59fa3/relay-server/src/processing/utils/store.rs#L153-L158). PostgreSQL JSONB cannot store nonfinite numbers, so Failsafe preserves `NaN`, `Infinity` and `-Infinity` as strings for both encodings. This also accepts proto3 JSON spellings that Relay's pinned `opentelemetry-proto` 0.33.1 reader expects as numeric `doubleValue` fields.
+
+An invalid resource or scope attribute (for example, an overflowing integer or a key containing NUL) rejects only records that inherit it. The response counts those records in `partialSuccess`.
+
 Look for `resource.*`, `instrumentation.*`, `event.name` and `sentry.origin` (`auto.otlp.logs`). Resource `service.name`, `deployment.environment.name` and `host.name` also populate service, environment and host. Record attributes win on collisions. Flat homogeneous arrays keep their types. Mixed arrays and key-value lists become JSON strings. Nested compound elements are skipped.
 
 Keep both compressed and expanded requests within 12 MiB, with up to 10,000 records, 24 nesting levels, 65,536 protobuf fields or JSON structural tokens (opening braces, opening brackets and commas), and 16 MiB of estimated repeated metadata. Split exports that receive 413.

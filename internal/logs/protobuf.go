@@ -98,10 +98,17 @@ func (p *protoBudget) decode(data []byte, kind string, depth int) (map[string]an
 			want, v = 1, strconv.FormatUint(num, 10)
 		case "double":
 			value := math.Float64frombits(num)
-			if math.IsNaN(value) || math.IsInf(value, 0) {
-				return nil, errExport
+			want = 1
+			switch {
+			case math.IsNaN(value):
+				v = "NaN"
+			case math.IsInf(value, 1):
+				v = "Infinity"
+			case math.IsInf(value, -1):
+				v = "-Infinity"
+			default:
+				v = json.Number(strconv.FormatFloat(value, 'g', -1, 64))
 			}
-			want, v = 1, json.Number(strconv.FormatFloat(value, 'g', -1, 64))
 		case "int":
 			want, v = 0, json.Number(strconv.FormatInt(int64(num), 10))
 		case "bool":
@@ -117,11 +124,15 @@ func (p *protoBudget) decode(data []byte, kind string, depth int) (map[string]an
 			v = raw
 		default:
 			child, err := p.decode(raw, field.kind, depth+1)
-			if err == ErrExportSize || err != nil && field.kind != "record" {
-				return nil, err
-			}
-			if err == nil {
+			// A length-delimited child has a known end even if a value
+			// inside it is invalid. Preserve its position for rejection.
+			switch {
+			case err == nil:
 				v = child
+			case err == errExport && (field.kind == "record" || field.kind == "resource" || field.kind == "scope"):
+				v = errExport
+			default:
+				return nil, err
 			}
 		}
 		if want != wire {
