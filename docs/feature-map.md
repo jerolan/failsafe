@@ -99,7 +99,7 @@ The current behavior of Sentry decides how each feature behaves. Where it differ
 | Receive logs from Sentry SDKs | published | [logs](../e2e/tests/logs.spec.ts), [accessibility](../e2e/tests/accessibility.spec.ts), [isolation](../e2e/tests/organization-isolation.spec.ts), [deletion](../e2e/tests/deletion.spec.ts), [reference](../e2e/tests/reference.spec.ts) |
 | Receive OpenTelemetry data | published | [OTLP](../e2e/tests/otlp.spec.ts), [official exporters](../e2e/tests/otlp-exporters.spec.ts), [reference](../e2e/tests/reference.spec.ts) |
 | Search and filter logs, also by resource | published | [logs](../e2e/tests/logs.spec.ts), [accessibility](../e2e/tests/accessibility.spec.ts), [isolation](../e2e/tests/organization-isolation.spec.ts), [reference](../e2e/tests/reference.spec.ts) |
-| Log volume chart | pending | |
+| Log volume chart | published | [volume](../e2e/tests/log-volume.spec.ts), [logs](../e2e/tests/logs.spec.ts), [accessibility](../e2e/tests/accessibility.spec.ts), [isolation](../e2e/tests/organization-isolation.spec.ts), [reference](../e2e/tests/reference.spec.ts) |
 
 ## 6. Uptime
 
