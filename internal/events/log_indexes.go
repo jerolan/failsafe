@@ -2,8 +2,10 @@ package events
 
 import (
 	"context"
+	"errors"
 
 	"github.com/jackc/pgx/v5"
+	"github.com/jackc/pgx/v5/pgconn"
 
 	"github.com/jerolan/failsafe/internal/schedule"
 )
@@ -42,6 +44,11 @@ func IndexLogs(ctx context.Context, db schedule.DB) error {
 			expression = "body gin_trgm_ops"
 		}
 		if _, err := db.Exec(ctx, "create index concurrently "+name+" on "+b.Table+" using gin ("+expression+")"); err != nil {
+			// Retention may have dropped this leaf since the inventory query.
+			var pgErr *pgconn.PgError
+			if errors.As(err, &pgErr) && pgErr.Code == "42P01" {
+				continue
+			}
 			return err
 		}
 	}

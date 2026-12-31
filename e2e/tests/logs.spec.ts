@@ -417,3 +417,58 @@ test("replicas index only closed days and retain late writes",async ({server,dat
   const r = await fetch(`${server.url}/internal/logs?query=late`,{headers:session});
   expect(await r.json()).toMatchObject([{body:"late arrival"}]);
 });
+
+for (const expire of [false,true]) test(expire ? "retention races a concurrent log index" : "SIGKILL leaves an invalid log index and two replicas repair it", async ({server,database})=>{
+  const session = await setUp(server);
+  const dsn = dsnFor(await createProject(server,session),server);
+  const record = {timestamp:Date.now()/1000,trace_id:newId(),level:"info",body:"search during build"};
+  expect((await post(dsn,batch([record]))).ok).toBe(true);
+  await server.kill();
+  const table = await database.sql(`select 'logs_'||to_char((now() at time zone 'UTC')::date-3,'YYYYMMDD')`);
+  await database.sql(`alter database ${database.name} set client_connection_check_interval='50ms';
+    do $$ declare d date := (now() at time zone 'UTC')::date-3; begin
+      execute format('create table ${table} partition of logs for values from (%L) to (%L)',d,d+1);
+      update logs set day=d;
+    end $$`);
+  const holding = `from pg_stat_activity where datname=current_database() and application_name='log_writer' and wait_event='PgSleep'`;
+  const blocker = database.sql(`begin;set application_name='log_writer';lock table ${table} in row exclusive mode;select pg_sleep(55);rollback`).catch(()=>undefined);
+  const release = async()=>{
+    await database.sql(`select pg_terminate_backend(pid) ${holding}`);
+    await blocker;
+  };
+  const indexes = () => database.sql(`select count(*)||':'||count(*) filter(where indisvalid) from pg_index join pg_class on pg_class.oid=indexrelid join pg_am on pg_am.oid=relam where indrelid=to_regclass('${table}') and amname='gin'`);
+  const read = async (app:Server) => {
+    const r = await fetch(`${app.url}/internal/logs?query=during`,{headers:session});
+    expect(r.status).toBe(200);
+    return r.json();
+  };
+  try {
+    await expect.poll(()=>database.sql(`select count(*) ${holding}`)).toBe("1");
+    await server.restart();
+    const building = () => database.sql(`select count(*) from pg_stat_progress_create_index where datname=current_database() and relid=to_regclass('${table}') and command='CREATE INDEX CONCURRENTLY' and phase='waiting for writers before build'`);
+    await expect.poll(building).toBe("1");
+    expect(await indexes()).toBe("1:0");
+    expect(await read(server)).toMatchObject([{body:record.body}]);
+    if (expire) {
+      // Release the writer exactly when the retention worker queues behind the build.
+      const dropping = database.sql(`do $$ begin loop
+        exit when exists(select from pg_locks where database=(select oid from pg_database where datname=current_database()) and relation=to_regclass('${table}') and mode='AccessExclusiveLock' and not granted);
+        if clock_timestamp()-statement_timestamp()>interval '15 seconds' then raise exception 'no retention waiter'; end if;
+        perform pg_sleep(0.01);
+      end loop; perform pg_terminate_backend(pid) ${holding}; end $$`);
+      await Promise.all([dropping,Server.start(database,{env:{LOGS_RETENTION_DAYS:"2"}})]);
+      await expect.poll(()=>database.sql(`select to_regclass('${table}') is null`)).toBe("t");
+      expect(await read(server)).toEqual([]);
+      expect(await indexes()).toBe("0:0");
+    } else {
+      await server.kill();
+      await expect.poll(building).toBe("0");
+      expect(await indexes()).toBe("1:0");
+      const [,other] = await Promise.all([server.restart(),Server.start(database)]);
+      expect(await read(other)).toMatchObject([{body:record.body}]);
+      await release();
+      await expect.poll(indexes).toBe("2:2");
+      expect(await read(server)).toMatchObject([{body:record.body}]);
+    }
+  } finally { await release(); }
+});
