@@ -149,3 +149,48 @@ test("volume sees late commits inside fixed bounds and excludes newer events",as
   expect(volume.points).toMatchObject([{level:2,count:1}]);
   expect((await list()).items).toMatchObject([{body:"Arrival -1"}]);
 });
+
+test("the list continues while projects load and volume waits for a free slot",async({server,page,context})=>{
+  await logIn(server,context);
+  let release!:()=>void;
+  const gate=new Promise<void>(r=>release=r);
+  await page.route("**/internal/projects",async route=>{await gate;await route.continue()});
+  const requests:string[]=[];
+  page.on("request",r=>{if(r.url().includes("/internal/logs"))requests.push(new URL(r.url()).pathname)});
+  try {
+    await page.goto(server.url+"/organizations/acme/logs?query=missing&start=now-7d");
+    await expect(page.getByText("No matching logs")).toBeVisible();
+    expect(requests).toEqual(Array(7).fill("/internal/logs"));
+  }finally{release()}
+  await expect(page.getByText("0 logs total")).toBeVisible();
+});
+
+test("custom UTC interval fits the filter and preserves exact bounds",async({server,context,page})=>{
+  await logIn(server,context);
+  const start="2026-12-24T23:00:00.123456789Z",end="2026-12-25T00:00:00.987654321Z";
+  await page.goto(server.url+"/organizations/acme/logs?"+new URLSearchParams({start,end}));
+  const interval=page.locator("select[name=start]");
+  for(const width of [1200,360]){
+    await page.setViewportSize({width,height:850});
+    await expect(interval).toBeVisible();
+    const dimensions=await interval.evaluate(el=>{
+      const style=getComputedStyle(el);
+      const ctx=document.createElement("canvas").getContext("2d")!;
+      ctx.font=`${style.fontWeight} ${style.fontSize} ${style.fontFamily}`;
+      const label=(el as HTMLSelectElement).selectedOptions[0]!.text;
+      return {label,text:Math.ceil(ctx.measureText(label).width),control:el.clientWidth,available:el.clientWidth-parseFloat(style.paddingLeft)-28};
+    });
+    console.log("interval",width,JSON.stringify(dimensions));
+    await page.getByRole("search").screenshot({path:`../.tmp/evidence/563/interval-${width}.png`});
+    expect.soft(dimensions.text).toBeLessThanOrEqual(dimensions.available);
+    expect.soft(dimensions.label).toBe("To 2026-12-25");
+    await expect.soft(page.getByText("24 Dec 2026, 23:00:00 to 25 Dec 2026, 00:00:00 UTC")).toBeVisible({timeout:2000});
+    expect(await page.evaluate(()=>document.documentElement.scrollWidth)).toBeLessThanOrEqual(width);
+  }
+  await page.getByLabel("Search logs").fill("paid");
+  await page.getByRole("button",{name:"Apply"}).click();
+  await expect(page).toHaveURL(/query=paid/);
+  const q=new URL(page.url()).searchParams;
+  expect(q.get("start")).toBe(start);
+  expect(q.get("end")).toBe(end);
+});
