@@ -82,6 +82,8 @@ function decisions() {
   add("GET", org + "/logs", { query: "?project={projectID}", empty: "array" });
   add("GET", org + "/logs/{log}");
   add("GET", org + "/logs/resources", { empty: "array" });
+  add("GET", org + "/logs/stats", { query: "?project={projectID}", empty: "series" });
+  add("GET", "/internal/logs/stats", { query: "?project={slug}", empty: "points" });
   add("GET", "/internal/performance", { query: "?project={slug}", empty: "array" });
   add("GET", org + "/transaction-groups", { query: "?project={projectID}", empty: "array" });
   add("GET", org + "/transaction-groups/{group}");
