@@ -510,7 +510,7 @@ test("a log cursor exposes no sequence watermark and keeps the first interval",a
 test("log read limits, partial links and nanosecond date bounds",async ({server})=>{
   const session=await setUp(server);
   const token=await createToken(server,session,["event:read"]);
-  for(const path of ["/internal/logs","/api/0/organizations/acme/logs/","/api/0/organizations/acme/logs/resources/"]){
+  for(const path of ["/internal/logs","/api/0/organizations/acme/logs/","/api/0/organizations/acme/logs/resources/","/internal/logs/stats","/api/0/organizations/acme/logs/stats/"]){
     const headers=path.startsWith("/internal")?session:{Authorization:`Bearer ${token}`};
     const get=(q:string)=>fetch(server.url+path+"?"+q,{headers});
     for(const key of ["query","service","level","project","cursor","host","traceId","environment","resource_type"]){
@@ -520,6 +520,12 @@ test("log read limits, partial links and nanosecond date bounds",async ({server}
     expect.soft((await get("start=1600-01-01&end=2400-01-01")).status).toBe(400);
     const r=await get('start=now-30d&query=XZ&'+"level=info&".repeat(100));
     expect(r.status).toBe(200);
+    if(path.includes("/stats")){
+      const data=await r.json();
+      if(path.startsWith("/internal"))expect(data.next).toBeTruthy();
+      else expect(data).toEqual({intervals:[],series:[]});
+      continue;
+    }
     expect.soft(r.headers.get("link")).toContain('rel="next"; results="true"');
     expect.soft(r.headers.get("x-hits-scope")).toBe("slice");
   }
@@ -637,7 +643,7 @@ test("log read budgets end lock waits and return an explicit error",async({serve
   const hold=database.sql(`begin; set application_name='hold_search'; lock only logs in access exclusive mode;select pg_sleep(30);rollback`).catch(()=>undefined);
   try {
     await expect.poll(()=>database.sql(`select count(*) ${holding}`)).toBe("1");
-    for(const path of ["/internal/logs","/api/0/organizations/acme/logs/","/api/0/organizations/acme/logs/resources/"]){
+    for(const path of ["/internal/logs","/api/0/organizations/acme/logs/","/api/0/organizations/acme/logs/resources/","/internal/logs/stats","/api/0/organizations/acme/logs/stats/"]){
       const r=await fetch(server.url+path,{headers:path.startsWith("/internal")?session:{Authorization:`Bearer ${token}`}});
       expect(r.status).toBe(503);
       expect((await r.json()).detail).toContain("timed out");

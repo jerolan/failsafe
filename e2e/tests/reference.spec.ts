@@ -515,3 +515,26 @@ test("GlitchTip log list, detail and resources", async ({server,context}) => {
   expect(next[0].id).not.toBe(row.id);
   expect(await (await call("resources/?resource_type=service")).json()).toMatchObject([{type:"service",name:"checkout"}]);
 });
+
+// GlitchTip stores 256 hash buckets per resource and filters whole hours.
+// Failsafe matches names and event bounds exactly, including partial hours.
+// A timeout returns 503 instead of an incomplete series.
+test("GlitchTip log statistics return observed UTC hours and zero-fill levels",async({server,context})=>{
+  const session={cookie:await logIn(server,context)};
+  const project=await createProject(server,session);
+  const token=await createToken(server,session,["event:read"]);
+  const hour=Math.floor(Date.now()/3600000)*3600;
+  const items=[0,2,2].map((age,i)=>({timestamp:hour-age*3600,level:i?"warn":"info",trace_id:newId(),body:"Paid",attributes:{"sentry.service":{type:"string",value:"checkout"},"sentry.environment":{type:"string",value:"prod"}}}));
+  expect((await post(dsnFor(project,server),`{}\n{"type":"log","item_count":3,"content_type":"application/vnd.sentry.items.log+json"}\n${JSON.stringify({items})}\n`)).ok).toBe(true);
+  const stats=async(query:string)=>{
+    const r=await fetch(`${server.url}/api/0/organizations/acme/logs/stats/?${query}`,{headers:{Authorization:`Bearer ${token}`}});
+    expect(r.status).toBe(200);
+    return r.json();
+  };
+  const data=await stats(`project=999&project=${new URL(project.dsn).pathname.split("/").pop()}&level=warning&level=INFO&service=other&service=checkout&environment=dev&environment=prod`);
+  expect(data.intervals.map(Date.parse)).toEqual([(hour-7200)*1000,hour*1000]);
+  expect(data.series).toEqual([{name:"info",data:[0,1]},{name:"warn",data:[2,0]}]);
+  expect(await stats("service=missing")).toEqual({intervals:[],series:[]});
+  expect((await stats("level=INFO")).series).toEqual([{name:"info",data:[1]}]);
+  expect(await stats("project=999")).toEqual({intervals:[],series:[]});
+});

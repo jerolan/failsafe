@@ -77,6 +77,7 @@ func (s *Service) Register(mux httpapi.Registrar) {
 	mux.Handle("GET /internal/performance/{slug}/{transaction}", httpapi.Handler(s.waterfall))
 	mux.Handle("GET /internal/performance/findings", httpapi.Handler(s.findings))
 	mux.Handle("GET /internal/logs", httpapi.Handler(s.logs))
+	mux.Handle("GET /internal/logs/stats", httpapi.Handler(s.logStats))
 	mux.Handle("GET /internal/performance", httpapi.Handler(s.performance))
 	mux.Handle("GET /internal/usage", httpapi.Handler(s.usage))
 	mux.Handle("PUT /internal/issues", identity.Scoped(identity.WriteEvents, s.bulk))

@@ -4,19 +4,22 @@ import { Link, useSearchParams, useParams } from "react-router";
 import { api, projectsQuery } from "../api";
 import { Empty, ErrorMessage } from "../components/feedback";
 import { useTitle } from "../title";
+import { LogVolume } from "./LogVolume";
 import "./Logs.css";
 
 const levels = ["trace", "debug", "info", "warn", "error", "fatal"];
 type Row = {cursor:string; project:string; time:string; trace:string; body:string; severity:number; service:string; environment:string; host:string; spanID:string; fields:Record<string,{value:string;type:string;unit?:string}>};
-type Page = {items:Row[]; next:string; more:boolean; from:string; until:string};
+type Page = {start:string; items:Row[]; next:string; more:boolean; from:string; until:string};
 
 export function Logs() {
   useTitle("Logs");
   const [params, setParams] = useSearchParams();
-  const projects = useQuery(projectsQuery);
+  const projects = useQuery({...projectsQuery, refetchOnWindowFocus:false});
   const start = params.get("start") ?? "now-7d";
   const end = params.get("end");
   const custom = end !== null || !["now-1h","now-24h","now-7d","now-14d","now-30d"].includes(start);
+  const boundary = Date.parse(end ?? start);
+  const compact = Number.isFinite(boundary) ? `${end ? "To" : "From"} ${new Date(boundary).toISOString().slice(0,10)}` : "Custom";
   return <>
     <div className="page-header"><h1>Logs</h1></div>
     <form role="search" className="filters performance" key={params.toString()} onSubmit={e => {
@@ -44,13 +47,14 @@ export function Logs() {
         <option value="">All levels</option>
         {levels.map(level => <option key={level} value={level}>{level.toUpperCase()}</option>)}
       </select></label>
-      <label>Interval<select name="start" defaultValue={custom ? "custom" : start}>
-        {custom && <option value="custom">{start} to {end ?? "now"}</option>}
+      <label className="log-interval">Interval<select name="start" aria-describedby={custom ? "log-range" : undefined} defaultValue={custom ? "custom" : start}>
+        {custom && <option value="custom">{compact}</option>}
         <option value="now-1h">Last hour</option><option value="now-24h">Last 24 hours</option>
         <option value="now-7d">Last 7 days</option><option value="now-14d">Last 14 days</option><option value="now-30d">Last 30 days</option>
       </select></label>
       <button className="primary">Apply</button>
       {!!params.size && <Link to="/logs">Clear filters</Link>}
+      {custom && <p id="log-range">{displayBound(start)} to {displayBound(end ?? "now")} UTC</p>}
     </form>
     <p id="log-help">Search messages by case-sensitive text or combine filters: <code>message:*paid* region:[west,east] !status:failed amount:&gt;=10</code>.</p>
     {projects.isError && <ErrorMessage error={projects.error} onRetry={() => projects.refetch()} />}
@@ -62,6 +66,11 @@ const pageSize = 50;
 const utc = new Intl.DateTimeFormat("en-GB", {
   timeZone:"UTC", day:"numeric", month:"short", year:"numeric", hour:"2-digit", minute:"2-digit", second:"2-digit",
 });
+
+function displayBound(value:string) {
+  const date = Date.parse(value);
+  return Number.isFinite(date) ? utc.format(date) : value;
+}
 
 export function LogList({query, embedded = false}: {query:string; embedded?:boolean}) {
   return <LogResults key={query} query={query} embedded={embedded} />;
@@ -105,11 +114,14 @@ function LogResults({query, embedded}: {query:string; embedded:boolean}) {
     if (running && !isFetching) void fetchNextPage({cancelRefetch:false});
   }, [running,isFetching,last,fetchNextPage]);
 
-  if (!rows.length && complete) return embedded ? <p>No logs for this trace.</p> : <Empty title={query ? "No matching logs" : "No logs yet"}>
+  const first = data?.pages[0];
+  const volume = !embedded && first && <LogVolume query={query} start={first.start} end={first.until} />;
+  if (!rows.length && complete) return embedded ? <p>No logs for this trace.</p> : <>{volume}<Empty title={query ? "No matching logs" : "No logs yet"}>
     {query ? <Link to="/logs">Clear filters</Link> : <p>Enable logs in your Sentry SDK and send a message with your project DSN.</p>}
-  </Empty>;
+  </Empty></>;
   const found = `${rows.length} ${rows.length === 1 ? "log" : "logs"} found.`;
   return <>
+    {volume}
     <div className="log-progress">
       <span role="status">{running ? "Searching logs…" : pause === "deadline" ? "Search paused. More time is needed." : pause ? "Search stopped." : complete ? "Search complete." : "Search incomplete."}</span>
       {last && <span>Searched {utc.format(new Date(last.from))} to {utc.format(new Date(last.until))} UTC. {found}</span>}

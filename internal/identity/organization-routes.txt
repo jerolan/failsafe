@@ -39,6 +39,7 @@ allow GET /api/0/organizations/{org}/issues
 allow GET /api/0/organizations/{org}/logs
 allow GET /api/0/organizations/{org}/logs/{log}
 allow GET /api/0/organizations/{org}/logs/resources
+allow GET /api/0/organizations/{org}/logs/stats
 allow PUT /api/0/organizations/{org}/issues
 allow DELETE /api/0/organizations/{org}/issues/{issue}
 allow GET /api/0/organizations/{org}/issues/{issue}
@@ -199,6 +200,7 @@ deny POST /internal/organizations
 deny POST /internal/passkey
 deny POST /internal/passkey/start
 allow GET /internal/logs
+allow GET /internal/logs/stats
 allow GET /internal/performance
 allow GET /internal/performance/findings
 allow GET /internal/traces/{trace}
