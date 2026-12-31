@@ -24,3 +24,7 @@ Use a bearer token with `org:read` for GET or `project:write` for changes. Route
 ```
 
 `e2e/reference/monitors.json` records stable fields from the GlitchTip 7.0.0 capture. Failsafe rejects unavailable project IDs instead of silently creating an organization-wide monitor. Validation uses HTTP 400. The default failure threshold is three (GlitchTip: one). An omitted or null expected status accepts 2xx. Responses add `recoveryThreshold`, `detail` and `isChange`; an unknown result has null `isUp`. List pages default to 50 monitors. Use `limit` from 1 to 100 and follow the `previous` and `next` links marked `results="true"` in the `Link` header. Cursors carry the sort value and ID. Changing sort starts a new traversal. Access is checked again on every page.
+
+## Dispatch measurement
+
+`MEASURE_MONITORS=1 npx playwright test --project=all --no-deps monitor-capacity.spec.ts` from `e2e/` runs two replicas with ten local targets per interval. It measures receiver arrival minus the scheduled time, including startup of each check. The first slot runs immediately. In the 2026-12-31 run, all 20 minute checks arrived (p95 lag 83 ms, maximum 84 ms), as did all 130 five-second checks (p95 56 ms, maximum 57 ms). All 61 concurrent event requests succeeded; the slowest took 26 ms. This short run used a local receiver and about one event per second. It gives no upper bound for a busy installation or slow remote services.

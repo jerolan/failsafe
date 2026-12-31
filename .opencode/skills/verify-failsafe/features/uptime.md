@@ -8,3 +8,5 @@ Use a disposable instance. Leave private access off. Run `instance.sh setup` onc
 4. Try to save `http://127.0.0.1:8000/healthz`. Expect a private-address warning.
 
 For successful checks, run `cd e2e && npx playwright test uptime.spec.ts`. The test starts separate disposable servers with `ALLOW_PRIVATE_MONITORS=true` and controlled receivers. It also kills both replicas during a POST. For cadence measurements run `MEASURE_MONITORS=1 npx playwright test monitor-capacity.spec.ts` separately.
+
+For list navigation, use the `monitor cursors` case in `uptime.spec.ts`. It creates 107 monitors on a disposable server, checks every sort in both directions and follows the API links. The browser goes forward twice, returns to the middle page and changes sort. Revoking project access must remove restricted monitors even with a cursor issued before the change.
