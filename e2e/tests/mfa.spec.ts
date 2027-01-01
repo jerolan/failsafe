@@ -35,6 +35,10 @@ async function enroll(database: Database) {
 
 test("pending passwords open no session route", async ({ database }) => {
   const { s, session } = await enroll(database);
+  const saved = await request(s, session, "/internal/status-pages", { name: "Private health" });
+  expect(saved.status).toBe(201);
+  const preview = s.url + "/status-pages/acme/private-health";
+  expect((await fetch(preview, { headers: { cookie: session } })).status).toBe(200);
   const wrong = await request(s, "", "/internal/login", { ...owner, password: "incorrect" });
   expect(wrong.status).toBe(400);
   expect(wrong.headers.has("set-cookie")).toBe(false);
@@ -46,6 +50,16 @@ test("pending passwords open no session route", async ({ database }) => {
   for (const route of new Set(routes.trim().split("\n"))) {
     const [method, path] = route.split(" ") as [string, string];
     if ([verify, "/internal/invitation", "/internal/passkey/start", "/internal/passkey", "/internal/login/key", "/internal/login", "/internal/logout", "/internal/setup", "/internal/reset-password"].includes(path)) continue;
+    if (route === "GET /status-pages/{org}/{page}") {
+      // A pending login must see the same response as an anonymous visitor.
+      for (const url of [preview, preview + "/"]) {
+        const hidden = await fetch(url, { headers, redirect: "manual" });
+        expect(hidden.status, route).toBe(404);
+        expect(hidden.headers.get("cache-control")).toContain("no-store");
+        expect(await hidden.text()).not.toContain("Private health");
+      }
+      continue;
+    }
     const r = await fetch(s.url + path.replaceAll(/\{\w+\}/g, "123"), { method, headers, redirect: "manual" });
     if (path === "/internal/session") expect((await r.json()).member).toBeNull();
     else if (path === "/internal/oidc/providers/{slug}") expect(await r.json()).toEqual([]);
