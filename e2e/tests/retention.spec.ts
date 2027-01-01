@@ -337,3 +337,25 @@ test("trends do not read the days before their period", async ({ server, databas
   await database.sql(`select pg_terminate_backend(pid) ${held}`);
   await lock;
 });
+
+test("future monitor partitions survive a reader holding the parent lock", async ({ database, server }) => {
+  const day = await database.sql("select to_char((now() at time zone 'utc')::date + 7,'YYYYMMDD')");
+  const exists = () => database.sql(`select to_regclass('monitor_checks_${day}') is not null`);
+  await until("the last future partition exists", async () => await exists() === "t");
+  await server.kill();
+  await database.sql(`drop table monitor_checks_${day}`);
+  // Release the reader only after the first maintenance lock request has timed out.
+  const lock = database.sql(`begin; set local statement_timeout='15s'; lock table only monitor_checks in access share mode;
+    do $$ begin
+      while not exists (select from pg_locks where relation='monitor_checks'::regclass and mode='AccessExclusiveLock' and not granted) loop
+        perform pg_sleep(0.02);
+      end loop;
+      perform pg_sleep(1);
+    end $$; commit`).catch(String);
+  await until("reader has the monitor lock", async () => await database.sql(`select exists(select from pg_locks
+    where relation='monitor_checks'::regclass and mode='AccessShareLock' and granted)`) === "t");
+  await server.restart();
+  expect(await lock).toBe("");
+  expect(await server.logs()).not.toContain('ERROR scheduled work failed work="create event partitions"');
+  await until("maintenance creates the missing day without another restart", async () => await exists() === "t", 10000);
+});
