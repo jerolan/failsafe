@@ -49,6 +49,7 @@ type Rule struct {
 	ID           int64       `json:"id"`
 	Name         string      `json:"name"`
 	Project      Project     `json:"project"`
+	Uptime       bool        `json:"uptime"`
 	Quantity     int         `json:"quantity"`
 	Minutes      int         `json:"minutes"`
 	Environments []string    `json:"environments"`
@@ -84,8 +85,9 @@ type Alert struct {
 
 // Issue is an issue of an alert.
 type Issue struct {
-	ID    int64  `json:"id"`
-	Title string `json:"title"`
+	Monitor int64  `json:"monitor,omitempty"`
+	ID      int64  `json:"id"`
+	Title   string `json:"title"`
 }
 
 // Delivery is the result for one recipient. It is final if there is no next
@@ -119,7 +121,7 @@ func (s *Service) settings(w http.ResponseWriter, _ *http.Request) error {
 
 func selectRules(ctx context.Context) string {
 	return `
-	select r.id, r.name, jsonb_build_object('name', p.name, 'slug', p.slug), r.quantity, r.minutes, r.environments,
+	select r.id, r.name, jsonb_build_object('name', p.name, 'slug', p.slug), r.uptime, r.quantity, r.minutes, r.environments,
 		(select coalesce(jsonb_agg(jsonb_build_object('kind', t.kind, 'address', t.address, 'tags', t.tags, 'zulip', t.zulip) order by t.id), '[]') from alert_recipients t where t.rule_id = r.id),
 		last.created_at,
 		exists (select from alert_delivery_history d where d.alert_id = last.id and d.member_due is null and d.next_attempt_at is null and d.delivered_at is null)
@@ -171,6 +173,7 @@ func (s *Service) get(w http.ResponseWriter, r *http.Request) error {
 type input struct {
 	Project      string      `json:"project"`
 	Name         string      `json:"name"`
+	Uptime       bool        `json:"uptime"`
 	Quantity     int         `json:"quantity"`
 	Minutes      int         `json:"minutes"`
 	Environments []string    `json:"environments"`
@@ -282,9 +285,9 @@ func (s *Service) create(w http.ResponseWriter, r *http.Request) error {
 	var id int64
 	err = pgx.BeginFunc(r.Context(), s.db, func(tx pgx.Tx) error {
 		err := tx.QueryRow(r.Context(), `
-			insert into alert_rules (project_id, name, quantity, minutes, environments)
-			select id, $3, $4, $5, $6 from `+identity.Projects(r.Context())+` where organization_id = $1 and slug = $2 returning id`,
-			identity.From(r.Context()).Organization.ID, in.Project, in.Name, in.Quantity, in.Minutes, in.Environments).Scan(&id)
+			insert into alert_rules (project_id, name, quantity, minutes, environments, uptime)
+			select id, $3, $4, $5, $6, $7 from `+identity.Projects(r.Context())+` where organization_id = $1 and slug = $2 returning id`,
+			identity.From(r.Context()).Organization.ID, in.Project, in.Name, in.Quantity, in.Minutes, in.Environments, in.Uptime).Scan(&id)
 		if errors.Is(err, pgx.ErrNoRows) {
 			return httpapi.Invalid("project", "Choose a project from the list")
 		}
@@ -311,8 +314,8 @@ func (s *Service) update(w http.ResponseWriter, r *http.Request) error {
 		return err
 	}
 	err = pgx.BeginFunc(r.Context(), s.db, func(tx pgx.Tx) error {
-		changed, err := tx.Exec(r.Context(), "update alert_rules set name = $2, quantity = $3, minutes = $4, environments = $5 where id = $1",
-			rule.ID, in.Name, in.Quantity, in.Minutes, in.Environments)
+		changed, err := tx.Exec(r.Context(), "update alert_rules set name = $2, quantity = $3, minutes = $4, environments = $5, uptime = $6 where id = $1",
+			rule.ID, in.Name, in.Quantity, in.Minutes, in.Environments, in.Uptime)
 		if err != nil {
 			return err
 		}
@@ -363,9 +366,10 @@ func (s *Service) alerts(w http.ResponseWriter, r *http.Request) error {
 		return err
 	}
 	rows, err := s.db.Query(r.Context(), `
-		select a.id, a.created_at, (select count(*) from alert_issues n where n.alert_id = a.id),
+		select a.id, a.created_at, case when a.transition is not null then 1 else (select count(*) from alert_issues n where n.alert_id = a.id) end,
+			case when a.transition is not null then jsonb_build_array(a.transition) else
 			(select coalesce(jsonb_agg(jsonb_build_object('id', i.id, 'title', i.title) order by i.id), '[]')
-			from (select i.id, i.title from alert_issues n join issues i on i.id = n.issue_id where n.alert_id = a.id order by i.id limit 5) i),
+			from (select i.id, i.title from alert_issues n join issues i on i.id = n.issue_id where n.alert_id = a.id order by i.id limit 5) i) end,
 			(select coalesce(jsonb_agg(jsonb_build_object('id', d.id, 'kind', t.kind, 'address', case when d.member_id is null then t.address else 'Member ' || d.member_id end, 'attempts', d.attempts,
 				'next_attempt_at', coalesce(d.member_due,d.next_attempt_at), 'delivered_at', d.delivered_at, 'problem', d.problem) order by t.id), '[]')
 			from alert_delivery_history d join alert_recipients t on t.id = d.recipient_id where d.alert_id = a.id)

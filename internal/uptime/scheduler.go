@@ -93,8 +93,9 @@ func (s *Service) finish(ctx context.Context, job run, reason string, elapsed ti
 	// PostgreSQL can finish a blocked statement after a client dies. Require
 	// the worker to send a separate COMMIT after the update returns.
 	return pgx.BeginFunc(ctx, s.DB, func(tx pgx.Tx) error {
-		_, err := tx.Exec(ctx, `with result as (
-		select id,case when $3 then least(100,greatest(streak,0)+1) else greatest(-100,least(streak,0)-1) end n,
+		var changed, wasDown bool
+		err := tx.QueryRow(ctx, `with result as (
+		select id,is_up is false was_down,case when $3 then least(100,greatest(streak,0)+1) else greatest(-100,least(streak,0)-1) end n,
 			make_interval(secs=>$6::int) period
 		from monitors where id=$1 and claim=$2 and claim+make_interval(secs=>$7::int)>clock_timestamp() for update
 	), state as (
@@ -102,9 +103,16 @@ func (s *Service) finish(ctx context.Context, job run, reason string, elapsed ti
 			due=date_bin(r.period,clock_timestamp(),m.due)+r.period,
 			is_up=case when r.n >= $4 or r.n <= -$5::int then $3 else m.is_up end,
 			last_change=case when (r.n >= $4 or r.n <= -$5::int) and m.is_up is distinct from $3 then $2 else last_change end
-		from result r where m.id=r.id returning m.id,m.last_change
+		from result r where m.id=r.id returning m.id,m.last_change,r.was_down
 	) update monitor_checks c set duration_ms=$8,is_up=$3,reason=nullif($9,''),is_change=coalesce(s.last_change=$2,false)
-	from state s where c.monitor_id=s.id and c.started_at=$2`, job.ID, job.Started, reason == "", job.Config.Recovery, job.Config.Failures, job.Config.Interval, int(job.Config.timeout()/time.Second)+1, elapsed.Milliseconds(), reason)
-		return err
+	from state s where c.monitor_id=s.id and c.started_at=$2 returning c.is_change,s.was_down`, job.ID, job.Started, reason == "", job.Config.Recovery, job.Config.Failures, job.Config.Interval, int(job.Config.timeout()/time.Second)+1, elapsed.Milliseconds(), reason).Scan(&changed, &wasDown)
+		if err == pgx.ErrNoRows {
+			return nil
+		}
+		// An initial success is a history change, but only Down → Up is a recovery.
+		if err != nil || !changed || reason == "" && !wasDown {
+			return err
+		}
+		return s.transition(ctx, tx, job, reason)
 	})
 }

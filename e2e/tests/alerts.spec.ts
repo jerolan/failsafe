@@ -485,3 +485,103 @@ test("scrub secrets before storage, search and webhook delivery", async ({ serve
     expect(outputs.findIndex(text => text.includes(secret)), secret).toBe(-1);
   }
 });
+
+test("confirmed downtime survives a kill and retries one delivery across replicas", async ({ database, receiver }) => {
+  const options = { env: { ...env, ALLOW_PRIVATE_MONITORS: "true" } };
+  const server = await Server.start(database, options);
+  const session = await setUp(server);
+  const project = await createProject(server, session);
+  const other = await Server.start(database, options);
+  const rule = async (name: string, uptime: boolean, environments: string[]) => {
+    const res = await call(server, session.cookie, "/alert-rules", "POST", { project: project.slug, name, uptime, environments,
+      quantity: 1, minutes: 1, recipients: [{ kind: "webhook", address: receiver.url + name }] });
+    expect(res.status, await res.clone().text()).toBe(201);
+    return (await res.json()).id;
+  };
+  const match = await rule("match", true, []);
+  const excluded = await rule("excluded", true, ["production"]);
+  const generic = await rule("generic", false, []);
+  let hits = 0;
+  let recover = false;
+  receiver.answer = () => {};
+  const target = createServer((_, res) => {
+    hits++;
+    res.writeHead(recover || [1,4].includes(hits) ? 200 : 503).end("private response");
+  });
+  await new Promise<void>(resolve => target.listen(0, resolve));
+  try {
+    const created = await call(server, session.cookie, "/monitors", "POST", { project: "1", name: "Shop", interval: 1,
+      url: `http://host.docker.internal:${(target.address() as AddressInfo).port}/private-target` });
+    expect(created.status).toBe(201);
+    const id = (await created.json()).id;
+    const read = async () => (await call(server, session.cookie, `/monitors/${id}`)).json();
+    await until("second pair of failures", async () => (await read()).checks.length === 6);
+    expect((await read()).isUp).toBe(true);
+    expect(await listIssues(server, session)).toEqual([]);
+    expect(receiver.messages).toEqual([]);
+    await until("third failure opens the issue", async () => (await read()).isUp === false);
+    expect(hits).toBe(7);
+    expect(await listIssues(server, session)).toMatchObject([{ title: "Shop is down", status: "unresolved" }]);
+    await until("fourth failure and delivery in flight", async () => hits >= 8 && receiver.messages.length === 1);
+    await Promise.all([server.kill(),other.kill()]);
+    receiver.answer = res => res.end("ok");
+    await skipWait(database);
+    await server.restart();
+    await until("same delivery after restart", async () => receiver.messages.length === 2);
+    expect(receiver.messages[1]!.headers["failsafe-delivery"]).toBe(receiver.messages[0]!.headers["failsafe-delivery"]);
+    recover = true;
+    await until("recovery notice", async () => receiver.messages.length === 3);
+    expect(receiver.titles()).toEqual(["Shop is back up", "Shop is down", "Shop is down"]);
+    expect(receiver.messages[0]!.body.attachments[0]).toMatchObject({ text: "Wrong status", title_link: expect.stringContaining(`/uptime/${id}`) });
+    expect(JSON.stringify(receiver.messages)).not.toContain("private");
+    expect(await listIssues(server, session, "status=resolved")).toMatchObject([{ title: "Shop is down", status: "resolved" }]);
+    await evaluated(database);
+    expect(await history(server, session.cookie, match)).toHaveLength(2);
+    for (const silent of [generic,excluded]) expect(await history(server, session.cookie, silent)).toEqual([]);
+  } finally { target.closeAllConnections(); target.close(); }
+});
+
+test("uptime matches the linked environment and leaves organization monitors out of issues", async ({ server, receiver }) => {
+  const session = await setUp(server);
+  const project = await createProject(server, session);
+  await post(dsnFor(project,server), envelope("Seed", { environment: "staging" }));
+  const envs = await until("project environment", async () => (await (await call(server,session.cookie,`/projects/${project.slug}/environments?visibility=all`)).json()).find((e: {name:string}) => e.name === "staging"));
+  for (const environment of ["production","staging"]) {
+    const result = await call(server,session.cookie,"/alert-rules","POST", { name: environment, project: project.slug, quantity: 10, minutes: 1,
+      environments: [environment], uptime: true, recipients: [{ kind: "webhook", address: receiver.url+environment }] });
+    expect(result.status).toBe(201);
+  }
+  for (const projectFields of [{}, { project: "1", environmentID: envs.id }]) {
+    const result = await call(server,session.cookie,"/monitors","POST", { ...projectFields, name: "Website", url: "https://shop.example.invalid", confirmationThreshold: 1 });
+    expect(result.status).toBe(201);
+    const id = (await result.json()).id;
+    await until("confirmed down", async () => (await (await call(server,session.cookie,`/monitors/${id}`)).json()).isUp === false);
+  }
+  await until("staging webhook", async () => receiver.messages.length > 0);
+  expect(receiver.messages.map(m => m.path)).toEqual(["/hookstaging"]);
+  expect((await listIssues(server,session)).filter(i => i.title === "Website is down")).toHaveLength(1);
+});
+
+test("expiry of the downtime issue does not silence recovery", async ({ database, receiver }) => {
+  const server = await Server.start(database, { env: { ...env, ALLOW_PRIVATE_MONITORS: "true" } });
+  const session = await setUp(server);
+  const project = await createProject(server, session);
+  const rule = await call(server, session.cookie, "/alert-rules", "POST", { name: "Monitor", project: project.slug, uptime: true,
+    quantity: 1, minutes: 1, recipients: [{ kind: "webhook", address: receiver.url }] });
+  expect(rule.status).toBe(201);
+  let status = 503;
+  const target = createServer((_, res) => res.writeHead(status).end());
+  await new Promise<void>(resolve => target.listen(0, resolve));
+  try {
+    const saved = await call(server, session.cookie, "/monitors", "POST", { project: "1", name: "Shop", interval: 1, confirmationThreshold: 1,
+      url: `http://host.docker.internal:${(target.address() as AddressInfo).port}` });
+    expect(saved.status).toBe(201);
+    await until("outage", async () => receiver.messages.length === 1);
+    const [issue] = await listIssues(server,session);
+    // Model the end of retention while a monitor is still down.
+    await database.sql(`delete from issues where id=${issue!.id}`);
+    status = 200;
+    await until("recovery after expiration", async () => receiver.messages.length === 2, 10000);
+    expect(receiver.titles()).toEqual(["Shop is back up", "Shop is down"]);
+  } finally { target.closeAllConnections(); target.close(); }
+});

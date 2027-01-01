@@ -10,3 +10,10 @@ Use a disposable instance. Leave private access off. Run `instance.sh setup` onc
 For successful checks, run `cd e2e && npx playwright test uptime.spec.ts`. The test starts separate disposable servers with `ALLOW_PRIVATE_MONITORS=true` and controlled receivers. It also kills both replicas during a POST. For cadence measurements run `MEASURE_MONITORS=1 npx playwright test monitor-capacity.spec.ts` separately.
 
 For list navigation, use the `monitor cursors` case in `uptime.spec.ts`. It creates 107 monitors on a disposable server, checks every sort in both directions and follows the API links. The browser goes forward twice, returns to the middle page and changes sort. Revoking project access must remove restricted monitors even with a cursor issued before the change.
+
+## History and notifications
+
+1. Open a monitor. Compare the recent results with the last 24 hours. Switch to 7 and 90 days. Unknown attempts have no duration. Select **Changes only** with Space and confirm the percentage and mean stay the same. Use **Next** and **Previous** on a monitor with more than 25 checks.
+2. In a disposable project, open **Alerts → Create rule**. Choose **Also notify when linked monitors go down or recover** and a local receiver. Leave Environments empty. Create a linked GET monitor against a controlled target with a one-second interval.
+3. Return 200, 503, 503, 200. Check that the monitor stays up and no notification arrives. Return four 503s. Check one open issue and one outage message. Return 200. Verify the resolved issue and the recovery message. Follow the monitor link and compare the two transitions.
+4. From `e2e/`, run `npx playwright test --no-deps uptime.spec.ts alerts.spec.ts email.spec.ts -g 'history distinguishes|confirmed downtime|enable uptime|uptime matches'`. The email case drives the UI, checks axe and saves desktop and mobile screenshots in `.tmp/`. Run `MEASURE_HISTORY=1 npx playwright test --no-deps monitor-capacity.spec.ts -g 'history and response'` separately on a machine with room for 12,960,000 checks in PostgreSQL temporary storage.

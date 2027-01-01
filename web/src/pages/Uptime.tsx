@@ -11,7 +11,7 @@ type Monitor = {
   id: number; name: string; monitorType: string; url: string; interval: number; timeout: number | null;
   expectedStatus: number | null; expectedBody: string; confirmationThreshold: number; recoveryThreshold: number;
   projectID: string | null; projectName: string | null; environmentID: number | null; envName: string | null;
-  isUp: boolean | null; lastChange: string | null; checks: Check[];
+  incidentID: number | null; isUp: boolean | null; lastChange: string | null; checks: Check[];
 };
 const state = (up: boolean | null) => up === null ? "Unknown" : up ? "Up" : "Down";
 const date = (value: string) => <time dateTime={value}>{new Date(value).toLocaleString()}</time>;
@@ -66,10 +66,9 @@ function Detail({ id, canEdit }: { id: string; canEdit: boolean }) {
     <p><strong>{state(m.isUp)}</strong>{m.lastChange && <> since {date(m.lastChange)}</>}</p>
     <p>{m.projectName ?? "Organization"} {m.envName} · {m.monitorType} every {m.interval} s · Timeout {m.timeout ?? 5} s</p>
     <p>{m.url}</p><p>Down after {m.confirmationThreshold} consecutive failures. Up after {m.recoveryThreshold} consecutive successes.</p>
-    <h2>Recent checks</h2>
-    {!m.checks.length ? <p>Waiting for the first check…</p> : <table className="list"><thead><tr><th>Started</th><th>Result</th><th>Duration</th></tr></thead>
-      <tbody>{m.checks.map(c => <tr key={c.startCheck}><td>{date(c.startCheck)}</td><td>{state(c.isUp)}{c.detail && <><br />{c.detail}</>}</td>
-        <td>{c.responseTime === null ? "—" : `${c.responseTime} ms`}</td></tr>)}</tbody></table>}
+    {m.incidentID && <p><Link to={`/issues/${m.incidentID}`}>View downtime issue</Link></p>}
+    {!m.projectID && <p>Link this monitor to a project to open issues and send downtime alerts.</p>}
+    <History id={m.id} recent={m.checks} />
     {remove.error && <ErrorMessage error={remove.error} />}
     {canEdit && <button disabled={remove.isPending} onClick={() => { if (confirm("Delete this monitor and its check history?")) remove.mutate(); }}>Delete monitor</button>}
   </div>;
@@ -118,4 +117,57 @@ function Editor({ monitor: m, close }: { monitor?: Monitor; close?: () => void }
       <div><button className="primary" disabled={form.busy || (!!project && !envs.data)}>Save monitor</button>{" "}
         {close ? <button type="button" onClick={close}>Cancel</button> : <Link to="/uptime">Cancel</Link>}</div>
     </form></>;
+}
+
+type Bucket = { start: string; total: number; unknown: number; meanMs: number | null };
+type HistoryPage = Omit<Bucket, "start"> & {
+  items: Check[]; previous: string; next: string; buckets: Bucket[]; successPercent: number | null;
+};
+
+function History({ id, recent }: { id: number; recent: Check[] }) {
+  const [days, setDays] = useState("1");
+  const [changes, setChanges] = useState(false);
+  const [cursor, setCursor] = useState("");
+  const params = new URLSearchParams({ summary: "1", days, cursor, limit: "25" });
+  if (changes) params.set("is_change", "true");
+  const query = useQuery({ queryKey: ["checks", id, days, changes, cursor], refetchInterval: cursor ? false : 5000,
+    queryFn: ({ signal }) => api<HistoryPage>(`/monitors/${id}/checks?${params}`, { signal }) });
+  const h = query.data;
+  const peak = Math.max(0, ...(h?.buckets.map(b => b.meanMs ?? 0) ?? []));
+  return <>
+    <h2>Recent checks</h2>
+    {recent.length ? <div className="check-strip" aria-label="Latest results, oldest first" role="list">
+      {recent.slice().reverse().map(c => <span key={c.startCheck} role="listitem" data-state={state(c.isUp)} aria-label={`${new Date(c.startCheck).toLocaleString()} · ${state(c.isUp)}`} title={`${new Date(c.startCheck).toLocaleString()} · ${state(c.isUp)}`}>
+        {c.isUp === null ? "?" : c.isUp ? "✓" : "×"}</span>)}
+    </div> : <p>Waiting for the first check…</p>}
+    <h2>History</h2>
+    <label>History period <select value={days} onChange={e => { setDays(e.target.value); setCursor(""); }}>
+      <option value="1">Last 24 hours</option><option value="7">Last 7 days</option><option value="90">Last 90 days</option>
+    </select></label>
+    {query.error ? <ErrorMessage error={query.error} onRetry={() => query.refetch()} /> : !h ? <Loading /> : <>
+      <p><strong>{!h.total ? "No checks" : h.successPercent === null ? "Unknown" : `${h.successPercent}% successful`}</strong>
+        {` · ${h.total} checks · ${h.unknown} unknown · Mean: ${h.meanMs === null ? "—" : `${h.meanMs} ms`}`}</p>
+      <h3>Response time</h3>
+      <div className="response-chart" role="img" aria-label={`Mean response time by ${days === "90" ? "day" : "hour"}, ${h.meanMs === null ? "no measurements" : `maximum ${peak} ms`}. Gaps have no measurements.`}>
+        {h.buckets.map(b => <span key={b.start} title={`${new Date(b.start).toLocaleString()} · ${!b.total ? "No checks" : b.meanMs === null ? "Unknown" : `${b.meanMs} ms`}`}
+          style={{ height: b.meanMs === null ? 0 : `${Math.max(2,100*b.meanMs/Math.max(1,peak))}%` }} />)}
+      </div>
+      <p>{days === "90" ? "Daily" : "Hourly"} mean · Peak {h.meanMs === null ? "—" : `${peak} ms`} · Oldest first</p>
+      <details><summary>Response times by {days === "90" ? "day" : "hour"}</summary>
+        <table className="list"><thead><tr><th>Period start</th><th>Checks</th><th>Mean</th></tr></thead>
+          <tbody>{h.buckets.map(b => <tr key={b.start}><td>{date(b.start)}</td><td>{b.total} ({b.unknown} unknown)</td>
+            <td>{!b.total ? "No checks" : b.meanMs === null ? "Unknown" : `${b.meanMs} ms`}</td></tr>)}</tbody>
+        </table>
+      </details>
+    </>}
+    <label><input type="checkbox" checked={changes} onChange={e => { setChanges(e.target.checked); setCursor(""); }} /> Changes only</label>
+    {h && (h.items.length ? <table className="list"><thead><tr><th>Started</th><th>Result</th><th>Duration</th></tr></thead>
+      <tbody>{h.items.map(c => <tr key={c.startCheck}><td>{date(c.startCheck)}</td><td>{state(c.isUp)}{c.detail && <><br />{c.detail}</>}</td>
+        <td>{c.responseTime === null ? "—" : `${c.responseTime} ms`}</td></tr>)}</tbody></table> : <p>No matching checks.</p>)}
+    <nav aria-label="Check history">
+      <button disabled={!h?.previous} onClick={() => setCursor(h!.previous)}>Previous</button>{" "}
+      <button disabled={!h?.next} onClick={() => setCursor(h!.next)}>Next</button>{" "}
+      {cursor && <button onClick={() => setCursor("")}>Latest</button>}
+    </nav>
+  </>;
 }

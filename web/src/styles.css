@@ -1279,3 +1279,11 @@ select[aria-label="Assign to"] {
 .uptime .field, .uptime input, .uptime select { min-width: 0; max-width: 100%; }
 .uptime.list, .uptime .list { table-layout: fixed; width: 100%; }
 .uptime th, .uptime td { white-space: normal; }
+
+.check-strip { display: flex; flex-wrap: wrap; gap: 3px; }
+.check-strip span { text-align: center; width: 1.5rem; border-radius: 3px; background: var(--raised); font-weight: bold; }
+.check-strip [data-state="Up"] { color: var(--accent); background: var(--accent-soft); }
+.check-strip [data-state="Down"] { color: var(--danger); background: var(--danger-soft); }
+.response-chart { height: 9rem; display: flex; align-items: end; gap: 1px; border-bottom: 1px solid var(--muted); background: var(--raised); }
+.response-chart span { flex: 1; background: var(--accent); }
+.uptime nav { margin-block: 1rem; }

@@ -143,7 +143,7 @@ func serve() error {
 
 	versions := releases.New(pool, cfg.URL)
 	alerting := alerts.New(pool, cfg.URL, cfg.AllowPrivateWebhooks, cfg.Email)
-	monitors := &uptime.Service{DB: pool, Private: cfg.AllowPrivateMonitors}
+	monitors := &uptime.Service{DB: pool, Events: store, Private: cfg.AllowPrivateMonitors}
 
 	receiver := ingest.New(pool, store, maps, cfg.LogsDays)
 	defer receiver.Close()

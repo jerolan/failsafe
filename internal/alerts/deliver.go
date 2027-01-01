@@ -68,6 +68,7 @@ func (s *Service) deliverAll(ctx context.Context, kind string, limit int) {
 }
 
 type delivery struct {
+	transition           *Transition
 	id                   string
 	to                   Recipient
 	alert, project, rule int64
@@ -122,12 +123,12 @@ func (s *Service) claim(ctx context.Context, kind string, limit int) ([]delivery
 			next_attempt_at = case when d.member_id is null then now() + interval '1 minute' end
 		from alerts a, alert_rules r, alert_recipients t
 		where a.id = d.alert_id and r.id = a.rule_id and t.id = d.recipient_id and d.id in (select id from claimed)
-		returning d.id::text, t.kind, t.address, t.tags, t.zulip, d.alert_id, r.project_id, r.id, r.name, d.attempts, coalesce(d.member_id,0)`, kind, limit)
+		returning d.id::text, t.kind, t.address, t.tags, t.zulip, d.alert_id, r.project_id, r.id, r.name, d.attempts, coalesce(d.member_id,0), a.transition`, kind, limit)
 	if err != nil {
 		return nil, err
 	}
 	return pgx.CollectRows(rows, func(row pgx.CollectableRow) (d delivery, err error) {
-		return d, row.Scan(&d.id, &d.to.Kind, &d.to.Address, &d.to.Tags, &d.to.Zulip, &d.alert, &d.project, &d.rule, &d.ruleName, &d.attempt, &d.member)
+		return d, row.Scan(&d.id, &d.to.Kind, &d.to.Address, &d.to.Tags, &d.to.Zulip, &d.alert, &d.project, &d.rule, &d.ruleName, &d.attempt, &d.member, &d.transition)
 	})
 }
 
@@ -137,8 +138,7 @@ func (s *Service) deliver(ctx context.Context, d delivery) error {
 	if d.attempt > attempts {
 		problem = errors.New("the server stopped during the last attempt")
 	} else {
-		about, err := s.report(ctx, d.project, d.to.Tags,
-			"join alert_issues a on a.issue_id = i.id and a.alert_id = $1 order by i.id", d.alert)
+		about, err := s.describe(ctx, d)
 		if err != nil {
 			return err // The next attempt starts when the time of this one ends.
 		}

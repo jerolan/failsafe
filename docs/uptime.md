@@ -17,7 +17,7 @@ Use a bearer token with `org:read` for GET or `project:write` for changes. Route
 
 - GET lists monitors. `sort` accepts `created`, `name`, `project` or `status`; prefix with `-` to reverse. Default `-created`.
 - POST creates a monitor. GET, PUT and DELETE on `{id}/` read, replace or delete it.
-- GET `{id}/checks/` returns the latest 60 results, newest first. Add `?is_change=true` for state changes.
+- GET `{id}/checks/` returns up to 60 results by default, newest first. Add `?is_change=true` for state changes.
 
 ```json
 {"name":"Shop","monitorType":"GET","url":"https://shop.example.invalid/","interval":60,"timeout":5,"expectedStatus":200,"expectedBody":"ready","project":"1","environmentID":null,"confirmationThreshold":3,"recoveryThreshold":1}
@@ -39,3 +39,31 @@ For ten monitors, budget about 215 MiB for 90 days of checks at one-minute inter
 | 5 s | 172,800 | 28.51 MiB | 28.51 MiB each day |
 
 The sizing test used PostgreSQL 18 and five synthetic UTC days per interval. Each hour, it inserted pending checks and updated them with results. One minute per hour had HTTP 503 failures. It verified the check, failure, and state change counts and measured each partition after vacuuming. The 90-day estimates multiply the daily median by 90. Actual disk use depends on failure patterns and how PostgreSQL reuses space.
+
+## Read check history
+
+Open a monitor in **Uptime**. The strip shows the last 60 attempts, oldest first: ✓ succeeded, × failed, ? has no result yet or was interrupted. Select 24 hours, 7 days or 90 days. The percentage counts successful attempts among known results, including failures before confirmation. The mean includes every measured duration, including failed requests. An empty period has no checks; a period with only unknown attempts has no percentage or mean. Bars show hourly means (daily for 90 days), aligned to UTC. The first and last bars can cover part of an hour or day.
+
+Choose **Changes only** to see when the monitor first reached a known state and when it switched between up and down. This filters the table. The chart and totals still describe all checks in the selected period. **Next** opens older results. **Previous** returns to newer ones.
+
+On the checks API, use `limit=1` through `100` and follow `Link` as on the monitors list. Omit `is_change` for all results, use `true` for changes or `false` for unchanged attempts. `days=1`, `7` or `90` restricts the window. `summary=1` returns an object with `items`, `previous`, `next`, `total`, `unknown`, `successPercent`, `meanMs` and `buckets` (default 90 days). Each bucket has a UTC `start`, counts and a nullable `meanMs`. Without `summary=1` the response stays an array. Cursors identify a timestamp boundary; retention and new checks can change the available pages.
+
+## Receive downtime alerts
+
+Link the monitor to a project. Open **Alerts**, create or edit a rule for that project and select **Also notify when linked monitors go down or recover**. Choose recipients and save. Leave Environments empty for every monitor, including those without an environment. Otherwise the monitor needs an exact environment match. The event count and minutes apply only to ordinary issues.
+
+A confirmed outage opens one issue. Recovery resolves it. Each transition queues one notification per matching rule and recipient. The first healthy result stays silent. Organization-only monitors record history without opening issues. Editing or deleting a monitor retires its open incident without sending a recovery message. Keep secrets out of monitor names: messages include the name, project, environment, monitor link and a short failure reason. They omit target URLs and response bodies. Delivery is at least once: use `Failsafe-Delivery` to deduplicate webhook retries after an interrupted attempt.
+
+## Compatibility and measurement
+
+A live GlitchTip 7.0.0 capture after three successful heartbeat POSTs returned a newest-first array of three checks, one change, two unchanged checks and one result with `limit=1`. All responses included `Link`. Failsafe uses the same counts and array shape. A successful attempt has reason code `0` here (GlitchTip returned `null`). Check timestamps can include microseconds. `summary=1` and its period-wide statistics are Failsafe extensions. Sentry's default three failures and one recovery determine incident transitions. The chart measures one installation, without regional probes.
+
+Run `MEASURE_HISTORY=1 npx playwright test --no-deps monitor-capacity.spec.ts -g 'history and response'` in `e2e/` on a dedicated machine. It seeds 100 monitors with 90 days of one-minute checks, then measures 30 HTTP reads per cell with the cursor halfway through each period. The chart request includes a page of all checks. The concurrent run sends error envelopes sequentially while reading. Times include reading and decoding JSON. They exclude browser rendering.
+
+| Period | Chart p95, ms | All checks p95, ms | Changes p95, ms |
+| --- | ---: | ---: | ---: |
+| 24 hours | 71.4 / 18.0 | 3.5 / 10.4 | 10.0 / 12.6 |
+| 7 days | 16.0 / 18.9 | 8.0 / 8.1 | 53.4 / 9.9 |
+| 90 days | 26.5 / 14.1 | 13.8 / 8.5 | 14.9 / 12.3 |
+
+Each pair is idle / concurrent ingestion on the 4-CPU, 8 GiB test host with PostgreSQL 18 on tmpfs and fsync disabled. The concurrent phase started after the idle phase warmed the database. These figures cover synthetic history with hourly totals. Existing monitors read history from before the first complete hour after upgrade directly until it expires. Disk-backed cold reads, a sustained ingestion rate and live dispatch of 100 probes were outside this measurement.
