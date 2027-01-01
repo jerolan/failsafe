@@ -33,7 +33,7 @@ A successful write commits the records and usage together. A connection failure 
 
 During a rolling upgrade, route log envelopes to upgraded receivers. Older replicas can continue accepting errors on the migrated database but skip log items. They cannot recover skipped messages later.
 
-PostgreSQL stores daily partitions by UTC receipt date. Startup and hourly maintenance drop complete days older than `LOGS_RETENTION_DAYS` (default 30, capped by `RETENTION_DAYS`). The event archive excludes logs, transactions and spans. Deleting a project removes its logs. The organization retains aggregate spending through the monthly rollover so deletion cannot restore quota. Organization deletion removes the counters too.
+PostgreSQL stores daily partitions by UTC receipt date. Startup and hourly maintenance drop complete days older than `LOGS_RETENTION_DAYS` (default 30, capped by `RETENTION_DAYS`). Logs stay in PostgreSQL unless you [enable log archiving](archive.md#opt-in-to-log-archiving) after upgrading all readers. Deleting a project removes its logs. The organization retains aggregate spending through the monthly rollover so deletion cannot restore quota. Organization deletion removes the counters too.
 
 ## Send OpenTelemetry logs
 

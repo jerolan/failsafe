@@ -9,3 +9,10 @@
 6. Merge and split issues with archived events. Tags, feedback, and Event JSON follow the events.
 
 `compose.yaml` does not pass the archive settings, so `instance.sh` alone cannot turn it on. For an accelerated run, `e2e/tests/archive.spec.ts` ages the receipt day on a disposable database. Set `ARCHIVE_SCREENSHOT` to an absolute PNG path for the browser proof and `ARCHIVE_MINIO_IMAGE` to a MinIO image for both S3 addressing modes.
+
+## Logs
+
+1. Send SDK logs. Open Logs, search for one message, follow Open trace, and save the log detail API response. Confirm that an event archive alone leaves messages in PostgreSQL.
+2. Upgrade every reader. Enable `LOGS_ARCHIVE_DAYS` alongside the event archive settings. After the receipt day qualifies, check the same search, chart, trace and API response on another replica.
+3. On disposable storage, make a block unreadable. Check for HTTP 503 on detail and message search. Unfiltered statistics still work. Restore the block and repeat.
+4. Run `e2e/tests/log-archive.spec.ts` for accelerated receipt days, interruptions and recovery. Include `archive.spec.ts` with `ARCHIVE_MINIO_IMAGE` for project and organization deletion in S3-compatible storage.

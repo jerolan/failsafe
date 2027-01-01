@@ -1,8 +1,8 @@
-# Archive event bodies
+# Archive event bodies and logs
 
 Use an archive when event bodies take up too much space in PostgreSQL. Leave the archive variables unset to keep everything in PostgreSQL. No other service is required.
 
-The archive covers error event bodies. Logs, transactions and spans stay in PostgreSQL and expire there.
+The archive covers error event bodies. Log archiving requires a separate opt-in. Transactions and spans stay in PostgreSQL.
 
 ## Enable after the upgrade
 
@@ -32,6 +32,14 @@ ARCHIVE_S3_PATH_STYLE=false
 ```
 
 Supply `ARCHIVE_S3_ACCESS_KEY` and `ARCHIVE_S3_SECRET_KEY` through your secret manager. Grant GetObject, PutObject and DeleteObject only under the chosen prefix. Create the private bucket first. The endpoint is the service origin without a bucket, credentials, path or query. Use HTTPS in production. The default addresses `failsafe-events.objects.example.com`; `true` puts the bucket in the path. The optional prefix accepts letters, digits, `_`, `-`, `.`, `~` and `/`, excluding `..`. Use a region-specific endpoint: signed requests do not follow redirects. The client signs single-object requests with Signature V4 using Go's standard library. No listing, multipart upload, temporary credentials or SDK is required.
+
+## Opt in to log archiving
+
+After **every** replica can read archived logs, add `LOGS_ARCHIVE_DAYS=7` to the archive settings on every replica. Leave it unset to keep new logs in PostgreSQL, even when archiving errors. Use 1 to 365 days, below `LOGS_RETENTION_DAYS` and `RETENTION_DAYS`. Receipt dates follow the same UTC rule as events. Never roll back to a server without archive support after promotion. It would show empty messages and miss search results. Removing only `LOGS_ARCHIVE_DAYS` stops new promotions; keep the archive location and `ARCHIVE_DAYS` configured for reads and cleanup.
+
+One worker packs scrubbed messages and attributes from one project and receipt day into Zstandard objects, ordered by event time and ID. Each holds at most 512 records and 8 MiB before compression, with a 16 MiB object limit. Allow space for pending checksums and a compact replacement partition during promotion. PostgreSQL retains the sort keys, trace and span IDs, severity, service, environment, host and usage bytes. Lookup by ID opens one object. Resource lists and unfiltered charts use PostgreSQL alone. Text and attribute searches can read many blocks. Follow continuations even on empty pages. If a search times out, narrow its time range or project. Missing or damaged objects return HTTP 503 on reads that need them.
+
+Watch `archive logs` at startup and hourly. A failed upload or verification leaves the original logs readable. Contention or late writes can delay publication until a later pass. Retention drops whole receipt days. Project deletion and expiration leave object keys for the next cleanup, including after a restart.
 
 ## What changes
 

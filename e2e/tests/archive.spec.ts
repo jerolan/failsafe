@@ -114,10 +114,15 @@ for (const target of ["project", "organization"]) test(`S3 archive signs writes,
     const id = newId();
     await post(dsnFor(project, server), envelope(id));
     const [issue] = await listIssues(server, session);
+    const record = {timestamp:Date.now()/1000,trace_id:newId(),body:"S3 log",level:"info"};
+    expect((await post(dsnFor(project,server),`{}\n{"type":"log","content_type":"application/vnd.sentry.items.log+json","item_count":1}\n${JSON.stringify({items:[record]})}\n`)).ok).toBe(true);
     await server.kill();
     await age(database);
+    await database.sql(`do $$ declare d date := (now() at time zone 'utc')::date-2; begin
+      execute format('create table logs_%s partition of logs for values from (%L) to (%L)',to_char(d,'YYYYMMDD'),d,d+1);
+      update logs set day=d; end $$`);
     const settings = {
-      ARCHIVE_DAYS: "1", ARCHIVE_S3_ENDPOINT: `http://${host}:9000`, ARCHIVE_S3_REGION: "us-east-1",
+      LOGS_ARCHIVE_DAYS: "1", ARCHIVE_DAYS: "1", ARCHIVE_S3_ENDPOINT: `http://${host}:9000`, ARCHIVE_S3_REGION: "us-east-1",
       ARCHIVE_S3_BUCKET: "cold", ARCHIVE_S3_PREFIX: "tenant/events", ARCHIVE_S3_ACCESS_KEY: "operator", ARCHIVE_S3_SECRET_KEY: secret,
     };
     await until("MinIO", async () => (await docker("logs", name)).includes("API:") || (await readdir(dir)).includes(".minio.sys"));
@@ -126,11 +131,14 @@ for (const target of ["project", "organization"]) test(`S3 archive signs writes,
       if ((await writer.logs()).includes("scheduled work failed")) throw new Error((await writer.logs()).split("\n").filter(line => line.includes("archive events")).join("\n").replaceAll(secret, "redacted"));
       return await live(database) === "1";
     });
+    await expect.poll(()=>database.sql("select count(*) from logs where archive_block is not null")).toBe("1");
     await writer.kill();
     const reader = await Server.start(database, { env: settings });
     const response = await fetch(`${reader.url}/internal/issues/${issue!.id}/events/${id}`, { headers: { cookie: session.cookie } });
     expect(response.status).toBe(200);
     expect(await response.text()).toContain("Payment failed");
+    const logs = await fetch(reader.url+"/internal/logs?query=S3",{headers:session});
+    expect(await logs.json()).toMatchObject([{body:"S3 log"}]);
     if (target === "project") {
       const token = await createToken(reader, session, ["project:admin"]);
       expect((await fetch(`${reader.url}/api/0/projects/acme/shop/`, { method: "DELETE", headers: { authorization: `Bearer ${token}` } })).status).toBe(204);
@@ -148,6 +156,7 @@ for (const target of ["project", "organization"]) test(`S3 archive signs writes,
     await reader.kill();
     await reader.restart();
     await until("S3 deletion", async () => await database.sql("select count(*) from archive_objects") === "0");
+    await expect.poll(()=>database.sql("select count(*) from log_blocks")).toBe("0");
     expect(await readdir(`${dir}/cold/tenant/events`).catch((err: NodeJS.ErrnoException) => {
       if (err.code === "ENOENT") return [];
       throw err;
