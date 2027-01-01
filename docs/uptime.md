@@ -67,3 +67,9 @@ Run `MEASURE_HISTORY=1 npx playwright test --no-deps monitor-capacity.spec.ts -g
 | 90 days | 26.5 / 14.1 | 13.8 / 8.5 | 14.9 / 12.3 |
 
 Each pair is idle / concurrent ingestion on the 4-CPU, 8 GiB test host with PostgreSQL 18 on tmpfs and fsync disabled. The concurrent phase started after the idle phase warmed the database. These figures cover synthetic history with hourly totals. Existing monitors read history from before the first complete hour after upgrade directly until it expires. Disk-backed cold reads, a sustained ingestion rate and live dispatch of 100 probes were outside this measurement.
+
+## Rolling upgrades
+
+Start the new image while the old replicas are still running. After migration, both versions can finish checks. A confirmed change by an old replica waits in PostgreSQL until a new replica applies it. If only old replicas are running, checks continue but incident processing and uptime delivery wait. Keep a new replica running until the rollout finishes. The previous version cannot start again on a database with a newer schema.
+
+The new image processes pending changes for each monitor in check order. It uses the alert rules and recipients in effect when it processes the changes. Delivery attempts can overlap or retry, so receivers can see messages out of order. A monitor edit discards pending changes from its previous configuration. Avoid changing monitors or rules through the previous UI during rollout. Checks already completed before the migration contribute to the chart but do not generate retrospective outages.

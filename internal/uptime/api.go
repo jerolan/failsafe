@@ -116,7 +116,7 @@ func (in input) save(ctx context.Context, tx pgx.Tx, org int64, id *int64) error
 	if *id == 0 {
 		return tx.QueryRow(ctx, `insert into monitors(organization_id,project_id,environment_id,config) values($1,$2,$3,$4) returning id`, org, pid, in.Environment, in.config).Scan(id)
 	}
-	_, err := tx.Exec(ctx, `update monitors set incident=null,config=$2,project_id=$3,environment_id=$4,claim=null,due=now(),streak=0,is_up=null,last_change=null where id=$1`, *id, in.config, pid, in.Environment)
+	_, err := tx.Exec(ctx, `update monitors set config=$2,project_id=$3,environment_id=$4,claim=null,due=now(),streak=0,is_up=null,last_change=null where id=$1`, *id, in.config, pid, in.Environment)
 	return err
 }
 
@@ -158,11 +158,6 @@ func (s *Service) handle(w http.ResponseWriter, r *http.Request) error {
 				lock = " for update of m"
 			}
 			if err := tx.QueryRow(ctx, "select m.id"+from+" and m.id=$2"+lock, org, id).Scan(&id); err != nil {
-				return err
-			}
-		}
-		if id != 0 && r.Method != "GET" {
-			if err := retire(ctx, tx, id); err != nil {
 				return err
 			}
 		}

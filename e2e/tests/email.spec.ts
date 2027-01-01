@@ -416,3 +416,24 @@ test("enable uptime with the keyboard and follow the outage and recovery in emai
     await page.screenshot({ path: "../.tmp/resolved-issue.png", fullPage: true });
   } finally { target.closeAllConnections(); target.close(); await stop(); }
 });
+
+test("uptime email reaches a subscribed member once alongside a fixed address", async ({ database }) => {
+  const { smtp, server, stop } = await start(database);
+  try {
+    const { cookie } = await setUp(server);
+    const project = await createProject(server, { cookie });
+    const saved = await call(server, cookie, "/alert-rules", "POST", { name: "Operations", project: project.slug,
+      quantity: 1, minutes: 1, uptime: true, recipients: [email("fixed@example.org"), { kind: "members", address: "" }] });
+    expect(saved.status).toBe(201);
+    const rule = (await saved.json()).id;
+    const monitor = await call(server, cookie, "/monitors", "POST", { name: "Store", project: "1", interval: 86400,
+      confirmationThreshold: 1, url: "https://shop.example.invalid" });
+    expect(monitor.status).toBe(201);
+    await until("both uptime emails", async () => (await results(server, cookie, rule))[0]?.filter(d => d.delivered).length === 2);
+    expect(smtp.recipients().sort()).toEqual([owner.email, "fixed@example.org"].sort());
+    for (const { mail } of smtp.mails) {
+      expect(mail.subject).toBe("[Shop] Store is down");
+      expect(mail.text).toContain("/organizations/acme/uptime/");
+    }
+  } finally { await stop(); }
+});

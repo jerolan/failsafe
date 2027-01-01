@@ -23,8 +23,16 @@ func (t Transition) Queue(ctx context.Context, tx pgx.Tx, project int64) error {
 		insert into alerts(rule_id,transition)
 		select id,$3 from alert_rules where project_id=$1 and uptime and
 		(environments='{}' or nullif($2,'')=any(environments)) returning id,rule_id
-	) insert into alert_deliveries(alert_id,recipient_id)
-	select n.id,r.id from notices n join alert_recipients r using(rule_id)`, project, t.Environment, t)
+	), deliveries as (
+		insert into alert_deliveries(alert_id,recipient_id,member_id,next_attempt_at)
+		select n.id,r.id,null::bigint,null::timestamptz from notices n join alert_recipients r using(rule_id)
+		where r.kind<>'members'
+		union all
+		select n.id,r.id,m.member_id,null from notices n join alert_recipients r using(rule_id)
+		join subscribed_members m on m.project_id=$1 where r.kind='members'
+		and not exists(select from alert_recipients f where f.rule_id=r.rule_id and f.kind='email' and lower(f.address)=lower(m.email))
+		returning id
+	) insert into uptime_alert_queue(delivery_id) select id from deliveries`, project, t.Environment, t)
 	return err
 }
 
@@ -50,6 +58,6 @@ func (s *Service) describe(ctx context.Context, d delivery) (report, error) {
 	if t.Environment != "" {
 		item.Fields = append(item.Fields, field{"Environment", t.Environment, true})
 	}
-	about.Total, about.Issues = 1, []reported{item}
+	about.Uptime, about.Total, about.Issues = true, 1, []reported{item}
 	return about, nil
 }

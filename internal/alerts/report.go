@@ -18,6 +18,7 @@ import (
 // report is what an alert tells about the issues of a project. A test has no
 // rule, and it can have no issues.
 type report struct {
+	Uptime   bool
 	Org      string
 	Project  string
 	Slug     string

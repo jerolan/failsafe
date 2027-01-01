@@ -525,7 +525,7 @@ test("confirmed downtime survives a kill and retries one delivery across replica
     await until("fourth failure and delivery in flight", async () => hits >= 8 && receiver.messages.length === 1);
     await Promise.all([server.kill(),other.kill()]);
     receiver.answer = res => res.end("ok");
-    await skipWait(database);
+    await database.sql("update uptime_alert_queue set due=now()");
     await server.restart();
     await until("same delivery after restart", async () => receiver.messages.length === 2);
     expect(receiver.messages[1]!.headers["failsafe-delivery"]).toBe(receiver.messages[0]!.headers["failsafe-delivery"]);
@@ -584,4 +584,95 @@ test("expiry of the downtime issue does not silence recovery", async ({ database
     await until("recovery after expiration", async () => receiver.messages.length === 2, 10000);
     expect(receiver.titles()).toEqual(["Shop is back up", "Shop is down"]);
   } finally { target.closeAllConnections(); target.close(); }
+});
+
+// Last image before migration 0063. Start it first: older binaries reject a newer schema on boot.
+const beforeUptimeAlerts = "ghcr.io/jerolan/failsafe:83c769cd21d2e1f18e9e11b18da17dcf2fbfe13b";
+const rollingOptions = { env: { ...env, ALLOW_PRIVATE_MONITORS: "true" } };
+
+async function uptimeRule(server: Server, cookie: string, receiver: Receiver) {
+  const result = await call(server, cookie, "/alert-rules", "POST", { name: "Operations", project: "shop", uptime: true,
+    quantity: 1, minutes: 1, recipients: [{ kind: "webhook", address: receiver.url }] });
+  expect(result.status).toBe(201);
+  return (await result.json()).id as number;
+}
+
+test("rolling upgrade retains checks and replays old-worker failure and recovery in order", async ({ database, receiver }) => {
+  const old = await Server.start(database, { ...rollingOptions, image: beforeUptimeAlerts });
+  const session = await setUp(old);
+  await createProject(old, session);
+  const pending: ServerResponse[] = [];
+  const target = createServer((_, res) => { pending.push(res); });
+  await new Promise<void>(resolve => target.listen(0, resolve));
+  try {
+    const saved = await call(old, session.cookie, "/monitors", "POST", { name: "Store", project: "1", interval: 1, timeout: 60,
+      confirmationThreshold: 1, url: `http://host.docker.internal:${(target.address() as AddressInfo).port}` });
+    expect(saved.status).toBe(201);
+    const path = `/monitors/${(await saved.json()).id}`;
+    const read = async () => (await call(old, session.cookie, path)).json();
+    await until("initial request", async () => pending[0]);
+    pending[0]!.end();
+    await until("old claim in flight", async () => pending[1]);
+    // Move the completed real check into a closed hour before summaries exist.
+    await database.sql(`do $$ declare d date := current_date-1; begin
+      execute format('create table if not exists monitor_checks_%s partition of monitor_checks for values from (%L) to (%L)',to_char(d,'YYYYMMDD'),d,d+1);
+      update monitor_checks set started_at=started_at-interval '2 hours' where is_up; end $$`);
+    const baseline = (await read()).checks[1];
+    expect(baseline.isUp).toBe(true);
+    const current = await Server.start(database, rollingOptions);
+    await uptimeRule(current, session.cookie, receiver);
+    await current.kill();
+    pending[1]!.writeHead(503).end();
+    await until("old writer confirms outage", async () => (await read()).isUp === false);
+    await until("old worker claims again", async () => pending[2]);
+    pending[2]!.end();
+    await until("old writer recovers", async () => (await read()).isUp === true);
+    await old.kill();
+    await current.restart();
+    const page = await (await call(current, session.cookie, path+"/checks?summary=1")).json();
+    expect(page.items).toContainEqual(baseline);
+    expect(page.successPercent).toBeCloseTo(66.6667, 3);
+    await until("two old-worker transitions delivered", async () => receiver.messages.length >= 2, 12000);
+    expect(receiver.titles()).toEqual(["Store is back up", "Store is down"]);
+    expect(receiver.messages.find(m => m.body.attachments[0]?.title === "Store is down")!.body.attachments[0]!.text).toBe("Wrong status");
+    expect(await listIssues(current, session, "status=resolved")).toMatchObject([{ title: "Store is down" }]);
+    expect(await listIssues(current, session)).toEqual([]);
+  } finally { target.closeAllConnections(); target.close(); }
+});
+
+test("rolling upgrade keeps transition retries away from old workers and suppresses generic duplicates", async ({ database, receiver }) => {
+  test.slow();
+  const old = await Server.start(database, { ...rollingOptions, image: beforeUptimeAlerts });
+  const session = await setUp(old);
+  const project = await createProject(old, session);
+  await docker("pause", old.container);
+  try {
+    // A frozen scheduler can retain its advisory lock and a migration-blocking
+    // transaction. Only the previous image has connected to this test database.
+    await database.sql(`select pg_terminate_backend(pid) from pg_stat_activity
+      where datname=current_database() and pid<>pg_backend_pid() and backend_type='client backend'`);
+    const current = await Server.start(database, rollingOptions);
+    const rule = await uptimeRule(current, session.cookie, receiver);
+    receiver.answer = res => res.writeHead(503).end();
+    const saved = await call(current, session.cookie, "/monitors", "POST", { name: "Store", project: "1", interval: 86400,
+      confirmationThreshold: 1, url: "https://shop.example.invalid" });
+    expect(saved.status).toBe(201);
+    await until("transition is awaiting retry", async () => (await history(current, session.cookie, rule))[0]?.deliveries[0]?.problem);
+    const delivery = receiver.messages[0]!.headers["failsafe-delivery"];
+    expect(receiver.titles()).toEqual(["Store is down"]);
+    await current.kill();
+    receiver.answer = res => res.end("ok");
+    await docker("unpause", old.container);
+    await old.ready();
+    const response = await post(dsnFor(project, old), envelope("Checkout failed"));
+    expect(response.ok).toBe(true);
+    await evaluated(database);
+    await until("old evaluator still sends ordinary errors", async () => receiver.titles().includes("Checkout failed"));
+    expect(receiver.titles()).toEqual(["Checkout failed", "Store is down"]);
+    await current.restart();
+    await until("new worker retries", async () => receiver.messages.length >= 3);
+    expect(receiver.messages[2]!.headers["failsafe-delivery"]).toBe(delivery);
+    expect(receiver.titles()).toEqual(["Checkout failed", "Store is down", "Store is down"]);
+    expect(await history(current, session.cookie, rule)).toHaveLength(2);
+  } finally { await docker("unpause", old.container).catch(() => undefined); }
 });

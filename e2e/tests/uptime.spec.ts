@@ -419,7 +419,7 @@ test("history distinguishes unknown from empty and pages changes independently o
 
 test("published monitor writer keeps recording after history migration", async ({ database }) => {
   // Last published image before uptime notifications, with active checks.
-  const old = await Server.start(database, { ...options, image: "ghcr.io/jerolan/failsafe:972f6e050ee4001c0aaaa5fca122a41260587fdd" });
+  const old = await Server.start(database, { ...options, image: "ghcr.io/jerolan/failsafe:83c769cd21d2e1f18e9e11b18da17dcf2fbfe13b" });
   const token = await createToken(old, await setUp(old), ["org:read", "project:write"]);
   const headers = { authorization: `Bearer ${token}` };
   const call = (method: string, suffix: string, data?: unknown) => fetch(old.url+path+suffix, { method, headers, body: JSON.stringify(data) });

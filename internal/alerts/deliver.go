@@ -80,8 +80,7 @@ type delivery struct {
 // deliverNext takes deliveries for this replica. If the process dies during an
 // attempt, nobody knows its result, so another attempt follows with the same ID.
 func (s *Service) deliverNext(ctx context.Context, kind string, limit int) (int, error) {
-	// Each queue locks the rows that carry its own lease. Older workers only
-	// see the original queue. Both email queues share the SMTP limit.
+	// Keep the same concurrency limit across all queues of a transport.
 	all, err := s.claim(ctx, kind, limit)
 	if err != nil {
 		return 0, err
@@ -92,6 +91,13 @@ func (s *Service) deliverNext(ctx context.Context, kind string, limit int) (int,
 			slog.Error("cannot claim team email", "error", err)
 		}
 		all = append(all, members...)
+	}
+	if len(all) < limit {
+		pending, err := s.claim(ctx, "uptime-"+kind, limit-len(all))
+		if err != nil {
+			slog.Error("cannot claim uptime notifications", "error", err)
+		}
+		all = append(all, pending...)
 	}
 	var group sync.WaitGroup
 	for _, d := range all {
@@ -118,9 +124,17 @@ func (s *Service) claim(ctx context.Context, kind string, limit int) ([]delivery
 			order by q.due limit $2 for update of q skip locked
 		) returning delivery_id as id`
 	}
+	if strings.HasPrefix(kind, "uptime-") {
+		queue = `update uptime_alert_queue set due=now()+interval '1 minute' where delivery_id in (
+			select q.delivery_id from uptime_alert_queue q join alert_deliveries w on w.id=q.delivery_id
+			join alert_recipients k on k.id=w.recipient_id join alert_rules r on r.id=k.rule_id
+			join active_projects p on p.id=r.project_id where (k.kind in ('email','members'))=($1::text='uptime-email')
+			and q.due<=now() order by q.due limit $2 for update of q skip locked
+		) returning delivery_id as id`
+	}
 	rows, err := s.db.Query(ctx, `with claimed as (`+queue+`)
 		update alert_deliveries d set attempts = d.attempts + 1,
-			next_attempt_at = case when d.member_id is null then now() + interval '1 minute' end
+			next_attempt_at = case when d.member_id is null and a.transition is null then now() + interval '1 minute' end
 		from alerts a, alert_rules r, alert_recipients t
 		where a.id = d.alert_id and r.id = a.rule_id and t.id = d.recipient_id and d.id in (select id from claimed)
 		returning d.id::text, t.kind, t.address, t.tags, t.zulip, d.alert_id, r.project_id, r.id, r.name, d.attempts, coalesce(d.member_id,0), a.transition`, kind, limit)
@@ -171,7 +185,8 @@ func (s *Service) deliver(ctx context.Context, d delivery) error {
 		}
 	}
 	if problem == nil {
-		_, err := s.db.Exec(ctx, `with done as (delete from member_alert_queue where delivery_id=$1)
+		_, err := s.db.Exec(ctx, `with done as (delete from member_alert_queue where delivery_id=$1),
+			completed as (delete from uptime_alert_queue where delivery_id=$1)
 			update alert_deliveries set delivered_at=now(), next_attempt_at=null, problem='' where id=$1`, d.id)
 		return err
 	}
@@ -192,9 +207,13 @@ func (s *Service) deliver(ctx context.Context, d delivery) error {
 		delete from member_alert_queue where delivery_id=$1 and $2::interval is null
 	), retry as (
 		update member_alert_queue set due=now()+$2::interval where delivery_id=$1 and $2::interval is not null
+	), abandoned as (
+		delete from uptime_alert_queue where delivery_id=$1 and $2::interval is null
+	), rescheduled as (
+		update uptime_alert_queue set due=now()+$2::interval where delivery_id=$1 and $2::interval is not null
 	)
-	update alert_deliveries set next_attempt_at=case when member_id is null then now()+$2::interval end,
-		problem=$3 where id=$1`, d.id, wait, sentence(problem))
+	update alert_deliveries set next_attempt_at=case when member_id is null and not $4 then now()+$2::interval end,
+		problem=$3 where id=$1`, d.id, wait, sentence(problem), d.transition != nil)
 	return err
 }
 
