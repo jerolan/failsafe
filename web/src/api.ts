@@ -173,6 +173,7 @@ export interface AlertRule {
   id: number;
   name: string;
   project: { name: string; slug: string };
+  uptime: boolean;
   quantity: number;
   minutes: number;
   environments: string[];
@@ -187,7 +188,7 @@ export interface Alert {
   created_at: string;
   issue_count: number;
   /** The first issues. */
-  issues: { id: number; title: string }[];
+  issues: { id: number; title: string; monitor?: number }[];
   deliveries: { id: string; kind: string; address: string; attempts: number; next_attempt_at: string | null; delivered_at: string | null; problem: string }[];
 }
 

@@ -88,10 +88,14 @@ func (r report) chatText(kind string) (string, string) {
 		return title, chatEscape(kind, cut(title+"\n"+sample, limit))
 	}
 	text := title
+	subject, detail := "Issue: ", "Culprit: "
+	if r.Uptime {
+		subject, detail = "Monitor: ", "Reason: "
+	}
 	for _, issue := range r.Issues {
-		line := "Issue: " + cut(literal(issue.Title), 480)
+		line := subject + cut(literal(issue.Title), 480)
 		if issue.Culprit != "" {
-			line += "\nCulprit: " + cut(literal(issue.Culprit), 240)
+			line += "\n" + detail + cut(literal(issue.Culprit), 240)
 		}
 		for _, f := range issue.Fields {
 			line += "\n• " + cut(literal(f.Title), 64) + ": " + cut(literal(f.Value), 160)
@@ -138,7 +142,11 @@ func (r report) body(to Recipient, req *http.Request) ([]byte, error) {
 	case "slack":
 		blocks := []object{{"type": "section", "text": object{"type": "plain_text", "text": text}}}
 		if len(r.Issues) > 0 {
-			link := "<" + r.Issues[0].Link + "|View issue>"
+			label := "View issue"
+			if r.Uptime {
+				label = "View monitor"
+			}
+			link := "<" + r.Issues[0].Link + "|" + label + ">"
 			blocks = append(blocks, object{"type": "section", "text": object{"type": "mrkdwn", "text": link, "verbatim": true}})
 		}
 		return chatJSON(object{"text": title, "blocks": blocks})

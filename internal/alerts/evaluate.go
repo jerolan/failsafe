@@ -33,7 +33,7 @@ const evaluate = `
 		from alert_rules r
 		join active_projects p on p.id = r.project_id
 		join issues i on i.project_id = r.project_id and i.last_seen > (select evaluated_at from alert_progress) - interval '1 minute'
-		where i.event_count > 0 and not exists (select from alert_issues a where a.issue_id = i.id and a.rule_id = r.id)
+		where not i.downtime and i.event_count > 0 and not exists (select from alert_issues a where a.issue_id = i.id and a.rule_id = r.id)
 			and r.quantity = (
 				select count(*) from (
 					select from events e

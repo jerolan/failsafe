@@ -119,11 +119,12 @@ function RuleForm({ rule, canEmail }: { rule?: AlertRule; canEmail: boolean }) {
   const recipient = ({ kind, address, tags, zulip }: Row): Recipient => ({ kind, address, zulip, tags: list(tags) });
   const change = (key: number, part: Partial<Row>) => setRows(rows.map((row) => (row.key === key ? { ...row, ...part } : row)));
 
-  const form = useForm(async ({ name, quantity, minutes, environments }) => {
+  const form = useForm(async ({ name, quantity, minutes, environments, uptime }) => {
     setSaved(false);
     const body = {
       project: slug,
       name,
+      uptime: uptime === "on",
       quantity: Number(quantity),
       minutes: Number(minutes),
       environments: list(environments!),
@@ -171,6 +172,7 @@ function RuleForm({ rule, canEmail }: { rule?: AlertRule; canEmail: boolean }) {
         <Field label="In this number of minutes" name="minutes" type="number" min={1} max={32767} defaultValue={rule?.minutes ?? 1} error={form.errorFor("minutes")} required />
         <small>Each issue sends one alert for this rule. 1 event in 1 minute sends an alert for each new issue.</small>
       </fieldset>
+      <label><input type="checkbox" name="uptime" defaultChecked={rule?.uptime} /> Also notify when linked monitors go down or recover</label>
       <Field
         label="Environments"
         name="environments"
@@ -309,7 +311,7 @@ function RecentAlerts({ id }: { id: number }) {
                 <td>
                   {alert.issues.map((issue) => (
                     <div key={issue.id}>
-                      <Link className="alert-issue" to={`/issues/${issue.id}`}>{issue.title}</Link>
+                      <Link className="alert-issue" to={issue.monitor ? `/uptime/${issue.monitor}` : `/issues/${issue.id}`}>{issue.title}</Link>
                     </div>
                   ))}
                   {alert.issue_count > alert.issues.length && <small>and {alert.issue_count - alert.issues.length} more</small>}

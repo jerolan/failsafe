@@ -143,7 +143,7 @@ func serve() error {
 
 	versions := releases.New(pool, cfg.URL)
 	alerting := alerts.New(pool, cfg.URL, cfg.AllowPrivateWebhooks, cfg.Email)
-	monitors := &uptime.Service{DB: pool, Private: cfg.AllowPrivateMonitors}
+	monitors := &uptime.Service{DB: pool, Events: store, Private: cfg.AllowPrivateMonitors}
 
 	receiver := ingest.New(pool, store, maps, cfg.LogsDays)
 	defer receiver.Close()
@@ -207,6 +207,7 @@ func serve() error {
 		})
 	}
 	go schedule.Every(ctx, pool, "move issue events", time.Second, issues.MovePending)
+	go schedule.Every(ctx, pool, "apply pending monitor transitions", time.Second, monitors.CatchUp)
 	go schedule.Every(ctx, pool, "evaluate alert rules", 15*time.Second, alerting.Evaluate)
 	var deliveries sync.WaitGroup
 	defer func() {

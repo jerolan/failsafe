@@ -16,13 +16,19 @@ const refusals = {
 
 test("chat receivers accept tests and alerts and explain refusals", async ({ database, context, page }) => {
   test.slow();
-  const server = await Server.start(database, { env: { ALLOW_PRIVATE_WEBHOOKS: "true" } });
+  const server = await Server.start(database, { env: { ALLOW_PRIVATE_WEBHOOKS: "true", ALLOW_PRIVATE_MONITORS: "true" } });
   const errors: unknown[] = [];
   const deliveries = new Map<string, string[]>();
+  const notices = new Map<string, string[]>();
+  let up = false;
   let mode = "accept";
   let redirects = 0;
   const receiver = createServer(async (req, res) => {
     try {
+      if (req.url === "/probe") {
+        res.writeHead(up ? 200 : 503).end("private target body");
+        return;
+      }
       const kind = req.url!.startsWith("/api/v1/messages") ? "zulip" : req.url!.split(/[/?]/)[1] as keyof typeof refusals;
       const chunks: Buffer[] = [];
       for await (const chunk of req) chunks.push(chunk as Buffer);
@@ -86,6 +92,15 @@ test("chat receivers accept tests and alerts and explain refusals", async ({ dat
         }
       }
       expect(text).toContain("Failsafe");
+      if (mode === "uptime") {
+        expect(text).toContain("/organizations/acme/uptime/");
+        expect(text).not.toContain("/probe");
+        expect(text).not.toContain("private target body");
+        if (text.includes("Store is down")) expect(text).toContain("Wrong status");
+        else expect(text).toContain("Store is back up");
+        if (kind === "slack") expect(JSON.parse(raw).blocks[1].text.text).toContain("|View monitor>");
+        notices.set(kind, [...(notices.get(kind) ?? []), text]);
+      }
       if (mode === "redirect") {
         redirects++;
         res.writeHead(302, { location: "/slack" }).end();
@@ -186,7 +201,7 @@ test("chat receivers accept tests and alerts and explain refusals", async ({ dat
     await expect(page.getByRole("alert")).toContainText("Key Words Not Found");
     if (evidence) await page.screenshot({ path: `${evidence}/t528-refused.png`, fullPage: true });
     mode = "deliver";
-    const saved = await send("alert-rules", { project: project.slug, name: "Chat", quantity: 1, minutes: 1, recipients });
+    const saved = await send("alert-rules", { project: project.slug, name: "Chat", uptime: true, quantity: 1, minutes: 1, recipients });
     expect(saved.status, await saved.text()).toBe(201);
     const event_id = newId();
     const privacy = await fetch(`${server.url}/internal/projects/shop`, {
@@ -202,6 +217,15 @@ test("chat receivers accept tests and alerts and explain refusals", async ({ dat
     expect(logs).toContain("the receiver answered 503");
     expect(logs).not.toContain("private receiver reply");
     for (const ids of deliveries.values()) expect(ids).toEqual([ids[0], ids[0]]);
+    mode = "uptime";
+    const monitor = await send("monitors", { name: "Store", project: "1", url: url+"/probe", interval: 1, confirmationThreshold: 1 });
+    expect(monitor.status).toBe(201);
+    await until("outage at all seven receivers", async () => errors.length || notices.size === 7);
+    expect(errors).toEqual([]);
+    up = true;
+    await until("recovery at all seven receivers", async () => errors.length || [...notices.values()].every(messages => messages.length >= 2));
+    expect(errors).toEqual([]);
+    for (const messages of notices.values()) expect(messages).toEqual([expect.stringContaining("Store is down"), expect.stringContaining("Store is back up")]);
   } finally {
     receiver.closeAllConnections();
     receiver.close();

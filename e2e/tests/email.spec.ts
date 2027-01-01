@@ -365,3 +365,75 @@ test("a fixed address survives the notification upgrade", async ({ database }) =
     expect(smtp.recipients()).toEqual([owner.email]);
   } finally { await smtp.stop(); }
 });
+
+test("enable uptime with the keyboard and follow the outage and recovery in email", async ({ database, context, page }) => {
+  const { AxeBuilder } = await import("@axe-core/playwright");
+  const { smtp, server, stop } = await start(database, {}, { ALLOW_PRIVATE_MONITORS: "true" });
+  let up = false;
+  const target = createServer((_, res) => res.writeHead(up ? 200 : 503).end("private body"));
+  await new Promise<void>(resolve => target.listen(0, resolve));
+  try {
+    const cookie = await logIn(server, context);
+    await createProject(server, { cookie });
+    await page.goto(`${server.url}/organizations/acme/alerts/new`);
+    await page.getByLabel("Name", { exact: true }).fill("Operations");
+    const notify = page.getByLabel(/linked monitors/);
+    await notify.press("Space");
+    await page.getByRole("button", { name: "Create rule" }).press("Enter");
+    await expect(page.getByRole("heading", { name: "Operations" })).toBeVisible();
+    await expect(notify).toBeChecked();
+    await page.goto(`${server.url}/organizations/acme/uptime/new`);
+    await page.getByLabel("Monitor name").fill("Storefront");
+    await page.getByLabel("Target").fill(`http://host.docker.internal:${(target.address() as AddressInfo).port}/private-target`);
+    await page.getByLabel(/Interval/).fill("1");
+    await page.getByRole("combobox", { name: "Project", exact: true }).selectOption({ label: "Shop" });
+    await page.getByRole("button", { name: "Save monitor" }).press("Enter");
+    await until("outage email", async () => smtp.mails.length === 1);
+    expect(smtp.mails[0]!.mail.subject).toBe("[Shop] Storefront is down");
+    expect(smtp.mails[0]!.mail.text).toContain("Wrong status");
+    expect(smtp.mails[0]!.mail.text).toContain("/organizations/acme/uptime/");
+    expect(smtp.mails[0]!.mail.text).not.toContain("private");
+    const outage = page.getByRole("link", { name: "View downtime issue" });
+    await expect(outage).toBeVisible();
+    const href = await outage.getAttribute("href");
+    expect(href).toMatch(/issues\/\d+$/);
+    up = true;
+    await until("recovery email", async () => smtp.mails.length === 2);
+    expect(smtp.mails[1]!.mail.subject).toBe("[Shop] Storefront is back up");
+    await page.getByLabel("Changes only").press("Space");
+    await expect(page.getByRole("cell", { name: "Up", exact: true })).toBeVisible();
+    for (const colorScheme of ["light", "dark"] as const) {
+      const width = colorScheme === "light" ? 1200 : 360;
+      await page.emulateMedia({ colorScheme });
+      await page.setViewportSize({ width, height: 780 });
+      expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(width);
+      await page.screenshot({ path: `../.tmp/uptime-${colorScheme}.png`, fullPage: true });
+      const result = await new AxeBuilder({ page }).withTags(["wcag2a","wcag2aa","wcag21a","wcag21aa","wcag22aa","best-practice"]).analyze();
+      expect(result.violations.map(v => [v.id, v.nodes.map(n => n.target)])).toEqual([]);
+    }
+    await page.goto(new URL(href!, server.url).href);
+    await expect(page.getByText("Storefront is down", { exact: true }).first()).toBeVisible();
+    await page.screenshot({ path: "../.tmp/resolved-issue.png", fullPage: true });
+  } finally { target.closeAllConnections(); target.close(); await stop(); }
+});
+
+test("uptime email reaches a subscribed member once alongside a fixed address", async ({ database }) => {
+  const { smtp, server, stop } = await start(database);
+  try {
+    const { cookie } = await setUp(server);
+    const project = await createProject(server, { cookie });
+    const saved = await call(server, cookie, "/alert-rules", "POST", { name: "Operations", project: project.slug,
+      quantity: 1, minutes: 1, uptime: true, recipients: [email("fixed@example.org"), { kind: "members", address: "" }] });
+    expect(saved.status).toBe(201);
+    const rule = (await saved.json()).id;
+    const monitor = await call(server, cookie, "/monitors", "POST", { name: "Store", project: "1", interval: 86400,
+      confirmationThreshold: 1, url: "https://shop.example.invalid" });
+    expect(monitor.status).toBe(201);
+    await until("both uptime emails", async () => (await results(server, cookie, rule))[0]?.filter(d => d.delivered).length === 2);
+    expect(smtp.recipients().sort()).toEqual([owner.email, "fixed@example.org"].sort());
+    for (const { mail } of smtp.mails) {
+      expect(mail.subject).toBe("[Shop] Store is down");
+      expect(mail.text).toContain("/organizations/acme/uptime/");
+    }
+  } finally { await stop(); }
+});

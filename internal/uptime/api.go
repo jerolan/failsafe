@@ -14,6 +14,7 @@ import (
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
 
+	"github.com/jerolan/failsafe/internal/events"
 	"github.com/jerolan/failsafe/internal/httpapi"
 	"github.com/jerolan/failsafe/internal/identity"
 	"github.com/jerolan/failsafe/internal/outbound"
@@ -21,6 +22,7 @@ import (
 
 type Service struct {
 	DB      *pgxpool.Pool
+	Events  *events.Store
 	Private bool
 }
 
@@ -173,20 +175,18 @@ func (s *Service) handle(w http.ResponseWriter, r *http.Request) error {
 				return err
 			}
 		}
-		q := r.URL.Query()
-		checks := `select coalesce(jsonb_agg(item order by started_at desc),'[]') from (
-			select started_at,jsonb_build_object('startCheck',started_at,'isUp',is_up,'responseTime',duration_ms,
+		checks := `select started_at,jsonb_build_object('startCheck',started_at,'isUp',is_up,'responseTime',duration_ms,
 			'reason',case reason when 'Timeout' then 1 when 'Wrong status' then 2 when 'Missing text' then 3 when 'TLS error' then 4 when 'Network error' then 5 else 0 end,
-			'detail',reason,'isChange',is_change) item from monitor_checks where monitor_id=m.id`
+			'detail',reason,'isChange',is_change) item from monitor_checks where monitor_id=`
 		if strings.HasSuffix(strings.TrimSuffix(r.URL.Path, "/"), "/checks") {
-			if q.Get("is_change") == "true" {
-				checks += " and is_change"
-			}
-			return tx.QueryRow(ctx, `select (`+checks+` order by started_at desc limit 60) c)`+from+` and m.id=$2`, org, id).Scan(&response)
+			var err error
+			response, err = history(w, r, tx, id, checks)
+			return err
 		}
+		checks = `select coalesce(jsonb_agg(item order by started_at desc),'[]') from (` + checks + "m.id"
 		query := `select m.config || jsonb_build_object('id',m.id,'organizationID',m.organization_id,'projectID',m.project_id::text,
 			'projectName',p.name,'environmentID',e.id,'envName',e.name,'created',m.created,'endpointID',null,'heartbeatEndpoint',null,
-			'isUp',m.is_up,'lastChange',m.last_change,'checks',(`+checks+` order by started_at desc limit 60) c)) item`+from
+			'incidentID',m.incident,'isUp',m.is_up,'lastChange',m.last_change,'checks',(`+checks+` order by started_at desc limit 60) c)) item`+from
 		if id > 0 {
 			return tx.QueryRow(ctx, query+` and m.id=$2`, org, id).Scan(&response)
 		}

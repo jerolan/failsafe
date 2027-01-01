@@ -50,6 +50,7 @@ export function Alerts() {
                   </Link>
                   <small>
                     {count(rule.quantity, "event")} in {count(rule.minutes, "minute")}
+                    {rule.uptime && " · Uptime"}
                     {rule.environments.length > 0 && ` in ${rule.environments.join(", ")}`}
                   </small>
                 </td>

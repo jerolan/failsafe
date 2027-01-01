@@ -77,6 +77,12 @@ test("navigate Uptime by keyboard on a phone, edit and remove a monitor", async 
   await expect(page.getByRole("heading", { name: "Service health" })).toBeVisible();
   await expect(page.getByText("Up", { exact: true }).first()).toBeVisible();
   expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(360);
+  await expect(page.getByText("100% successful", { exact: true })).toBeVisible();
+  await page.getByLabel("History period").selectOption("90");
+  await page.getByLabel("Changes only").press("Space");
+  await expect(page.getByRole("img", { name: /Mean response time/ })).toBeVisible();
+  await expect(page.getByLabel("Changes only")).toBeChecked();
+  await page.screenshot({ path: "../.tmp/history-phone.png", fullPage: true });
   await page.getByRole("button", { name: "Edit monitor" }).press("Enter");
   await page.getByLabel("Monitor name").fill("Renamed");
   await page.getByRole("button", { name: "Save monitor" }).press("Enter");
@@ -185,6 +191,8 @@ test("rolling migration keeps old projects live and expires history without losi
   await current.restart();
   await until("expired", async () => (await read()).checks.length === 0);
   expect(await read()).toMatchObject({ isUp: true, lastChange });
+  const history = await fetch(current.url + path + "/checks?summary=1&days=90", { headers: session });
+  expect(await history.json()).toMatchObject({ total: 0, successPercent: null, meanMs: null });
 });
 
 test("editing and deleting while the receiver is busy discard late results", async ({ database }) => {
@@ -375,5 +383,73 @@ test("monitor cursors traverse equal names and statuses in both directions witho
   const first = await page("?sort=name&limit=5");
   await database.sql("update organizations set open_membership=false; delete from team_members; update members set role='admin'");
   expect((await page(first.next)).ids).toEqual(ids.slice(6,15).filter((_,i) => i%2 === 0));
+  expect((await fetch(`${server.url}${path}${ids[1]}/checks/?summary=1`, { headers })).status).toBe(404);
+  expect((await fetch(`${server.url}${path}${ids[0]}/checks/?summary=1`, { headers })).status).toBe(200);
   expect((await fetch(server.url+path+"?cursor=bad", {headers})).status).toBe(400);
+});
+
+test("history distinguishes unknown from empty and pages changes independently of totals", async ({ server, database }) => {
+  const call = await client(server);
+  await database.sql(`do $$ declare d date := current_date-1; begin
+    execute format('create table if not exists monitor_checks_%s partition of monitor_checks for values from (%L) to (%L)',to_char(d,'YYYYMMDD'),d,d+1);
+    end $$`);
+  const saved = { id: await database.sql(`insert into monitors(organization_id,config,due) values(1,'{"interval":60}',now()+interval '1 day') returning id`) };
+  const path = `${saved.id}/checks/?summary=1&limit=2`;
+  const read = async (suffix = "") => (await call("GET", path + suffix)).json();
+  expect(await read()).toMatchObject({ items: [], total: 0, successPercent: null, meanMs: null });
+  await database.sql(`insert into monitor_checks(monitor_id,started_at) values(${saved.id},now()-interval '5 minutes')`);
+  expect(await read()).toMatchObject({ total: 1, unknown: 1, successPercent: null, meanMs: null });
+  await database.sql(`insert into monitor_checks(monitor_id,started_at,is_up,duration_ms,is_change)
+    select ${saved.id},now()-n*interval '1 minute',n<3,n*10,n<>2 from generate_series(1,4) n`);
+  const plain = await call("GET", `${saved.id}/checks/?limit=2`);
+  expect(plain.headers.get("link")).toContain('rel="next"; results="true"');
+  expect(await plain.json()).toMatchObject([{ isUp: true, responseTime: 10 }, { isUp: true, responseTime: 20 }]);
+  expect((await call("GET", path+"&cursor=bad")).status).toBe(400);
+  const first = await read();
+  expect(first).toMatchObject({ total: 5, unknown: 1, successPercent: 50, meanMs: 25 });
+  expect(first.buckets.reduce((n: number, b: { total: number }) => n+b.total, 0)).toBe(5);
+  expect(first.items.map((c: { responseTime: number }) => c.responseTime)).toEqual([10,20]);
+  const next = await read(`&cursor=${first.next}`);
+  expect(next.items.map((c: { responseTime: number }) => c.responseTime)).toEqual([30,40]);
+  expect((await read(`&cursor=${next.previous}`)).items).toEqual(first.items);
+  const changes = await read("&is_change=true");
+  expect(changes.items.map((c: { responseTime: number }) => c.responseTime)).toEqual([10,30]);
+  expect((await read(`&is_change=true&cursor=${changes.next}`)).items).toHaveLength(1);
+});
+
+test("published monitor writer keeps recording after history migration", async ({ database }) => {
+  // Last published image before uptime notifications, with active checks.
+  const old = await Server.start(database, { ...options, image: "ghcr.io/jerolan/failsafe:df4cf5d81e803140d46e6882a57b04cadfe080b2" });
+  const token = await createToken(old, await setUp(old), ["org:read", "project:write"]);
+  const headers = { authorization: `Bearer ${token}` };
+  const call = (method: string, suffix: string, data?: unknown) => fetch(old.url+path+suffix, { method, headers, body: JSON.stringify(data) });
+  const saved = await (await call("POST", "", local)).json();
+  const detail = async () => (await (await call("GET", `${saved.id}/`)).json());
+  await until("old baseline", async () => (await detail()).isUp === true);
+  const current = await Server.start(database, options);
+  const before = (await detail()).checks.length;
+  await current.kill();
+  await until("old image commits after migration", async () => (await detail()).checks.length > before);
+  await old.kill();
+  await current.restart();
+  const history = await (await fetch(`${current.url}${path}${saved.id}/checks/?summary=1`, { headers })).json();
+  expect(history.total).toBeGreaterThan(before);
+  expect(history.successPercent).toBe(100);
+});
+
+
+test("three successes match the GlitchTip 7 check array, filters and limit", async ({ server, database }) => {
+  // Captured on GlitchTip 7.0.0 after three successful heartbeat POSTs.
+  const call = await client(server);
+  const id = await database.sql(`insert into monitors(organization_id,config,due) values(1,'{"interval":60}',now()+interval '1 day') returning id`);
+  await database.sql(`insert into monitor_checks(monitor_id,started_at,is_up,is_change)
+    select ${id},now()-n*interval '1 millisecond',true,n=3 from generate_series(1,3) n`);
+  for (const [filter, count] of [["", 3], ["?is_change=true", 1], ["?is_change=false", 2], ["?limit=1", 1]] as const) {
+    const response = await call("GET", `${id}/checks/${filter}`);
+    expect(response.status).toBe(200);
+    expect(response.headers.has("link")).toBe(true);
+    const checks = await response.json();
+    expect(checks).toHaveLength(count);
+    for (const check of checks) expect(check).toMatchObject({ startCheck: expect.any(String), isUp: true, responseTime: null, reason: 0 });
+  }
 });
