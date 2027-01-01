@@ -19,6 +19,8 @@ The envelope endpoint accepts a `log` container with MIME type `application/vnd.
 
 The receiver rejects records older than the configured log retention period. It shifts timestamps more than 60 seconds ahead to receipt time. This follows Relay’s [retention and future-time policies](https://github.com/getsentry/relay/blob/2fade7c98223a2dfd1b3fee6d0a173f917a59fa3/relay-server/src/processing/utils/normalize.rs) with two differences: Failsafe does not use `sent_at` to adjust client clocks or wait for the [55-minute drift threshold](https://github.com/getsentry/relay/blob/2fade7c98223a2dfd1b3fee6d0a173f917a59fa3/relay-server/src/services/processor/envelope.rs#L48). A fast clock could otherwise hide a message for nearly an hour. Timestamps up to 60 seconds ahead appear when the selected interval reaches them.
 
+For a legacy `otel_log`, omit `body` to store an empty message. A numeric or boolean body becomes text. An array body becomes compact JSON. Both `array_value` and `arrayValue` wrappers work. A homogeneous attribute array keeps its element type, so you can search it with `labels[*]:red`.
+
 Attributes must contain scalar values or flat arrays of one type. To bound memory during decoding, a record can have at most 65,536 opening brackets, opening braces and commas outside strings. The indexed service and environment together can use up to 2,000 UTF-8 bytes. Invalid values, including doubles that overflow or underflow, count against the individual record only.
 
 Project privacy settings scrub the body and individual attribute values by name before storage. The server derives service and environment from those scrubbed values. It adds no IP address or user agent. The health check filter also examines message and attribute text. Avoid putting private data in attribute names.
@@ -71,6 +73,9 @@ Choose a project, environment, level, service, host, trace ID or interval. Enter
 
 - `payment "card expired"` finds messages containing both substrings. Quote punctuation such as `"status:400"`. `%` and `_` match literally.
 - `message:paid` matches the entire message. `message:*paid*` allows text before and after it.
+- `severity:error` and `level:error` select the same severity group. `!severity:[warn,error]` excludes both groups. Use `trace:` with a 32-digit hexadecimal trace ID or `span_id:` with a 16-digit hexadecimal span ID. These fields accept exact values and lists. Prefix a field with `!` to exclude matches.
+- `severity_number:>=17` compares the stored severity number (1–24). `log.severity_number` is equivalent. `severity_text` and `log.severity_text` mean `severity`; `log.body` means `message`.
+- `browser.name`, `browser.version`, `sdk.name`, `sdk.version`, `origin`, `message.template`, `message.parameter.*` and `trace.parent_span_id` search the matching `sentry.` attributes. `replay.id` and `replay_id` search `sentry.replay_id`. Reserved fields such as `payload_size`, `observed_timestamp` and `release.version` return a validation error. Other attribute names, including `log.custom`, stay literal.
 - `region:[east,west] !stage:test` accepts either region and excludes test records. Missing attributes pass a negative filter.
 - `amount:>=10 amount:<20` compares numbers. `amount:10` matches a number and `amount:"10"` matches a string. `region:us-*` matches a prefix.
 

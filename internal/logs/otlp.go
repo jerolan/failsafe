@@ -279,6 +279,17 @@ func anyValue(raw any, settings privacy.Settings) (attribute, bool) {
 	return a, true
 }
 
+func (body attribute) message() string {
+	if _, array := body.Value.([]any); array {
+		encoded, _ := json.Marshal(body.Value)
+		return string(encoded)
+	}
+	if body.Value == nil {
+		return ""
+	}
+	return fmt.Sprint(body.Value)
+}
+
 func convert(fields map[string]any, base map[string]attribute, settings privacy.Settings, now int64) (Record, bool) {
 	if fields == nil || base == nil {
 		return Record{}, false
@@ -300,13 +311,7 @@ func convert(fields map[string]any, base map[string]attribute, settings privacy.
 	if !ok {
 		return Record{}, false
 	}
-	message := ""
-	if _, array := body.Value.([]any); array {
-		encoded, _ := json.Marshal(body.Value)
-		message = string(encoded)
-	} else if body.Value != nil {
-		message = fmt.Sprint(body.Value)
-	}
+	message := body.message()
 	in := wireRecord{Body: &message, Attributes: maps.Clone(base), Level: "info"}
 	// Field scrubs arrays in place. Keep inherited values pristine for siblings.
 	if settings.Enabled() {

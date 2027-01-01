@@ -494,7 +494,13 @@ test("OTLP reports permanent record losses and refuses ambiguous media", async (
 // Failsafe infers severity, retains promoted attributes and uses event time for lastSeen.
 // Failsafe uses the event nanoseconds and sequence for IDs instead of UUIDv7,
 // derives resources from visible retained rows, and reserves typed syntax for the UI.
-test("GlitchTip log list, detail and resources", async ({server,context}) => {
+// GlitchTip lists the organization's 100 most recently seen resources across days.
+// Failsafe limits each read to one UTC receipt day to bound scans and checks project
+// visibility on every page. Follow Link even on an empty day; merge by type and name.
+// Legacy otel_log: GlitchTip unwraps scalars and defaults missing bodies to "".
+// Failsafe follows Relay for boolean and array bodies (JSON text) and decodes
+// array attributes to searchable values instead of retaining AnyValue wrappers.
+test("GlitchTip log list, detail and resources", async ({server,context,database}) => {
   const session = {cookie:await logIn(server,context)};
   const project = await createProject(server,session);
   const token = await createToken(server,session,["event:read"]);
@@ -514,6 +520,14 @@ test("GlitchTip log list, detail and resources", async ({server,context}) => {
   expect(next).toHaveLength(1);
   expect(next[0].id).not.toBe(row.id);
   expect(await (await call("resources/?resource_type=service")).json()).toMatchObject([{type:"service",name:"checkout"}]);
+  await database.sql(`do $$ declare d date := (now() at time zone 'UTC')::date-1; begin
+    execute format('create table logs_%s partition of logs for values from (%L) to (%L)',to_char(d,'YYYYMMDD'),d,d+1);
+    update logs set day=d;
+  end $$`);
+  const today = await call("resources/?resource_type=service");
+  expect(await today.json()).toEqual([]);
+  const older = today.headers.get("link")!.match(/cursor="([^"]+)"/)![1];
+  expect(await (await call(`resources/?resource_type=service&cursor=${older}`)).json()).toMatchObject([{type:"service",name:"checkout"}]);
 });
 
 // GlitchTip stores 256 hash buckets per resource and filters whole hours.
