@@ -10,3 +10,10 @@ Use a disposable instance. Leave private access off. Run `instance.sh setup` onc
 For successful checks, run `cd e2e && npx playwright test uptime.spec.ts`. The test starts separate disposable servers with `ALLOW_PRIVATE_MONITORS=true` and controlled receivers. It also kills both replicas during a POST. For cadence measurements run `MEASURE_MONITORS=1 npx playwright test monitor-capacity.spec.ts` separately.
 
 For list navigation, use the `monitor cursors` case in `uptime.spec.ts`. It creates 107 monitors on a disposable server, checks every sort in both directions and follows the API links. The browser goes forward twice, returns to the middle page and changes sort. Revoking project access must remove restricted monitors even with a cursor issued before the change.
+
+## Status pages
+
+1. With a disposable monitor, follow **Uptime → Status pages**. At 360 px, use Enter to create a private page named `Shop health`. Toggle a monitor with Space and save the selection.
+2. Open **Preview**. Check the title, service name and state. Open the same address in a signed-out context: expect 404.
+3. Go back and **Publish**. Reload the signed-out page. Inspect the HTML and network responses for targets, project data and unselected names. Only service names, states, last changes and the title should be present.
+4. Clear the selection and save. Reload for **No services**. **Unpublish**, reload again and expect 404. Run `cd e2e && npx playwright test --no-deps --project=all tests/status-pages.spec.ts` for replica, deletion, mobile keyboard and axe checks.

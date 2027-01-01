@@ -1,3 +1,4 @@
+import { StatusPages } from "./pages/StatusPages";
 import { Uptime } from "./pages/Uptime";
 import { Logs } from "./pages/Logs";
 import { ConfirmEmail, Register } from "./pages/Registration";
@@ -135,6 +136,7 @@ function Account() {
         <Route path="/projects/:slug/settings/keys" element={<ProjectSettings canEdit={canEditProjects} keys />} />
         <Route path="/projects/:slug/settings/environments" element={<ProjectSettings canEdit={canEditProjects} environments />} />
         <Route path="/uptime" element={<Uptime canEdit={canEditProjects} />} />
+        <Route path="/uptime/status-pages" element={<StatusPages canEdit={canEditProjects} />} />
         <Route path="/uptime/:monitor" element={<Uptime canEdit={canEditProjects} />} />
         <Route path="/alerts" element={<Alerts />} />
         <Route path="/alerts/:rule" element={<AlertRulePage />} />

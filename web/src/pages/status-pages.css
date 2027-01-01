@@ -1,0 +1,9 @@
+.status-pages { max-width: 44rem; overflow-wrap: anywhere; }
+.status-pages form { max-width: 24rem; margin-block: 1rem; }
+.status-pages :is(input, .field, fieldset) { min-width: 0; }
+.status-pages section { margin-block: 1.5rem; padding: 1rem; border: 1px solid var(--line); border-radius: 8px; background: var(--surface); }
+.status-pages h2 { margin-top: 0; }
+.status-pages fieldset { border: 0; margin: 1rem 0; padding: 0; }
+.status-pages legend { font-weight: 600; }
+.status-pages fieldset label { display: block; padding-block: .5rem; cursor: pointer; }
+.status-pages [role="status"] { margin-top: .5rem; }
