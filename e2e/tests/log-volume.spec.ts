@@ -1,3 +1,4 @@
+import { withBlockedLogReads } from "../blocked-log-read.ts";
 import { AxeBuilder } from "@axe-core/playwright";
 import type { Page } from "@playwright/test";
 import { createProject, dsnFor, expect, logIn, test } from "../harness.ts";
@@ -48,7 +49,7 @@ async function capture(page:Page,state:string){
   }
 }
 
-test("log volume counts progressively, retries and selects UTC intervals",async({server,context,page})=>{
+test("log volume counts progressively, retries and selects UTC intervals",async({server,context,page,database})=>{
   const headers={cookie:await logIn(server,context)};
   const {start,end}=await seed(dsnFor(await createProject(server,headers),server));
   const path=server.url+"/organizations/acme/logs?"+new URLSearchParams({start,end});
@@ -58,7 +59,7 @@ test("log volume counts progressively, retries and selects UTC intervals",async(
   const requests:string[]=[];
   page.on("request",r=>{if(r.url().includes("/internal/logs"))requests.push(new URL(r.url()).pathname)});
   await page.route("**/internal/logs/stats?*",async route=>{
-    if(++calls===2){await gate;return route.fulfill({status:503,json:{detail:"Log search timed out. Choose a shorter interval."}})}
+    if(++calls===2) await gate;
     await route.continue();
   });
   const chart=page.getByRole("region",{name:"Log volume"});
@@ -69,8 +70,13 @@ test("log volume counts progressively, retries and selects UTC intervals",async(
     expect(requests[0]).toBe("/internal/logs");
     await expect(chart).toContainText("Not counted yet");
     await capture(page,"counting");
+    await withBlockedLogReads(database, async () => {
+      const response = page.waitForResponse(r => r.url().includes("/internal/logs/stats?"));
+      release();
+      expect((await response).status()).toBe(503);
+      await expect(chart.getByRole("alert")).toContainText("shorter interval");
+    });
   }finally{release()}
-  await expect(chart.getByRole("alert")).toContainText("shorter interval");
   await capture(page,"error");
   await chart.getByRole("button",{name:"Try again"}).press("Enter");
   await expect(chart).toContainText("5 logs total");

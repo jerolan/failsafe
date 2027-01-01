@@ -29,6 +29,8 @@ func FuzzRecord(f *testing.F) {
 	f.Add([]byte(strings.Replace(sdk, `"integer","value":9223372036854775807`, `"double","value":1e-99999`, 1)))
 	f.Add([]byte(`{"timeUnixNano":"123","body":{"stringValue":"Hello"},"attributes":[{"key":"count","value":{"doubleValue":0e-99999}}]}`))
 	f.Add([]byte(`{"timeUnixNano":"123","body":{"stringValue":"Hello"}}`))
+	f.Add([]byte(`{"time_unix_nano":"123","body":{"array_value":{"values":[{"bool_value":false}]}},"attributes":{"labels":["a","b"]}}`))
+	f.Add([]byte(`{"timeUnixNano":"123"}`))
 	f.Fuzz(func(t *testing.T, data []byte) {
 		r, ok := logs.Parse(data, privacy.Settings{ScrubEmails: true})
 		if !ok {

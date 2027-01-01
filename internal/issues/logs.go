@@ -368,18 +368,16 @@ func (a *logArgs) logFilters(q url.Values, public, repeated bool) (string, strin
 	var levels []string
 	var seen [6]bool
 	for _, level := range q["level"] {
-		found := false
-		for i, name := range logLevels {
-			if strings.EqualFold(level, name) || name == "warn" && strings.EqualFold(level, "warning") {
-				if !seen[i] {
-					levels = append(levels, fmt.Sprintf("severity between %d and %d", i*4+1, i*4+4))
-					seen[i] = true
-				}
-				found = true
+		i := logLevelIndex(level)
+		if i < 0 {
+			if !public && level != "" {
+				return "", "", httpapi.Invalid("level", "Choose a log level")
 			}
+			continue
 		}
-		if !found && !public && level != "" {
-			return "", "", httpapi.Invalid("level", "Choose a log level")
+		if !seen[i] {
+			levels = append(levels, fmt.Sprintf("severity between %d and %d", i*4+1, i*4+4))
+			seen[i] = true
 		}
 	}
 	if len(levels) > 0 {

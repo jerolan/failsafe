@@ -33,10 +33,11 @@ func Legacy(data []byte, settings privacy.Settings) (Record, bool) {
 	if err != nil || ns == 0 {
 		ns, err = strconv.ParseInt(get("observedTimeUnixNano", "observed_time_unix_nano"), 10, 64)
 	}
-	body, ok := unwrap(fields["body"]).Value.(string)
-	if err != nil || ns <= 0 || !ok || strings.ContainsRune(body, 0) {
+	value := legacyValue(fields["body"], settings)
+	if err != nil || ns <= 0 || fields["body"] != nil && value.Type == "" {
 		return Record{}, false
 	}
+	body := value.message()
 	input := wireRecord{Body: &body, Level: strings.ToLower(get("severityText", "severity_text")), Attributes: make(map[string]attribute)}
 	input.Severity, _ = strconv.Atoi(get("severityNumber", "severity_number"))
 	if levels[input.Level] == 0 {
@@ -56,14 +57,56 @@ func Legacy(data []byte, settings privacy.Settings) (Record, bool) {
 			if !ok {
 				return Record{}, false
 			}
-			input.Attributes[key] = unwrap(pair["value"])
+			input.Attributes[key] = legacyValue(pair["value"], settings)
 		}
 	case map[string]any:
 		for key, raw := range attrs {
-			input.Attributes[key] = unwrap(raw)
+			input.Attributes[key] = legacyValue(raw, settings)
 		}
 	}
 	return input.record(ns, settings)
+}
+
+// Legacy senders use plain scalars and both spellings of OTLP AnyValue.
+// Normalize only wrappers, never user attribute names or string contents.
+func legacyWrapper(raw any) any {
+	switch v := raw.(type) {
+	case string:
+		return map[string]any{"stringValue": v}
+	case bool:
+		return map[string]any{"boolValue": v}
+	case json.Number:
+		if _, err := v.Int64(); err == nil {
+			return map[string]any{"intValue": v}
+		}
+		return map[string]any{"doubleValue": v}
+	case []any:
+		return map[string]any{"arrayValue": map[string]any{"values": v}}
+	case map[string]any:
+		if len(v) != 1 {
+			return nil
+		}
+		for key, value := range v {
+			if prefix, ok := strings.CutSuffix(key, "_value"); ok {
+				return map[string]any{prefix + "Value": value}
+			}
+		}
+	}
+	return raw
+}
+
+func legacyValue(raw any, settings privacy.Settings) attribute {
+	wrapper, _ := legacyWrapper(raw).(map[string]any)
+	array, _ := wrapper["arrayValue"].(map[string]any)
+	values, _ := array["values"].([]any)
+	for i, element := range values {
+		values[i] = legacyWrapper(element)
+	}
+	a, ok := anyValue(wrapper, settings)
+	if !ok {
+		return attribute{}
+	}
+	return a
 }
 
 func unwrap(raw any) attribute {
