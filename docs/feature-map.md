@@ -106,7 +106,7 @@ The current behavior of Sentry decides how each feature behaves. Where it differ
 
 | Feature | Status | Test |
 | --- | --- | --- |
-| HTTP and port monitors | verified | [monitors](../e2e/tests/uptime.spec.ts), [dispatch](../e2e/tests/monitor-capacity.spec.ts), [retention](../e2e/tests/retention.spec.ts), [accessibility](../e2e/tests/accessibility.spec.ts) |
+| HTTP and port monitors | published | [monitors](../e2e/tests/uptime.spec.ts), [dispatch](../e2e/tests/monitor-capacity.spec.ts), [retention](../e2e/tests/retention.spec.ts), [accessibility](../e2e/tests/accessibility.spec.ts) |
 | Heartbeat and cron monitors | pending | |
 | Monitor history, charts, and alerts | pending | |
 | Public status pages | pending | |
