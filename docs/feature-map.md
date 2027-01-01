@@ -98,7 +98,7 @@ The current behavior of Sentry decides how each feature behaves. Where it differ
 | --- | --- | --- |
 | Receive logs from Sentry SDKs | in progress | [logs](../e2e/tests/logs.spec.ts), [accessibility](../e2e/tests/accessibility.spec.ts), [isolation](../e2e/tests/organization-isolation.spec.ts), [deletion](../e2e/tests/deletion.spec.ts), [reference](../e2e/tests/reference.spec.ts) |
 | Receive OpenTelemetry data | published | [OTLP](../e2e/tests/otlp.spec.ts), [official exporters](../e2e/tests/otlp-exporters.spec.ts), [reference](../e2e/tests/reference.spec.ts) |
-| Search and filter logs, also by resource | verified | [logs](../e2e/tests/logs.spec.ts), [accessibility](../e2e/tests/accessibility.spec.ts), [isolation](../e2e/tests/organization-isolation.spec.ts), [reference](../e2e/tests/reference.spec.ts), [aliases](../e2e/tests/log-aliases.spec.ts) |
+| Search and filter logs, also by resource | published | [logs](../e2e/tests/logs.spec.ts), [accessibility](../e2e/tests/accessibility.spec.ts), [isolation](../e2e/tests/organization-isolation.spec.ts), [reference](../e2e/tests/reference.spec.ts), [aliases](../e2e/tests/log-aliases.spec.ts) |
 | Log volume chart | published | [volume](../e2e/tests/log-volume.spec.ts), [logs](../e2e/tests/logs.spec.ts), [accessibility](../e2e/tests/accessibility.spec.ts), [isolation](../e2e/tests/organization-isolation.spec.ts), [reference](../e2e/tests/reference.spec.ts) |
 | Archive old logs to external storage | in progress | |
 
@@ -108,8 +108,8 @@ The current behavior of Sentry decides how each feature behaves. Where it differ
 | --- | --- | --- |
 | HTTP and port monitors | published | [monitors](../e2e/tests/uptime.spec.ts), [dispatch](../e2e/tests/monitor-capacity.spec.ts), [retention](../e2e/tests/retention.spec.ts), [accessibility](../e2e/tests/accessibility.spec.ts) |
 | Heartbeat and cron monitors | pending | |
-| Monitor history, charts, and alerts | pending | |
-| Public status pages | pending | |
+| Monitor history, charts, and alerts | in progress | |
+| Public status pages | in progress | |
 
 ## 7. Integrations
 
