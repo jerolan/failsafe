@@ -131,7 +131,11 @@ for (const target of ["project", "organization"]) test(`S3 archive signs writes,
       if ((await writer.logs()).includes("scheduled work failed")) throw new Error((await writer.logs()).split("\n").filter(line => line.includes("archive events")).join("\n").replaceAll(secret, "redacted"));
       return await live(database) === "1";
     });
-    await expect.poll(()=>database.sql("select count(*) from logs where archive_block is not null")).toBe("1");
+    await until("verified S3 log block",async ()=>{
+      const failures=(await writer.logs()).split("\n").filter(line=>line.includes("archive logs") || line.includes("log archive deferred"));
+      if(failures.length) throw new Error(failures.join("\n").replaceAll(secret,"redacted"));
+      return await database.sql("select count(*) from logs where archive_block is not null")==="1";
+    },10000);
     await writer.kill();
     const reader = await Server.start(database, { env: settings });
     const response = await fetch(`${reader.url}/internal/issues/${issue!.id}/events/${id}`, { headers: { cookie: session.cookie } });
@@ -153,6 +157,9 @@ for (const target of ["project", "organization"]) test(`S3 archive signs writes,
       await reader.restart();
     }
     await until(`${target} deleted`, async () => await database.sql("select count(*) from events") === "0");
+    // Event deletion is the first batch. Log blocks outlive all batches
+    // until the project itself has gone, then the next pass collects them.
+    await expect.poll(()=>database.sql("select count(*) from projects")).toBe("0");
     await reader.kill();
     await reader.restart();
     await until("S3 deletion", async () => await database.sql("select count(*) from archive_objects") === "0");

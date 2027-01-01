@@ -208,7 +208,19 @@ func publishLogs(ctx context.Context, db schedule.DB, day time.Time, retention i
 			cursor = ref.Block
 		}
 	}
-	return swapLogs(ctx, db, day, retention, verified)
+	// Closed-day index builds can briefly own the leaf at startup. Reuse
+	// the verified blocks while waiting, without holding a database lock.
+	for attempt := 0; ; attempt++ {
+		err := swapLogs(ctx, db, day, retention, verified)
+		if !schedule.GaveWay(err) || attempt == 7 {
+			return err
+		}
+		select {
+		case <-ctx.Done():
+			return ctx.Err()
+		case <-time.After(500 * time.Millisecond):
+		}
+	}
 }
 
 // Build the compact leaf under a writer lock. Only the final swap needs
