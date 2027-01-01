@@ -23,12 +23,20 @@ import (
 
 var storage struct {
 	dir, address, region, access, secret string
+	logs                                int
 }
 
 var invalid = errors.New("invalid event archive settings: check ARCHIVE_DAYS and either ARCHIVE_DIR or ARCHIVE_S3_* (see docs/archive.md)")
 
 func Configure() (int, error) {
 	get := os.Getenv
+	if value := get("LOGS_ARCHIVE_DAYS"); value != "" {
+		days, err := strconv.Atoi(value)
+		if err != nil || days < 1 || days > 365 || get("ARCHIVE_DAYS") == "" {
+			return 0, errors.New("LOGS_ARCHIVE_DAYS requires 1 to 365 days and configured event archive storage")
+		}
+		storage.logs = days
+	}
 	dir, bucket := get("ARCHIVE_DIR"), get("ARCHIVE_S3_BUCKET")
 	if dir == "" && bucket == "" && get("ARCHIVE_DAYS") == "" {
 		return 0, nil

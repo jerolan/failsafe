@@ -65,13 +65,13 @@ func Available(ctx context.Context, db schedule.DB) error {
 	if storage.dir != "" || storage.address != "" {
 		return nil
 	}
-	rows, err := db.Query(ctx, "select 1 from archive_objects limit 1")
+	rows, err := db.Query(ctx, "select 1 from archive_objects union all select 1 from log_blocks limit 1")
 	if err != nil {
 		return err
 	}
 	defer rows.Close()
 	if rows.Next() {
-		return errors.New("archive storage is not configured; archived events cannot be opened and retention is paused")
+		return errors.New("archive storage is not configured; archived events or logs cannot be opened and retention is paused")
 	}
 	return rows.Err()
 }
