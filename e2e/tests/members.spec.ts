@@ -62,8 +62,12 @@ function changes() {
     add("DELETE", release + "/files/{file}");
   }
   for (const suffix of ["/chunk-upload", "/artifactbundle/assemble", "/releases/{version}/commits", "/releases/{version}/deploys"]) add("POST", org + suffix);
+  // A heartbeat uses the URL secret alone. Every role must get 404 for an invalid one.
+  const heartbeat = "POST " + org + "/heartbeat_check/{secret}";
+  routes.set(heartbeat, "anonymous");
   for (const base of ["/internal", org]) {
     add("POST", base + "/monitors", "admin");
+    add("POST", base + "/monitors/{monitor}/rotate", "admin");
     add("POST", base + "/status-pages", "admin");
     add("PUT", base + "/status-pages/{page}", "admin");
     add("PUT DELETE", base + "/monitors/{monitor}", "admin");
@@ -124,6 +128,7 @@ test("every mutation checks the current role before decoding or looking up a mis
       const response = await fetch(server.url + path, { method, headers: {
         "X-Organization": "acme", ...(path.startsWith("/api") && !path.startsWith("/api/0/users/me") ? { authorization: `Bearer ${token}` } : path.endsWith("/logout") ? {} : session),
       }, body: method === "DELETE" ? undefined : "{" });
+      if (minimum === "anonymous") expect(response.status, `${role}: ${route}`).toBe(404);
       if (role === "owner") {
         expect([204, 400, 404, 409, 415, 422], route).toContain(response.status);
         baseline.set(route, response.status);
