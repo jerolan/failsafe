@@ -39,3 +39,11 @@ For ten monitors, budget about 215 MiB for 90 days of checks at one-minute inter
 | 5 s | 172,800 | 28.51 MiB | 28.51 MiB each day |
 
 The sizing test used PostgreSQL 18 and five synthetic UTC days per interval. Each hour, it inserted pending checks and updated them with results. One minute per hour had HTTP 503 failures. It verified the check, failure, and state change counts and measured each partition after vacuuming. The 90-day estimates multiply the daily median by 90. Actual disk use depends on failure patterns and how PostgreSQL reuses space.
+
+## Share a status page
+
+In **Uptime → Status pages**, enter a page name and choose **Create private page**. Select services, **Save selection**, then **Preview**. Review the title and monitor names for sensitive information. Anyone with the address can read those names, the confirmed state (Up, Down or Unknown) and the time of the last change after you choose **Publish**. Changes to a published monitor's name are public too.
+
+Share `/status-pages/{organization-slug}/{page-slug}/`. **Unpublish** restores member-only access. A private preview requires access to every selected project. Admins and higher can manage pages they can see. Deleting a monitor removes it from every page. Each request reads current data from PostgreSQL. Keep reverse proxy caching disabled for this path. Revocation cannot erase a copy someone has already viewed.
+
+For tokens, use `GET /api/0/organizations/{org}/status-pages/` with `org:read`, or `POST` with `project:write` and `{"name":"Shop health"}`. The name generates a unique slug within the organization. Pages default to private. `PUT /api/0/organizations/{org}/status-pages/shop-health/` accepts `{"monitors":[12,34]}` to replace the selection or `{"isPublic":true}` to publish (`false` to revoke). Use numeric IDs from the monitors API. An empty array clears the selection. Unlike GlitchTip 7, management responses include only monitor IDs, names, states and change times. The HTML uses no shared cache, so changes apply on the next request through any replica.

@@ -43,6 +43,7 @@ type input struct {
 }
 
 func (s *Service) Register(private, public httpapi.Registrar, auth *identity.Service) {
+	s.registerPages(private, public, auth)
 	for _, route := range []struct{ method, path, scope string }{
 		{"GET", "", identity.ReadOrganization}, {"GET", "/{monitor}", identity.ReadOrganization},
 		{"GET", "/{monitor}/checks", identity.ReadOrganization}, {"POST", "", identity.WriteProjects},

@@ -446,3 +446,19 @@ func validEmail(input string) (string, error) {
 	}
 	return email, nil
 }
+
+// Preview binds a browser session to the organization in a shared link.
+// An unrelated session has the same view as an anonymous visitor.
+func (s *Service) Preview(next httpapi.Handler) httpapi.Handler {
+	return func(w http.ResponseWriter, r *http.Request) error {
+		r.Header.Set("X-Organization", r.PathValue("org"))
+		member, err := s.member(r)
+		if err != nil && !errors.Is(err, httpapi.ErrNotFound) {
+			return err
+		}
+		if member != nil && member.Organization.Slug == r.PathValue("org") && member.allows(ReadOrganization, r) {
+			r = r.WithContext(context.WithValue(r.Context(), contextKey{}, member))
+		}
+		return next(w, r)
+	}
+}

@@ -76,6 +76,10 @@ test("axe finds no accessibility problem on any screen", async ({ server, page, 
   await create(`/issues/${issue.id}/comments`, { text: "I look at **this**" });
   await create("/projects/shop/source-links", { repository: "acme/shop", url: "https://github.com/acme/shop", provider: "GitHub", branch: "main", stack: "app/", source: "src/" });
   const monitor = await create("/monitors", { name: "Website", url: "https://shop.example.invalid/" });
+  await create("/status-pages", { name: "Service health", monitors: [monitor.id] });
+  await page.goto(server.url + "/status-pages/acme/service-health/");
+  await expect(page.getByText("Website")).toBeVisible();
+  found.push(...await check(page, "status page preview"));
   const rule = await create("/alert-rules", { name: "Many errors", project: "shop", quantity: 1, minutes: 5, recipients: [{ kind: "webhook", address: "https://example.com/hook" }] });
   const latest = await (await fetch(`${server.url}/internal/issues/${issue.id}/events/latest`, { headers })).json();
   const values: Record<string, string> = { monitor: String(monitor.id), trace: id, transaction: (await (await fetch(`${server.url}/internal/performance`, { headers })).json())[0].id, issue: String(issue.id), event: latest.id, slug: "shop", team: "acme", rule: String(rule.id) };

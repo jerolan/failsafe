@@ -29,6 +29,7 @@ export function Uptime({ canEdit }: { canEdit: boolean }) {
   if (monitor) return <Detail key={monitor} id={monitor} canEdit={canEdit} />;
   return <>
     <div className="page-header"><h1>Uptime</h1>{canEdit && <Link className="button primary" to="/uptime/new">Create monitor</Link>}</div>
+    <p><Link to="/uptime/status-pages">Status pages</Link></p>
     {list.error ? <ErrorMessage error={list.error} onRetry={() => list.refetch()} /> : !list.data ? <Loading /> : !list.data.items.length && cursor ? <Link to="/uptime">Return to the first page</Link> : !list.data.items.length ?
       <Empty title="No monitors"><p>Check whether a website or TCP service responds.</p></Empty> : <>
         <label>Sort by <select value={sort} onChange={e => setParams({ sort: e.target.value })}>

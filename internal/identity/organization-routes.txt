@@ -267,3 +267,10 @@ allow GET /api/0/organizations/{org}/monitors/{monitor}
 allow PUT /api/0/organizations/{org}/monitors/{monitor}
 allow DELETE /api/0/organizations/{org}/monitors/{monitor}
 allow GET /api/0/organizations/{org}/monitors/{monitor}/checks
+allow GET /internal/status-pages
+allow POST /internal/status-pages
+allow PUT /internal/status-pages/{page}
+allow GET /api/0/organizations/{org}/status-pages
+allow POST /api/0/organizations/{org}/status-pages
+allow PUT /api/0/organizations/{org}/status-pages/{page}
+allow GET /status-pages/{org}/{page}
