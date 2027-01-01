@@ -23,6 +23,7 @@ func (s *Service) registerPages(private, public httpapi.Registrar, auth *identit
 		auth.Public(public, route.method+" /api/0/organizations/{org}/status-pages"+route.path+"/", route.scope, s.pages)
 	}
 	public.Handle("GET /status-pages/{org}/{page}/{$}", auth.Preview(s.showPage))
+	public.Handle("GET /status-pages/{org}/{page}", auth.Preview(s.showPage))
 }
 
 // Do not let a partial view of a page authorize publishing hidden projects.

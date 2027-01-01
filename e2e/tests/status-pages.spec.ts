@@ -12,6 +12,9 @@ test("status page selection and revocation reach both replicas", async ({ databa
   const call = (path: string, method = "GET", data?: unknown) => fetch(server.url + org + path, {
     method, headers: { Authorization: `Bearer ${token}` }, body: JSON.stringify(data),
   });
+  // GlitchTip 7.0.0 returned this private shape and anonymous 404. We add PUT
+  // and no-store in place of its 60-second shared public cache. Sentry de444ff
+  // has public issue sharing but no corresponding uptime page endpoint.
   const input = { name: "Shop health" };
   const created = await call("status-pages/", "POST", input);
   expect(created.status).toBe(201);
@@ -40,7 +43,7 @@ test("status page selection and revocation reach both replicas", async ({ databa
   await monitor("Excluded");
   const change = (monitors: number[], isPublic: boolean) => call("status-pages/shop-health/", "PUT", { monitors, isPublic });
   expect((await change([id], false)).status).toBe(200);
-  expect(await (await preview()).text()).toContain("Unknown");
+  expect(await (await preview()).text()).toContain(">Unknown</span>");
   await view(404);
   expect((await change([id], true)).status).toBe(200);
   await view(200, "Checkout &lt;img&gt;");
@@ -49,7 +52,7 @@ test("status page selection and revocation reach both replicas", async ({ databa
   expect((await change([], true)).status).toBe(200);
   await view(200);
   expect((await change([id], true)).status).toBe(200);
-  await until("confirmed state", async () => (await (await fetch(other.url + address)).text()).includes("Down"));
+  await until("confirmed state", async () => (await (await fetch(other.url + address)).text()).includes(">Down</span>"));
   await view(200, "Since");
   expect((await call(`monitors/${id}/`, "DELETE")).status).toBe(204);
   await view(200);
