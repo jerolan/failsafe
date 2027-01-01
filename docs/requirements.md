@@ -42,6 +42,25 @@ Each replica shares PostgreSQL. On this VM, each replica defaults to ten databas
 
 If Failsafe uses its CPU limit while PostgreSQL has capacity, test another replica. If database CPU is high, compare a larger database CPU allocation first. Check disk latency and lock waits before adding more writers. Compare the same workload, including page reads, on each configuration.
 
+### Replica and database CPU comparison
+
+Start with one replica and one PostgreSQL vCPU for the workload above. If you need two replicas, budget two database vCPUs and test your own traffic. With one database vCPU, adding a second replica pushed transaction p99 above five seconds in every burst.
+
+On the same VM and image, five rounds alternated four configurations. Each trial started with a fresh seeded database and ran all four phases once. Each replica had one vCPU and 512 MiB. PostgreSQL retained its 1 GiB limit. An instrumented client distributed writes across replicas and recorded scheduling delay. The table includes failed trials. Each latency is a per-trial p99 during the ten-second burst.
+
+| Replicas | PostgreSQL vCPUs | Full trials passed | Median transaction p99 | Worst transaction p99 | Worst generator delay p99 |
+| ---: | ---: | ---: | ---: | ---: | ---: |
+| 1 | 1 | 5/5 | 2,806 ms | 4,130 ms | 19 ms |
+| 2 | 1 | 0/5 | 7,128 ms | 7,889 ms | 42 ms |
+| 1 | 2 | 4/5 | 538 ms | 6,445 ms | 54 ms |
+| 2 | 2 | 5/5 | 537 ms | 1,163 ms | 17 ms |
+
+All 20 trials met the latency targets during the two-minute peak at 50 events, 50 transactions and 500 logs per second. During bursts, the basic configuration used a median of 0.99 database CPU cores. With two replicas and two database vCPUs, PostgreSQL used 1.84 cores. Including the time to finish outstanding requests, the two configurations processed a median of 444 and 495 error events per second respectively, alongside the transactions and logs.
+
+The failed single-replica trial with two database vCPUs returned HTTP 503 responses. It fell short by 405 events, 397 transactions and 4,100 logs. Stored counts matched accepted counts in all 20 trials. The generator's worst p99 delay was 54 ms. Host-wide disk samples showed pauses in completed writes in both passing and failing trials. These measurements do not isolate the cause of the failures.
+
+The ten-second bursts do not establish sustained capacity at that rate. [Issue #558](https://github.com/jerolan/failsafe/issues/558) tests three successive bursts on the same database without logs. The reproduction command below runs the standard single-replica workload.
+
 ## Reproduce the baseline
 
 The test needs a disposable Linux Docker environment with cgroup v2, Node.js 24, and at least 8 GiB of free disk space. It creates a separate PostgreSQL container. Run the test from the matching source revision with no other tests running.
