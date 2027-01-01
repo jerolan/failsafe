@@ -31,6 +31,7 @@ type logRow struct {
 	Body        string          `json:"body"`
 	Attributes  json.RawMessage `json:"-"`
 	ID          int64           `json:"-"`
+	Ref         []byte          `json:"-"`
 }
 
 var logLevels = []string{"trace", "debug", "info", "warn", "error", "fatal"}
@@ -137,12 +138,20 @@ func (s *Service) logs(w http.ResponseWriter, r *http.Request) error {
 	// 2 MiB. Stop before sending another row once the page has used 6 MiB.
 	var items []logRow
 	var boundaryID int64
+	var cold bool
 	// The newest minutes can contain a whole burst. Bound those reads
 	// from the first request, before scanning bodies. Older searches can
 	// use the closed-day indexes. A trace already has a selective index.
 	bounded := filters != "" && detail == "" && q.Get("trace") == "" && q.Get("traceId") == "" &&
 		(public || q.Has("page")) && pos.End > time.Now().Add(-15*time.Minute).UnixNano()
 	read := func(ctx context.Context, tx pgx.Tx) error {
+		if q.Get("query") != "" {
+			var err error
+			cold, err = archivedRange(ctx, tx, lower, pos.End)
+			if err != nil || cold {
+				return err
+			}
+		}
 		// Ingestion caps future timestamps at one minute. Allow three UTC
 		// days of clock skew between the receiver and PostgreSQL. Never
 		// cap the receipt day at the event end: late arrivals can be newer.
@@ -163,18 +172,18 @@ func (s *Service) logs(w http.ResponseWriter, r *http.Request) error {
 			// none matched. Negative hits distinguish it from real rows.
 			query = `with candidates as materialized (`+source+`), matches as (
 				select * from candidates where true`+filters+` order by event_ns desc,id desc limit $6`
-			marker = ` union all select -1,'',0,'','',event_ns::text,0,'','','','','{}'::jsonb,id
+			marker = ` union all select -1,'',0,'','',event_ns::text,0,'','','','','{}'::jsonb,id,null::bytea
 				from (select event_ns,id from candidates order by event_ns desc,id desc offset 4095) boundary`
 		}
 		rows, err := tx.Query(ctx, query+`), page as (
 			select count(*) over () hits, * from matches order by event_ns desc,id desc limit $7
 		), sized as (
-			select *,sum(octet_length(body)+octet_length(attributes::text)+octet_length(service)+
+			select *,sum(coalesce(archive_size,octet_length(body)+octet_length(attributes::text))+octet_length(service)+
 				octet_length(host)+octet_length(environment)) over (order by event_ns desc,id desc) used,
 				row_number() over (order by event_ns desc,id desc) ordinal from page
 		)
 		(select hits,name,project_id,coalesce(replace(trace::text,'-',''),''),coalesce(span,''),
-			event_ns::text,severity,service,environment,host,body,attributes,id
+			event_ns::text,severity,service,environment,host,body,attributes,id,`+logReference+`
 		from sized where used<=6291456 or ordinal=1 order by ordinal)`+marker, args...)
 		if err != nil {
 			return err
@@ -203,6 +212,14 @@ func (s *Service) logs(w http.ResponseWriter, r *http.Request) error {
 		}
 		a[1] = lower
 		err = s.logRead(ctx, 400*time.Millisecond, read)
+	}
+	if err != nil {
+		return err
+	}
+	if cold {
+		items, lower, boundaryID, err = s.blockPage(ctx, q, public, pos, lower, detail != "", limit, capacity)
+	} else {
+		err = hydrateLogs(ctx, items)
 	}
 	if err != nil {
 		return err

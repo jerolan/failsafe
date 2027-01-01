@@ -67,7 +67,15 @@ func (s *Service) logStats(w http.ResponseWriter, r *http.Request) error {
 		return err
 	}
 	var points []logPoint
+	var cold bool
 	read := func(ctx context.Context, tx pgx.Tx) error {
+		if q.Get("query") != "" {
+			var err error
+			cold, err = archivedRange(ctx, tx, lower, pos.End)
+			if err != nil || cold {
+				return err
+			}
+		}
 		rows, err := tx.Query(ctx, `select event_ns/$4::bigint, (severity-1)/4, count(*)
 			from logs where event_ns >= $2 and event_ns < $3 and project_id in
 			(select p.id from `+identity.Projects(ctx)+` p where p.organization_id=$1`+project+`)`+filters+`
@@ -86,6 +94,12 @@ func (s *Service) logStats(w http.ResponseWriter, r *http.Request) error {
 	}
 	if err != nil {
 		return err
+	}
+	if cold {
+		points, err = s.blockStats(ctx, q, pos, lower, step)
+		if err != nil {
+			return err
+		}
 	}
 	if public {
 		return writeLogHours(w, points)

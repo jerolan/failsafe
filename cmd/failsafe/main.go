@@ -199,6 +199,9 @@ func serve() error {
 		)
 	})
 	if age > 0 {
+		go schedule.Every(ctx, pool, "archive logs", time.Hour, func(ctx context.Context, db schedule.DB) error {
+			return archive.RunLogs(ctx, db, cfg.LogsDays)
+		})
 		go schedule.Every(ctx, pool, "archive events", time.Hour, func(ctx context.Context, db schedule.DB) error {
 			return archive.Run(ctx, db, age, cfg.RetentionDays)
 		})
