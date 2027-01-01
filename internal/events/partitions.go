@@ -158,21 +158,22 @@ func partitionLock(ctx context.Context, db schedule.DB, table string, change fun
 	if table == "events" {
 		return withLock(ctx, db, "access exclusive", change)
 	}
-	return pgx.BeginFunc(ctx, db, func(tx pgx.Tx) error {
-		if _, err := tx.Exec(ctx, "set local lock_timeout = '400ms'; lock table only "+table+" in access exclusive mode"); err != nil {
-			return err
-		}
-		return change(tx)
-	})
+	return lockTables(ctx, db, "only "+table, "access exclusive", change)
 }
 
 // withLock runs a short change that writers must not see in progress. All
 // writers wait behind this lock, so it gives up soon and tries again later.
 func withLock(ctx context.Context, db schedule.DB, mode string, change func(pgx.Tx) error) error {
+	// The names are in the order in which writers lock them.
+	return lockTables(ctx, db, "issues, events, projects", mode, change)
+}
+
+// A reader can outlast one lock attempt. Roll back before waiting so that
+// writers can proceed while maintenance waits to try again.
+func lockTables(ctx context.Context, db schedule.DB, tables, mode string, change func(pgx.Tx) error) error {
 	for attempt := 1; ; attempt++ {
 		err := pgx.BeginFunc(ctx, db, func(tx pgx.Tx) error {
-			// The names are in the order in which writers lock them.
-			if _, err := tx.Exec(ctx, "set local lock_timeout = '"+lockWait+"'; lock table issues, events, projects in "+mode+" mode"); err != nil {
+			if _, err := tx.Exec(ctx, "set local lock_timeout = '"+lockWait+"'; lock table "+tables+" in "+mode+" mode"); err != nil {
 				return err
 			}
 			return change(tx)
@@ -347,17 +348,5 @@ func dropExpired(ctx context.Context, db schedule.DB, table string, days int) er
 }
 
 func DeleteLogs(ctx context.Context, db schedule.DB, days int) error {
-	// A concurrent build can still hold a leaf when retention starts. Give
-	// up the parent lock between attempts so ingestion and the build proceed.
-	for attempt := 1; ; attempt++ {
-		err := dropExpired(ctx, db, "logs", days)
-		if !schedule.GaveWay(err) || attempt == lockAttempts {
-			return err
-		}
-		select {
-		case <-ctx.Done():
-			return ctx.Err()
-		case <-time.After(time.Second):
-		}
-	}
+	return dropExpired(ctx, db, "logs", days)
 }

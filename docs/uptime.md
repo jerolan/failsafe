@@ -28,3 +28,14 @@ Use a bearer token with `org:read` for GET or `project:write` for changes. Route
 ## Dispatch measurement
 
 `MEASURE_MONITORS=1 npx playwright test --project=all --no-deps monitor-capacity.spec.ts` from `e2e/` runs two replicas with ten local targets per interval. It measures receiver arrival minus the scheduled time, including startup of each check. The first slot runs immediately. In the 2026-12-31 run, all 20 minute checks arrived (p95 lag 83 ms, maximum 84 ms), as did all 130 five-second checks (p95 56 ms, maximum 57 ms). All 61 concurrent event requests succeeded; the slowest took 26 ms. This short run used a local receiver and about one event per second. It gives no upper bound for a busy installation or slow remote services.
+
+## Check history storage
+
+For ten monitors, budget about 215 MiB for 90 days of checks at one-minute intervals, or 2.51 GiB at five-second intervals. These estimates cover the daily PostgreSQL partitions and their indexes. Allow additional space for WAL, backups, and other telemetry.
+
+| Interval | Checks per day | Median size per day | Range over five days |
+| --- | ---: | ---: | ---: |
+| 60 s | 14,400 | 2.39 MiB | 2.39–2.53 MiB |
+| 5 s | 172,800 | 28.51 MiB | 28.51 MiB each day |
+
+The sizing test used PostgreSQL 18 and five synthetic UTC days per interval. Each hour, it inserted pending checks and updated them with results. One minute per hour had HTTP 503 failures. It verified the check, failure, and state change counts and measured each partition after vacuuming. The 90-day estimates multiply the daily median by 90. Actual disk use depends on failure patterns and how PostgreSQL reuses space.
