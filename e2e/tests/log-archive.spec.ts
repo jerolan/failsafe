@@ -5,7 +5,7 @@ import { createProject, createToken, dsnFor, expect, logIn, Server, setUp, test 
 import { runSdk } from "../sdks.ts";
 
 // Last image with PostgreSQL-only log readers.
-const image = "ghcr.io/jerolan/failsafe:b0fb1929351bd5ca8ae276683f159414816403c2";
+const image = "ghcr.io/jerolan/failsafe:972f6e050ee4001c0aaaa5fca122a41260587fdd";
 const env = { ARCHIVE_DIR: "/archive", ARCHIVE_DAYS: "1" };
 const enabled = {...env, LOGS_ARCHIVE_DAYS:"1"};
 const age = `do $$ declare d date := (now() at time zone 'utc')::date - 2; begin
