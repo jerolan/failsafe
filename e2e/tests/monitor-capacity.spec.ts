@@ -61,7 +61,9 @@ test("history and response chart at 100 minute monitors for 90 days @alone", asy
   test.setTimeout(600_000);
   const session = await setUp(server);
   const dsn = dsnFor(await createProject(server, session), server);
-  await database.sql(`insert into monitors(organization_id,config,due)
+  // Lock the referenced table before the partition parent, as the scheduler does.
+  await database.sql(`lock table monitors in share row exclusive mode;
+    insert into monitors(organization_id,config,due)
     select 1,jsonb_build_object('name','Shop '||n,'interval',60),now()+interval '1 day' from generate_series(1,100) n;
     do $$ begin for n in 1..90 loop
       execute format('create table if not exists monitor_checks_%s partition of monitor_checks for values from (%L) to (%L)',

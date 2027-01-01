@@ -185,7 +185,9 @@ test("rolling migration keeps old projects live and expires history without losi
   const { lastChange } = await read();
   await current.kill();
   // Move a real check to a day beyond retention; only the clock is a fixture.
-  await database.sql(`do $$ declare d date := (now() at time zone 'UTC')::date - 400; begin
+  // Lock the referenced table before the partition parent, as the scheduler does.
+  await database.sql(`lock table monitors in share row exclusive mode;
+    do $$ declare d date := (now() at time zone 'UTC')::date - 400; begin
     execute format('create table monitor_checks_%s partition of monitor_checks for values from (%L) to (%L)', to_char(d,'YYYYMMDD'),d,d+1);
     update monitor_checks set started_at=d::timestamp at time zone 'UTC'; end $$`);
   await current.restart();
@@ -390,7 +392,9 @@ test("monitor cursors traverse equal names and statuses in both directions witho
 
 test("history distinguishes unknown from empty and pages changes independently of totals", async ({ server, database }) => {
   const call = await client(server);
-  await database.sql(`do $$ declare d date := current_date-1; begin
+  // Lock the referenced table before the partition parent, as the scheduler does.
+  await database.sql(`lock table monitors in share row exclusive mode;
+    do $$ declare d date := current_date-1; begin
     execute format('create table if not exists monitor_checks_%s partition of monitor_checks for values from (%L) to (%L)',to_char(d,'YYYYMMDD'),d,d+1);
     end $$`);
   const saved = { id: await database.sql(`insert into monitors(organization_id,config,due) values(1,'{"interval":60}',now()+interval '1 day') returning id`) };

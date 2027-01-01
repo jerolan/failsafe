@@ -614,7 +614,9 @@ test("rolling upgrade retains checks and replays old-worker failure and recovery
     pending[0]!.end();
     await until("old claim in flight", async () => pending[1]);
     // Move the completed real check into a closed hour before summaries exist.
-    await database.sql(`do $$ declare d date := current_date-1; begin
+    // Lock the referenced table before the partition parent, as the scheduler does.
+    await database.sql(`lock table monitors in share row exclusive mode;
+      do $$ declare d date := current_date-1; begin
       execute format('create table if not exists monitor_checks_%s partition of monitor_checks for values from (%L) to (%L)',to_char(d,'YYYYMMDD'),d,d+1);
       update monitor_checks set started_at=started_at-interval '2 hours' where is_up; end $$`);
     const baseline = (await read()).checks[1];
