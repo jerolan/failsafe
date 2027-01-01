@@ -52,6 +52,7 @@ func (s *Service) claim(ctx context.Context, limit int) ([]run, error) {
 func (s *Service) Run(ctx context.Context) {
 	var workers sync.WaitGroup
 	defer workers.Wait()
+	workers.Go(func() { s.watchHeartbeats(ctx) })
 	busy := make(chan struct{}, 8)
 	tick := time.NewTicker(100 * time.Millisecond)
 	defer tick.Stop()

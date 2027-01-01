@@ -255,6 +255,9 @@ allow GET /internal/tokens
 allow POST /internal/tokens
 allow DELETE /internal/tokens/{id}
 allow GET /internal/usage
+allow POST /internal/monitors/{monitor}/rotate
+allow POST /api/0/organizations/{org}/monitors/{monitor}/rotate
+allow POST /api/0/organizations/{org}/heartbeat_check/{secret}
 allow GET /internal/monitors
 allow POST /internal/monitors
 allow GET /internal/monitors/{monitor}

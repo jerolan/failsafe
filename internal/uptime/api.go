@@ -21,6 +21,7 @@ import (
 )
 
 type Service struct {
+	BaseURL string
 	DB      *pgxpool.Pool
 	Events  *events.Store
 	Private bool
@@ -46,9 +47,13 @@ type input struct {
 
 func (s *Service) Register(private, public httpapi.Registrar, auth *identity.Service) {
 	s.registerPages(private, public, auth)
+	const heartbeat = "POST /api/0/organizations/{org}/heartbeat_check/{secret}"
+	public.Handle(heartbeat+"/{$}", httpapi.Handler(s.receive))
+	public.Handle(heartbeat, httpapi.Handler(s.receive))
 	for _, route := range []struct{ method, path, scope string }{
 		{"GET", "", identity.ReadOrganization}, {"GET", "/{monitor}", identity.ReadOrganization},
 		{"GET", "/{monitor}/checks", identity.ReadOrganization}, {"POST", "", identity.WriteProjects},
+		{"POST", "/{monitor}/rotate", identity.WriteProjects},
 		{"PUT", "/{monitor}", identity.WriteProjects}, {"DELETE", "/{monitor}", identity.WriteProjects},
 	} {
 		private.Handle(route.method+" /internal/monitors"+route.path, identity.Scoped(route.scope, s.handle))
@@ -66,6 +71,9 @@ func (s *Service) validate(ctx context.Context, c *config) error {
 		return httpapi.Fail(400, "Use an interval of 1–86400 seconds, a timeout of 1–60 seconds and thresholds of 1–100")
 	}
 	switch c.Kind {
+	case "Heartbeat":
+		c.URL, c.Status, c.Body, c.Timeout = "", nil, "", nil
+		return nil
 	case "GET", "POST":
 		if c.Status != nil && (*c.Status < 100 || *c.Status > 599) || !httpapi.IsText(c.Body) || utf8.RuneCountInString(c.Body) > 2000 {
 			return httpapi.Fail(400, "Use an HTTP status and up to 2000 characters of expected text")
@@ -73,7 +81,7 @@ func (s *Service) validate(ctx context.Context, c *config) error {
 	case "Ping", "TCP Port":
 		c.Status, c.Body = nil, ""
 	default:
-		return httpapi.Invalid("monitorType", "Choose GET, POST, Ping or TCP Port")
+		return httpapi.Invalid("monitorType", "Choose GET, POST, Ping, TCP Port or Heartbeat")
 	}
 	host, err := target(c.URL, c.Kind == "TCP Port")
 	if err != nil || utf8.RuneCountInString(c.URL) > 2000 {
@@ -132,7 +140,8 @@ func (s *Service) handle(w http.ResponseWriter, r *http.Request) error {
 		}
 	}
 	in := input{config: config{Kind: "GET", Interval: 60, Failures: 3, Recovery: 1}}
-	save := r.Method == "POST" || r.Method == "PUT"
+	rotate := r.Method == "POST" && id != 0
+	save := !rotate && (r.Method == "POST" || r.Method == "PUT")
 	if save {
 		if err := httpapi.ReadUpTo(32768, w, r, &in); err != nil {
 			return err
@@ -162,6 +171,11 @@ func (s *Service) handle(w http.ResponseWriter, r *http.Request) error {
 				return err
 			}
 		}
+		if rotate {
+			var err error
+			response, err = s.rotate(ctx, tx, id)
+			return err
+		}
 		if r.Method == "DELETE" {
 			status = 204
 			_, err := tx.Exec(ctx, `delete from monitors where id=$1`, id)
@@ -176,7 +190,7 @@ func (s *Service) handle(w http.ResponseWriter, r *http.Request) error {
 			}
 		}
 		checks := `select started_at,jsonb_build_object('startCheck',started_at,'isUp',is_up,'responseTime',duration_ms,
-			'reason',case reason when 'Timeout' then 1 when 'Wrong status' then 2 when 'Missing text' then 3 when 'TLS error' then 4 when 'Network error' then 5 else 0 end,
+			'reason',case reason when 'Heartbeat received' then null when 'Timeout' then 1 when 'Wrong status' then 2 when 'Missing text' then 3 when 'TLS error' then 4 when 'Network error' then 5 else 0 end,
 			'detail',reason,'isChange',is_change) item from monitor_checks where monitor_id=`
 		if strings.HasSuffix(strings.TrimSuffix(r.URL.Path, "/"), "/checks") {
 			var err error
@@ -186,6 +200,7 @@ func (s *Service) handle(w http.ResponseWriter, r *http.Request) error {
 		checks = `select coalesce(jsonb_agg(item order by started_at desc),'[]') from (` + checks + "m.id"
 		query := `select m.config || jsonb_build_object('id',m.id,'organizationID',m.organization_id,'projectID',m.project_id::text,
 			'projectName',p.name,'environmentID',e.id,'envName',e.name,'created',m.created,'endpointID',null,'heartbeatEndpoint',null,
+			'lastReceipt',m.last_receipt,'hasHeartbeatURL',m.heartbeat_digest is not null,
 			'incidentID',m.incident,'isUp',m.is_up,'lastChange',m.last_change,'checks',(`+checks+` order by started_at desc limit 60) c)) item`+from
 		if id > 0 {
 			return tx.QueryRow(ctx, query+` and m.id=$2`, org, id).Scan(&response)
