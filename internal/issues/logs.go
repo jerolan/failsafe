@@ -93,6 +93,13 @@ func (l logRow) public() map[string]any {
 		"traceID": trace, "spanID": span, "service": l.Service, "host": l.Host, "environment": l.Environment, "data": data}
 }
 
+func logReceiptFloor(lower int64) time.Time {
+	// Ingestion caps future timestamps at one minute. Allow three UTC
+	// days of clock skew between the receiver and PostgreSQL. Never
+	// cap the receipt day at the event end: late arrivals can be newer.
+	return time.Unix(0, lower).UTC().AddDate(0, 0, -3)
+}
+
 func (s *Service) logs(w http.ResponseWriter, r *http.Request) error {
 	ctx := r.Context()
 	q, err := logParams(r)
@@ -152,11 +159,8 @@ func (s *Service) logs(w http.ResponseWriter, r *http.Request) error {
 				return err
 			}
 		}
-		// Ingestion caps future timestamps at one minute. Allow three UTC
-		// days of clock skew between the receiver and PostgreSQL. Never
-		// cap the receipt day at the event end: late arrivals can be newer.
 		args := a[:len(a):len(a)]
-		firstDay := args.bind(time.Unix(0, lower).UTC().AddDate(0, 0, -3))
+		firstDay := args.bind(logReceiptFloor(lower))
 		predicate, count := filters, "$6"
 		if bounded {
 			predicate, count = "", "4096"

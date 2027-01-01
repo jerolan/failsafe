@@ -151,3 +151,40 @@ test("cold search continues through tied misses and isolates damaged blocks by p
     expect((await fetch(url.replace("project=shop","project=other"),{headers:session})).status).toBe(503);
   } finally { await rm(archive,{recursive:true,force:true}); }
 });
+
+test("cold aliases preserve typed severity, UUID traces and missing span or trace in search and stats",async ({server,database})=>{
+  const archive=await mkdtemp(`${tmpdir()}/failsafe-e2e-`);
+  try {
+    await chmod(archive,0o777);
+    const headers=await setUp(server);
+    const dsn=dsnFor(await createProject(server,headers),server);
+    const traceId="0123456789abcdef0123456789abcdef", spanId="abcdef0123456789";
+    // OTLP synthesizes a trace ID; legacy items preserve its absence.
+    const timeUnixNano=`${Date.now()}000000`;
+    const records=[{timeUnixNano,traceId,spanId,severityNumber:14,body:{stringValue:"Paid"}},{timeUnixNano,severityNumber:9,body:{stringValue:"Unlinked"}}];
+    const payload=records.map(r=>`{"type":"otel_log"}\n${JSON.stringify(r)}\n`).join("");
+    expect((await post(dsn,"{}\n"+payload)).status).toBe(200);
+    await database.sql(age);
+    const verify=async (s:Server)=>{
+      for(const term of ["severity:warn","severity_number:>=14","trace:01234567-89AB-CDEF-0123-456789ABCDEF",`span_id:${spanId.toUpperCase()}`,"log.body:Pa*"]) {
+        for(const negate of [false,true]) {
+          const query=(negate?"!":"")+term;
+          const params=new URLSearchParams({query,page:"1",start:"now-1h"});
+          for(const path of ["/internal/logs","/internal/logs/stats"]) {
+            const response=await fetch(`${s.url}${path}?${params}`,{headers});
+            expect.soft(response.status,`${path} ${query}`).toBe(200);
+            if(response.status!==200) continue;
+            const data=await response.json();
+            if(path.endsWith("stats")) expect.soft(data.points,query).toMatchObject([{level:negate?2:3,count:1}]);
+            else expect.soft(data.items,query).toMatchObject([{body:negate?"Unlinked":"Paid",trace:negate?"":traceId,spanID:negate?"":spanId}]);
+          }
+        }
+      }
+    };
+    await verify(server);
+    await server.kill();
+    const reader=await Server.start(database,{env:enabled,archive});
+    await expect.poll(()=>database.sql("select count(*) from logs where archive_block is not null")).toBe("2");
+    await verify(reader);
+  } finally { await rm(archive,{recursive:true,force:true}); }
+});

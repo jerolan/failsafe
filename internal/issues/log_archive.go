@@ -71,11 +71,12 @@ func (s *Service) searchBlocks(ctx context.Context, q url.Values, public bool, p
 	if detail {
 		filters += " and id=$5"
 	}
+	firstDay := a.bind(logReceiptFloor(lower))
 	var candidates []logRow
 	err = s.logRead(ctx, 400*time.Millisecond, func(ctx context.Context, tx pgx.Tx) error {
 		rows, err := tx.Query(ctx, `with candidates as (
 			select p.name,l.* from `+identity.Projects(ctx)+` p cross join lateral (
-				select * from logs where project_id=p.id and event_ns >= $2 and event_ns < $3
+				select * from logs where project_id=p.id and day >= `+firstDay+`::date and event_ns >= $2 and event_ns < $3
 				and (event_ns,id)<($4,$5)`+filters+` order by event_ns desc,id desc limit 513) l
 			where p.organization_id=$1`+project+` order by event_ns desc,id desc limit 513
 		), sized as (
@@ -99,6 +100,9 @@ func (s *Service) searchBlocks(ctx context.Context, q url.Values, public bool, p
 	}
 	type record struct {
 		ID          int64           `json:"id"`
+		Severity    int             `json:"severity"`
+		Trace       string          `json:"trace,omitempty"`
+		Span        string          `json:"span,omitempty"`
 		Body        string          `json:"body"`
 		Attributes  json.RawMessage `json:"attributes"`
 		Service     string          `json:"service"`
@@ -107,7 +111,10 @@ func (s *Service) searchBlocks(ctx context.Context, q url.Values, public bool, p
 	}
 	batch := make([]record, len(candidates))
 	for i, r := range candidates {
-		batch[i] = record{r.ID, r.Body, r.Attributes, r.Service, r.Host, r.Environment}
+		batch[i] = record{
+			ID: r.ID, Severity: r.Severity, Trace: r.Trace, Span: r.Span,
+			Body: r.Body, Attributes: r.Attributes, Service: r.Service, Host: r.Host, Environment: r.Environment,
+		}
 	}
 	args := logArgs{batch}
 	_, search, err := args.logFilters(url.Values{"query": q["query"]}, public, false)
@@ -117,7 +124,8 @@ func (s *Service) searchBlocks(ctx context.Context, q url.Values, public bool, p
 	matches := make(map[int64]bool)
 	err = s.logRead(ctx, 400*time.Millisecond, func(ctx context.Context, tx pgx.Tx) error {
 		rows, err := tx.Query(ctx, `select id from jsonb_to_recordset($1::jsonb)
-			as r(id bigint,body text,attributes jsonb,service text,host text,environment text) where true`+search, args...)
+			as r(id bigint,severity smallint,trace uuid,span text,body text,attributes jsonb,
+				service text,host text,environment text) where true`+search, args...)
 		if err != nil {
 			return err
 		}
