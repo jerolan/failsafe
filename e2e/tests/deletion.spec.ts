@@ -28,7 +28,7 @@ test("the last operator keeps access", async ({ context, server }) => {
 });
 
 // A new table needs an explicit decision even if this fixture leaves it empty.
-const instance = `alert_progress api_tokens authenticators environment_backfill event_days failsafe_migrations identity_mail login_identities oidc_flows
+const instance = `alert_progress api_tokens authenticators environment_backfill event_days failsafe_migrations heartbeat_clock identity_mail login_identities oidc_flows
   operator_audit passkey_logins password_links pending_logins rate_limits recovery_codes secondary_emails sessions setup trace_backfill transaction_backfill transaction_chunk_gaps query_packs query_backfill detector_key finding_packs users`;
 const organization = `alert_deliveries alert_issues alert_recipients alert_rules alerts archive_copy archive_objects assignment_activity
   deploy_projects deploys events feedback fixing_commits ingestion_outcomes invitation_teams invitations issue_assignments issue_comments
@@ -49,6 +49,16 @@ test("upgrade and restart during organization cleanup", async ({ database }) => 
   const monitorId = (await monitor.json()).id;
   await until("monitor history", async () => (await (await fetch(server.url + "/internal/monitors/" + monitorId, { headers: session })).json()).checks.length > 0);
   await until("monitor hour recorded", async () => await database.sql("select sum(total)>0 from monitor_hours") === "t");
+  const job = await fetch(server.url + "/internal/monitors", {
+    method: "POST", headers: session, body: JSON.stringify({ name: "Backup", monitorType: "Heartbeat", interval: 3600 }),
+  });
+  expect(job.status).toBe(201);
+  const jobId = (await job.json()).id;
+  const rotated = await fetch(`${server.url}/internal/monitors/${jobId}/rotate`, { method: "POST", headers: session });
+  expect(rotated.status).toBe(200);
+  const endpoint = new URL((await rotated.json()).heartbeatEndpoint);
+  const beat = (host: string) => fetch(host + endpoint.pathname, { method: "POST", redirect: "manual" });
+  expect((await beat(server.url)).status).toBe(200);
   const page = await fetch(server.url + "/internal/status-pages", {
     method: "POST", headers: session, body: JSON.stringify({ name: "Shop health", monitors: [monitorId], isPublic: true }),
   });
@@ -72,6 +82,7 @@ test("upgrade and restart during organization cleanup", async ({ database }) => 
   expect((await fetch(url, { method: "DELETE", headers, body: JSON.stringify({ name: "Acme" }) })).status).toBe(204);
   expect((await fetch(url, { headers })).status).toBe(404);
   expect((await fetch(publicPage)).status).toBe(404);
+  expect((await beat(server.url)).status).toBe(404);
   const holding = "from pg_stat_activity where datname=current_database() and application_name='hold_cleanup' and wait_event='PgSleep'";
   const blocker = database.sql(`begin; set application_name='hold_cleanup'; select event_id from events order by day desc,event_id desc limit 1 for update; select pg_sleep(50); rollback`).catch(() => undefined);
   try {
@@ -85,8 +96,9 @@ test("upgrade and restart during organization cleanup", async ({ database }) => 
     await database.sql(`select pg_terminate_backend(pid) ${holding}`);
     await blocker;
   }
-  await Promise.all([Server.start(database), Server.start(database)]);
+  const replicas = await Promise.all([Server.start(database), Server.start(database)]);
   await until("organization removed", async () => await database.sql("select count(*) from organizations") === "0");
+  for (const replica of replicas) expect((await beat(replica.url)).status).toBe(404);
   const tables = await database.sql(`select string_agg(relname,' ' order by relname) from pg_class where relkind in ('r','p') and not relispartition and relnamespace='public'::regnamespace`);
   expect(tables.split(" ").sort()).toEqual(`${instance} ${organization}`.split(/\s+/).sort());
   const counts = organization.split(/\s+/).map(table => `select '${table}' where exists(select from ${table})`);
