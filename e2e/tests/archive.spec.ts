@@ -135,7 +135,7 @@ for (const target of ["project", "organization"]) test(`S3 archive signs writes,
       const failures=(await writer.logs()).split("\n").filter(line=>line.includes("archive logs") || line.includes("log archive deferred"));
       if(failures.length) throw new Error(failures.join("\n").replaceAll(secret,"redacted"));
       return await database.sql("select count(*) from logs where archive_block is not null")==="1";
-    },10000);
+    },5000);
     await writer.kill();
     const reader = await Server.start(database, { env: settings });
     const response = await fetch(`${reader.url}/internal/issues/${issue!.id}/events/${id}`, { headers: { cookie: session.cookie } });
