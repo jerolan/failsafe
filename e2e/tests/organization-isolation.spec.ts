@@ -25,6 +25,7 @@ function decisions() {
   add("GET", "/status-pages/{org}/{page}");
   for (const base of ["/internal", org]) {
     add("GET PUT DELETE", base + "/monitors/{monitor}", { body: monitor });
+    add("POST", base + "/monitors/{monitor}/rotate");
     add("GET", base + "/monitors/{monitor}/checks");
     add("POST", base + "/monitors", { body: monitor, invalid: "project" });
     add("POST", base + "/status-pages", { body: { name: "Other", monitors: [1] }, invalid: "monitors" });
@@ -136,6 +137,8 @@ const operatorRoutes = [
 const providerRoutes = ["GET /internal/providers", "POST /internal/providers", "DELETE /internal/providers/{provider}", "PUT /internal/providers/{provider}",
   "GET /internal/oidc/providers/{slug}", "GET /internal/oidc/callback/{provider}"];
 const noObject = [
+  // Anonymous capability, tested with the wrong organization in heartbeat.spec.ts.
+  `POST ${org}/heartbeat_check/{secret}`,
   "GET /internal/monitors", "GET /api/0/organizations/{org}/monitors",
   "GET /internal/status-pages", "GET /api/0/organizations/{org}/status-pages",
   "POST /internal/members", `POST ${org}/members`, "POST /internal/invitation",

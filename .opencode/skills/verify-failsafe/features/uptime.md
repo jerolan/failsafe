@@ -26,3 +26,10 @@ For rolling upgrades, run `npx playwright test --no-deps alerts.spec.ts -g 'roll
 2. Open **Preview**. Check the title, service name and state. Open the same address in a signed-out context: expect 404.
 3. Go back and **Publish**. Reload the signed-out page. Inspect the HTML and network responses for targets, project data and unselected names. Only service names, states, last changes and the title should be present.
 4. Clear the selection and save. Reload for **No services**. **Unpublish**, reload again and expect 404. Run `cd e2e && npx playwright test --no-deps --project=all tests/status-pages.spec.ts` for replica, deletion, mobile keyboard and axe checks.
+
+## Heartbeats
+
+1. At 360 px, create a Heartbeat called Backup with a five-second interval and two failures before down. Press Enter on **Generate heartbeat URL** and **Copy URL**. Store it privately. Hide it, reload and verify only rotation remains available.
+2. POST from a separate client without cookies. Verify **Up** and the latest receipt. Stop posting. Check two missed deadlines five seconds apart, **Down** and the unchanged receipt. POST again and verify recovery.
+3. Rotate and confirm. Expect 404 from the old address and 200 from the new one. Never include the address in screenshots, traces or shell history.
+4. From `e2e/`, run `npx playwright test --no-deps --project=all heartbeat.spec.ts alerts.spec.ts -g 'heartbeat'`. Check the mobile and desktop screenshots under `.tmp/`, the axe result, replica interruption, previous writer and both webhook messages.

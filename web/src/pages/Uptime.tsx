@@ -11,6 +11,7 @@ type Monitor = {
   id: number; name: string; monitorType: string; url: string; interval: number; timeout: number | null;
   expectedStatus: number | null; expectedBody: string; confirmationThreshold: number; recoveryThreshold: number;
   projectID: string | null; projectName: string | null; environmentID: number | null; envName: string | null;
+  hasHeartbeatURL: boolean; lastReceipt: string | null;
   incidentID: number | null; isUp: boolean | null; lastChange: string | null; checks: Check[];
 };
 const state = (up: boolean | null) => up === null ? "Unknown" : up ? "Up" : "Down";
@@ -31,7 +32,7 @@ export function Uptime({ canEdit }: { canEdit: boolean }) {
     <div className="page-header"><h1>Uptime</h1>{canEdit && <Link className="button primary" to="/uptime/new">Create monitor</Link>}</div>
     <p><Link to="/uptime/status-pages">Status pages</Link></p>
     {list.error ? <ErrorMessage error={list.error} onRetry={() => list.refetch()} /> : !list.data ? <Loading /> : !list.data.items.length && cursor ? <Link to="/uptime">Return to the first page</Link> : !list.data.items.length ?
-      <Empty title="No monitors"><p>Check whether a website or TCP service responds.</p></Empty> : <>
+      <Empty title="No monitors"><p>Watch a website, TCP service or recurring job.</p></Empty> : <>
         <label>Sort by <select value={sort} onChange={e => setParams({ sort: e.target.value })}>
           <option value="-created">Newest first</option><option value="created">Oldest first</option><option value="name">Name</option>
           <option value="-name">Name (Z–A)</option><option value="project">Project</option><option value="-project">Project (Z–A)</option><option value="status">Down first</option><option value="-status">Up first</option>
@@ -65,7 +66,11 @@ function Detail({ id, canEdit }: { id: string; canEdit: boolean }) {
     <Link to="/uptime">All monitors</Link>
     <div className="page-header"><h1>{m.name}</h1>{canEdit && <button onClick={() => setEditing(true)}>Edit monitor</button>}</div>
     <p><strong>{state(m.isUp)}</strong>{m.lastChange && <> since {date(m.lastChange)}</>}</p>
-    <p>{m.projectName ?? "Organization"} {m.envName} · {m.monitorType} every {m.interval} s · Timeout {m.timeout ?? 5} s</p>
+    <p>{m.projectName ?? "Organization"} {m.envName} · {m.monitorType} every {m.interval} s{m.monitorType !== "Heartbeat" && <> · Timeout {m.timeout ?? 5} s</>}</p>
+    {m.monitorType === "Heartbeat" && <>
+      <p>Last receipt: {m.lastReceipt ? date(m.lastReceipt) : "None"}</p>
+      {canEdit && <Heartbeat monitor={m} />}
+    </>}
     <p>{m.url}</p><p>Down after {m.confirmationThreshold} consecutive failures. Up after {m.recoveryThreshold} consecutive successes.</p>
     {m.incidentID && <p><Link to={`/issues/${m.incidentID}`}>View downtime issue</Link></p>}
     {!m.projectID && <p>Link this monitor to a project to open issues and send downtime alerts.</p>}
@@ -73,6 +78,42 @@ function Detail({ id, canEdit }: { id: string; canEdit: boolean }) {
     {remove.error && <ErrorMessage error={remove.error} />}
     {canEdit && <button disabled={remove.isPending} onClick={() => { if (confirm("Delete this monitor and its check history?")) remove.mutate(); }}>Delete monitor</button>}
   </div>;
+}
+
+function Heartbeat({ monitor }: { monitor: Monitor }) {
+  const [address, setAddress] = useState("");
+  const [message, setMessage] = useState("");
+  const [busy, setBusy] = useState(false);
+  const rotating = monitor.hasHeartbeatURL || !!address;
+  async function generate() {
+    if (rotating && !confirm("Invalidate the current heartbeat URL immediately?")) return;
+    setBusy(true);
+    setAddress("");
+    setMessage("");
+    try {
+      const result = await api<{ heartbeatEndpoint: string }>(`/monitors/${monitor.id}/rotate`, { method: "POST" });
+      setAddress(result.heartbeatEndpoint);
+    } catch {
+      setMessage("Could not generate the URL. Try again.");
+    } finally {
+      setBusy(false);
+    }
+  }
+  async function copy() {
+    try {
+      await navigator.clipboard.writeText(address);
+      setMessage("Copied");
+    } catch {
+      setMessage("Select the URL and copy it manually.");
+    }
+  }
+  return <section aria-label="Heartbeat setup">
+    <p>Send a POST after each successful run. Keep the URL secret. You can only see it when you generate it.</p>
+    <button disabled={busy} onClick={generate}>{rotating ? "Rotate" : "Generate"} heartbeat URL</button>
+    {address && <><label className="field">Secret URL<input readOnly value={address} onFocus={e => e.target.select()} /></label>
+      <button onClick={copy}>Copy URL</button>{" "}<button onClick={() => { setAddress(""); setMessage(""); }}>Hide URL</button></>}
+    <p role="status">{message}</p>
+  </section>;
 }
 
 function Editor({ monitor: m, close }: { monitor?: Monitor; close?: () => void }) {
@@ -99,8 +140,8 @@ function Editor({ monitor: m, close }: { monitor?: Monitor; close?: () => void }
     <form className="page-form uptime" onSubmit={form.onSubmit}>
       <Field label="Monitor name" name="name" defaultValue={m?.name} maxLength={200} required error={form.errorFor("name")} />
       <label className="field">Check type<select value={kind} onChange={e => setKind(e.target.value)}>
-        <option>GET</option><option>POST</option><option value="Ping">Ping (HEAD)</option><option>TCP Port</option></select></label>
-      <Field label="Target" name="url" required maxLength={2000} defaultValue={m?.url} placeholder={kind === "TCP Port" ? "host:443" : "https://example.org/health"} error={form.errorFor("url")} />
+        <option>GET</option><option>POST</option><option value="Ping">Ping (HEAD)</option><option>TCP Port</option><option>Heartbeat</option></select></label>
+      {kind !== "Heartbeat" && <Field label="Target" name="url" required maxLength={2000} defaultValue={m?.url} placeholder={kind === "TCP Port" ? "host:443" : "https://example.org/health"} error={form.errorFor("url")} />}
       {kind === "POST" && <p>Use an endpoint that accepts repeated empty POST requests.</p>}
       {(kind === "GET" || kind === "POST") && <><Field label="Expected status" name="status" placeholder="Any 2xx" type="number" min={100} max={599} defaultValue={m?.expectedStatus ?? ""} />
         <Field label="Expected text" name="body" defaultValue={m?.expectedBody} maxLength={2000} /></>}
@@ -109,7 +150,7 @@ function Editor({ monitor: m, close }: { monitor?: Monitor; close?: () => void }
       {project && envs.data && <label className="field">Environment<select key={project} name="environment" defaultValue={project === m?.projectID ? m.environmentID ?? "" : ""}>
         <option value="">None</option>{envs.data.map(e => <option key={e.id} value={e.id}>{e.name}</option>)}</select></label>}
       <Field label="Interval (seconds)" name="interval" type="number" required min={1} max={86400} defaultValue={m?.interval ?? 60} />
-      <Field label="Timeout (seconds)" name="timeout" type="number" min={1} max={60} defaultValue={m?.timeout ?? ""} placeholder="5" />
+      {kind !== "Heartbeat" && <Field label="Timeout (seconds)" name="timeout" type="number" min={1} max={60} defaultValue={m?.timeout ?? ""} placeholder="5" />}
       <Field label="Failures before down" name="failures" type="number" required min={1} max={100} defaultValue={m?.confirmationThreshold ?? 3} />
       <Field label="Successes before up" name="recovery" type="number" required min={1} max={100} defaultValue={m?.recoveryThreshold ?? 1} />
       {projects.error && <ErrorMessage error={projects.error} />}{envs.error && <ErrorMessage error={envs.error} />}

@@ -676,3 +676,29 @@ test("rolling upgrade keeps transition retries away from old workers and suppres
     expect(await history(current, session.cookie, rule)).toHaveLength(2);
   } finally { await docker("unpause", old.container).catch(() => undefined); }
 });
+
+test("heartbeat sends one outage and one recovery webhook across replicas", async ({server,database,receiver}) => {
+  const session = await setUp(server);
+  await createProject(server,session);
+  await uptimeRule(server,session.cookie,receiver);
+  const other = await Server.start(database,{env});
+  const saved = await call(server,session.cookie,"/monitors","POST",{
+    project:"1",name:"Backup",monitorType:"Heartbeat",interval:2,confirmationThreshold:2,
+  });
+  expect(saved.status).toBe(201);
+  const path = `/monitors/${(await saved.json()).id}`;
+  const result = await call(server,session.cookie,path+"/rotate","POST",{});
+  const url = new URL((await result.json()).heartbeatEndpoint).pathname;
+  const beat = () => fetch(other.url+url,{method:"POST"});
+  expect((await beat()).status).toBe(200);
+  await until("missed heartbeat webhook",async () => receiver.messages.length > 0,12000);
+  expect(receiver.titles()).toEqual(["Backup is down"]);
+  expect(receiver.messages[0]!.body.attachments[0]!.text).toBe("Missed heartbeat");
+  expect((await beat()).status).toBe(200);
+  for (let i=0;i<10 && receiver.messages.length<2;i++) {
+    await sleep(1000);
+    expect((await beat()).status).toBe(200);
+  }
+  expect(receiver.titles()).toEqual(["Backup is back up","Backup is down"]);
+  expect(JSON.stringify(receiver.messages).includes(url.split("/").at(-2)!)).toBe(false);
+});
