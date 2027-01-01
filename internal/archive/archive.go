@@ -236,7 +236,7 @@ func swap(ctx context.Context, db schedule.DB, day time.Time, verified int64, re
 		return err
 	}
 	return pgx.BeginFunc(ctx, db, func(tx pgx.Tx) error {
-		if _, err := tx.Exec(ctx, `set local lock_timeout='250ms'; lock table `+name+` in share row exclusive mode`); err != nil {
+		if err := lockPublication(ctx, tx, name); err != nil {
 			return err
 		}
 		var expired bool
@@ -311,4 +311,14 @@ func collect(ctx context.Context, db schedule.DB) error {
 			return err
 		}
 	}
+}
+
+// Both copies validate foreign keys against projects and then need stronger
+// locks to replace their leaves. Serialize those lock upgrades across replicas
+// before taking either leaf lock. Uploads and verification stay independent.
+func lockPublication(ctx context.Context, tx pgx.Tx, name string) error {
+	_, err := tx.Exec(ctx, `set local lock_timeout='250ms';
+		select pg_advisory_xact_lock(7237123, 1);
+		lock table `+name+` in share row exclusive mode`)
+	return err
 }

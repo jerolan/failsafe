@@ -234,7 +234,7 @@ func swapLogs(ctx context.Context, db schedule.DB, day time.Time, retention int,
 		return err
 	}
 	return pgx.BeginFunc(ctx, db, func(tx pgx.Tx) error {
-		if _, err := tx.Exec(ctx, `set local lock_timeout='250ms'; lock table `+name+` in share row exclusive mode`); err != nil {
+		if err := lockPublication(ctx, tx, name); err != nil {
 			return err
 		}
 		var total, hot int64
