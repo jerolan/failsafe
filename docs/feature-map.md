@@ -109,7 +109,7 @@ The current behavior of Sentry decides how each feature behaves. Where it differ
 | HTTP and port monitors | published | [monitors](../e2e/tests/uptime.spec.ts), [dispatch](../e2e/tests/monitor-capacity.spec.ts), [retention](../e2e/tests/retention.spec.ts), [accessibility](../e2e/tests/accessibility.spec.ts) |
 | Heartbeat and cron monitors | pending | |
 | Monitor history, charts, and alerts | in progress | |
-| Public status pages | verified | [pages](../e2e/tests/status-pages.spec.ts), [pending MFA](../e2e/tests/mfa.spec.ts), [isolation](../e2e/tests/organization-isolation.spec.ts), [deletion](../e2e/tests/deletion.spec.ts), [accessibility](../e2e/tests/accessibility.spec.ts) |
+| Public status pages | published | [pages](../e2e/tests/status-pages.spec.ts), [pending MFA](../e2e/tests/mfa.spec.ts), [isolation](../e2e/tests/organization-isolation.spec.ts), [deletion](../e2e/tests/deletion.spec.ts), [accessibility](../e2e/tests/accessibility.spec.ts) |
 
 ## 7. Integrations
 
