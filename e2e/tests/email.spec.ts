@@ -387,7 +387,10 @@ test("enable uptime with the keyboard and follow the outage and recovery in emai
     await page.getByLabel("Target").fill(`http://host.docker.internal:${(target.address() as AddressInfo).port}/private-target`);
     await page.getByLabel(/Interval/).fill("1");
     await page.getByRole("combobox", { name: "Project", exact: true }).selectOption({ label: "Shop" });
-    await page.getByRole("button", { name: "Save monitor" }).press("Enter");
+    const save = page.getByRole("button", { name: "Save monitor" });
+    await expect(save).toBeEnabled();
+    await save.press("Enter");
+    await expect(page.getByRole("heading", { name: "Storefront", exact: true })).toBeVisible();
     await until("outage email", async () => smtp.mails.length === 1);
     expect(smtp.mails[0]!.mail.subject).toBe("[Shop] Storefront is down");
     expect(smtp.mails[0]!.mail.text).toContain("Wrong status");

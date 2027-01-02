@@ -44,7 +44,10 @@ test("cron editor and schedule preview work by keyboard on mobile", async ({serv
   await page.getByRole("combobox",{name:"Schedule"}).selectOption("crontab");
   await page.getByLabel("Crontab expression").fill("0 12 * * MON-FRI");
   await page.getByLabel("Time zone").fill("America/New_York");
-  await page.getByRole("button",{name:"Save monitor"}).press("Enter");
+  const save = page.getByRole("button", { name: "Save monitor" });
+  await expect(save).toBeEnabled();
+  await save.press("Enter");
+  await expect(page.getByRole("heading", { name: "Ledger close", exact: true })).toBeVisible();
   await expect(page.getByText("Upcoming runs (your local time)")).toBeVisible();
   await expect(page.locator("ol time")).toHaveCount(5);
   expect(await page.evaluate(()=>document.documentElement.scrollWidth)).toBeLessThanOrEqual(360);
