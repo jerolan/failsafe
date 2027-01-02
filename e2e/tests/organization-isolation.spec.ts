@@ -15,7 +15,8 @@ type Probe = { method: string; path: string; body?: unknown; query?: string; emp
 
 // Keep route patterns here, separate from fixture values. Every new registration
 // needs either a probe or an explicit reason why it has no object to select.
-// OTLP is outside RegisterAPI: otlp.spec.ts checks mismatched project keys directly.
+// OTLP and cron check-ins are outside RegisterAPI: otlp.spec.ts and
+// cron.spec.ts probe mismatched project keys on the ingestion mux.
 function decisions() {
   const probes: Probe[] = [];
   const monitor = { name: "Changed", monitorType: "GET", url: "https://shop.example.invalid/", project: "2" };

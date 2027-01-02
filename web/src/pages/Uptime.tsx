@@ -7,7 +7,12 @@ import { Field, useForm } from "../components/forms";
 import { useTitle } from "../title";
 
 type Check = { startCheck: string; isUp: boolean | null; responseTime: number | null; detail: string | null };
+type Cron = {
+  schedule: {type: string; unit?: string; value: string | number}; timezone: string;
+  checkin_margin: number; max_runtime: number; failure_issue_threshold: number; recovery_threshold: number;
+};
 type Monitor = {
+  cron?: Cron; slug?: string; muted: boolean; disabled: boolean; preview?: string[]; running: number;
   id: number; name: string; monitorType: string; url: string; interval: number; timeout: number | null;
   expectedStatus: number | null; expectedBody: string; confirmationThreshold: number; recoveryThreshold: number;
   projectID: string | null; projectName: string | null; environmentID: number | null; envName: string | null;
@@ -38,7 +43,7 @@ export function Uptime({ canEdit }: { canEdit: boolean }) {
           <option value="-name">Name (Z–A)</option><option value="project">Project</option><option value="-project">Project (Z–A)</option><option value="status">Down first</option><option value="-status">Up first</option>
         </select></label>
         <table className="list uptime"><thead><tr><th>Monitor</th><th>Status</th></tr></thead><tbody>
-          {list.data.items.map(m => <tr key={m.id}><td><Link to={`/uptime/${m.id}`}>{m.name}</Link><br />{m.projectName ?? "Organization"} · {m.monitorType}</td>
+          {list.data.items.map(m => <tr key={m.id}><td><Link to={`/uptime/${m.id}`}>{m.name}</Link><br />{m.projectName ?? "Organization"} · {m.monitorType}{m.cron && ` · ${m.envName}${m.disabled ? " · Disabled" : ""}`}</td>
             <td>{state(m.isUp)}{m.lastChange && <><br />Since {date(m.lastChange)}</>}</td></tr>)}
         </tbody></table>
         <nav aria-label="Monitor pages">
@@ -66,12 +71,18 @@ function Detail({ id, canEdit }: { id: string; canEdit: boolean }) {
     <Link to="/uptime">All monitors</Link>
     <div className="page-header"><h1>{m.name}</h1>{canEdit && <button onClick={() => setEditing(true)}>Edit monitor</button>}</div>
     <p><strong>{state(m.isUp)}</strong>{m.lastChange && <> since {date(m.lastChange)}</>}</p>
-    <p>{m.projectName ?? "Organization"} {m.envName} · {m.monitorType} every {m.interval} s{m.monitorType !== "Heartbeat" && <> · Timeout {m.timeout ?? 5} s</>}</p>
+    {m.cron ? <>
+      <p>{m.projectName} · {m.envName} · {m.slug}</p>
+      <p>{m.disabled ? "Disabled" : `${m.running} in progress`}{m.muted && " · Alerts muted"}</p>
+      <p>{m.cron.schedule.type === "interval" ? `Every ${m.cron.schedule.value} ${m.cron.schedule.unit}(s)` : m.cron.schedule.value} · {m.cron.timezone}</p>
+      <p>Start margin: {m.cron.checkin_margin} min. Maximum runtime: {m.cron.max_runtime} min.</p>
+      {m.preview && <><h2>Upcoming runs (your local time)</h2><ol>{m.preview.map(run => <li key={run}>{date(run)}</li>)}</ol></>}
+    </> : <p>{m.projectName ?? "Organization"} {m.envName} · {m.monitorType} every {m.interval} s{m.monitorType !== "Heartbeat" && <> · Timeout {m.timeout ?? 5} s</>}</p>}
     {m.monitorType === "Heartbeat" && <>
       <p>Last receipt: {m.lastReceipt ? date(m.lastReceipt) : "None"}</p>
       {canEdit && <Heartbeat monitor={m} />}
     </>}
-    <p>{m.url}</p><p>Down after {m.confirmationThreshold} consecutive failures. Up after {m.recoveryThreshold} consecutive successes.</p>
+    <p>{m.url}</p><p>Down after {m.cron?.failure_issue_threshold ?? m.confirmationThreshold} consecutive failures. Up after {m.cron?.recovery_threshold ?? m.recoveryThreshold} consecutive successes.</p>
     {m.incidentID && <p><Link to={`/issues/${m.incidentID}`}>View downtime issue</Link></p>}
     {!m.projectID && <p>Link this monitor to a project to open issues and send downtime alerts.</p>}
     <History id={m.id} recent={m.checks} />
@@ -120,6 +131,8 @@ function Editor({ monitor: m, close }: { monitor?: Monitor; close?: () => void }
   const navigate = useNavigate();
   const client = useQueryClient();
   const [kind, setKind] = useState(m?.monitorType ?? "GET");
+  const cron = kind === "Cron";
+  const [schedule, setSchedule] = useState(m?.cron?.schedule.type ?? "interval");
   const [project, setProject] = useState(m?.projectID ?? "");
   const projects = useQuery(projectsQuery);
   const slug = projects.data?.find(p => String(p.id) === project)?.slug;
@@ -127,6 +140,10 @@ function Editor({ monitor: m, close }: { monitor?: Monitor; close?: () => void }
     queryFn: ({ signal }) => api<{id: number; name: string}[]>(`/projects/${slug}/environments?visibility=all`, { signal }) });
   const form = useForm(async v => {
     const result = await api<Monitor>(m ? `/monitors/${m.id}` : "/monitors", { method: m ? "PUT" : "POST", body: {
+      ...(cron ? {slug: v.job, environment: v.env, muted: !!v.mute, disabled: !!v.disable,
+        cron: { schedule: schedule === "interval" ? {type:schedule, value:Number(v.frequency), unit:v.unit} : {type:schedule, value:v.expression},
+          timezone:v.timezone, checkin_margin:Number(v.margin), max_runtime:Number(v.runtime),
+          failure_issue_threshold:Number(v.failures), recovery_threshold:Number(v.recovery) }} : {}),
       name: v.name, monitorType: kind, url: v.url, project: project || null, environmentID: Number(v.environment) || null,
       expectedStatus: Number(v.status) || null, expectedBody: v.body ?? "", interval: Number(v.interval), timeout: Number(v.timeout) || null,
       confirmationThreshold: Number(v.failures), recoveryThreshold: Number(v.recovery),
@@ -139,20 +156,34 @@ function Editor({ monitor: m, close }: { monitor?: Monitor; close?: () => void }
   return <><h1>{m ? "Edit" : "Create"} monitor</h1>
     <form className="page-form uptime" onSubmit={form.onSubmit}>
       <Field label="Monitor name" name="name" defaultValue={m?.name} maxLength={200} required error={form.errorFor("name")} />
-      <label className="field">Check type<select value={kind} onChange={e => setKind(e.target.value)}>
-        <option>GET</option><option>POST</option><option value="Ping">Ping (HEAD)</option><option>TCP Port</option><option>Heartbeat</option></select></label>
-      {kind !== "Heartbeat" && <Field label="Target" name="url" required maxLength={2000} defaultValue={m?.url} placeholder={kind === "TCP Port" ? "host:443" : "https://example.org/health"} error={form.errorFor("url")} />}
+      <label className="field">Check type<select disabled={!!m?.cron} value={kind} onChange={e => setKind(e.target.value)}>
+        <option>GET</option><option>POST</option><option value="Ping">Ping (HEAD)</option><option>TCP Port</option><option>Heartbeat</option>{(!m || m.cron) && <option>Cron</option>}</select></label>
+      {!cron && kind !== "Heartbeat" && <Field label="Target" name="url" required maxLength={2000} defaultValue={m?.url} placeholder={kind === "TCP Port" ? "host:443" : "https://example.org/health"} error={form.errorFor("url")} />}
       {kind === "POST" && <p>Use an endpoint that accepts repeated empty POST requests.</p>}
       {(kind === "GET" || kind === "POST") && <><Field label="Expected status" name="status" placeholder="Any 2xx" type="number" min={100} max={599} defaultValue={m?.expectedStatus ?? ""} />
         <Field label="Expected text" name="body" defaultValue={m?.expectedBody} maxLength={2000} /></>}
-      <label className="field">Project<select value={project} onChange={e => setProject(e.target.value)}><option value="">Organization only</option>
+      <label className="field">Project<select required={cron} disabled={!!m?.cron} value={project} onChange={e => setProject(e.target.value)}><option value="">Organization only</option>
         {projects.data?.map(p => <option key={p.id} value={p.id}>{p.name}</option>)}</select></label>
-      {project && envs.data && <label className="field">Environment<select key={project} name="environment" defaultValue={project === m?.projectID ? m.environmentID ?? "" : ""}>
+      {!cron && project && envs.data && <label className="field">Environment<select key={project} name="environment" defaultValue={project === m?.projectID ? m.environmentID ?? "" : ""}>
         <option value="">None</option>{envs.data.map(e => <option key={e.id} value={e.id}>{e.name}</option>)}</select></label>}
-      <Field label="Interval (seconds)" name="interval" type="number" required min={1} max={86400} defaultValue={m?.interval ?? 60} />
-      {kind !== "Heartbeat" && <Field label="Timeout (seconds)" name="timeout" type="number" min={1} max={60} defaultValue={m?.timeout ?? ""} placeholder="5" />}
-      <Field label="Failures before down" name="failures" type="number" required min={1} max={100} defaultValue={m?.confirmationThreshold ?? 3} />
-      <Field label="Successes before up" name="recovery" type="number" required min={1} max={100} defaultValue={m?.recoveryThreshold ?? 1} />
+      {cron ? <>
+        <Field label="Job slug" name="job" required readOnly={!!m} defaultValue={m?.slug} maxLength={50} hint="Use this slug in your SDK check-ins." />
+        <Field label="Job environment" name="env" required readOnly={!!m} defaultValue={m?.envName ?? "production"} maxLength={64} />
+        <label><input type="checkbox" name="mute" defaultChecked={m?.muted} /> Mute this environment</label>
+        <p>All environments for this job share the schedule and thresholds. SDK configuration can update them.</p>
+        <label className="field">Schedule<select value={schedule} onChange={e => setSchedule(e.target.value)}><option value="interval">Interval</option><option value="crontab">Crontab</option></select></label>
+        {schedule === "interval" ? <>
+          <Field label="Run every" name="frequency" required type="number" min={1} defaultValue={m?.cron?.schedule.type === "interval" ? m.cron.schedule.value : 1} />
+          <label className="field">Unit<select name="unit" defaultValue={m?.cron?.schedule.unit ?? "day"}>{["minute","hour","day","week","month","year"].map(u => <option key={u}>{u}</option>)}</select></label>
+        </> : <Field label="Crontab expression" name="expression" required defaultValue={m?.cron?.schedule.type === "crontab" ? m.cron.schedule.value : "0 9 * * *"} />}
+        <Field label="Time zone" name="timezone" required defaultValue={m?.cron?.timezone ?? "UTC"} hint="For example, America/New_York" />
+        <Field label="Start margin (minutes)" name="margin" type="number" required min={1} max={40320} defaultValue={m?.cron?.checkin_margin ?? 1} />
+        <Field label="Maximum runtime (minutes)" name="runtime" type="number" required min={1} max={10080} defaultValue={m?.cron?.max_runtime ?? 30} />
+        <label><input type="checkbox" name="disable" defaultChecked={m?.disabled} /> Disable this job in all environments</label>
+      </> : <Field label="Interval (seconds)" name="interval" type="number" required min={1} max={86400} defaultValue={m?.interval ?? 60} />}
+      {!cron && kind !== "Heartbeat" && <Field label="Timeout (seconds)" name="timeout" type="number" min={1} max={60} defaultValue={m?.timeout ?? ""} placeholder="5" />}
+      <Field label="Failures before down" name="failures" type="number" required min={1} max={cron ? 720 : 100} defaultValue={m?.cron?.failure_issue_threshold ?? m?.confirmationThreshold ?? 3} />
+      <Field label="Successes before up" name="recovery" type="number" required min={1} max={cron ? 720 : 100} defaultValue={m?.cron?.recovery_threshold ?? m?.recoveryThreshold ?? 1} />
       {projects.error && <ErrorMessage error={projects.error} />}{envs.error && <ErrorMessage error={envs.error} />}
       {["project", "environmentID"].map(key => form.errorFor(key) && <p key={key} role="alert">{form.errorFor(key)}</p>)}
       {form.formError && <ErrorMessage error={form.formError} />}

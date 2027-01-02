@@ -9,6 +9,13 @@ function loadOrder(id) {
 }
 
 const cases = {
+  cron() {
+    const monitorSlug = "stock";
+    const checkInId = Sentry.captureCheckIn({ monitorSlug, status: "in_progress" }, {
+      schedule: { type: "interval", value: 3, unit: "hour" },
+    });
+    Sentry.captureCheckIn({ monitorSlug, checkInId, status: "ok", duration: 1.5 });
+  },
   async limits() {
     for (const message of ["First failure", "Second failure"]) {
       Sentry.captureMessage(message);

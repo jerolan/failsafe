@@ -704,3 +704,22 @@ test("heartbeat sends one outage and one recovery webhook across replicas", asyn
   expect(receiver.titles()).toEqual(["Backup is back up","Backup is down"]);
   expect(JSON.stringify(receiver.messages).includes(url.split("/").at(-2)!)).toBe(false);
 });
+
+test("cron emits one webhook per transition through concurrent retries",async ({server,database,receiver})=>{
+  const session=await setUp(server);
+  const dsn=new URL((await createProject(server,session)).dsn);
+  await uptimeRule(server,session.cookie,receiver);
+  const other=await Server.start(database,{env});
+  const send=(replica:Server,status:string)=>fetch(`${replica.url}/api${dsn.pathname}/cron/sync/${dsn.username}/`,{
+    method:"POST",headers:{"content-type":"application/json"},body:JSON.stringify({monitor_slug:"sync",status,
+      check_in_id:status==="error"?"11111111111111111111111111111111":"22222222222222222222222222222222",
+      monitor_config:{schedule:{type:"interval",value:3,unit:"hour"}}})});
+  for(const status of ["error","ok"]) {
+    const results=await Promise.all([send(server,status),send(other,status)]);
+    expect(results.map(r=>r.status)).toEqual([202,202]);
+    await until(status,async()=>receiver.messages.length>=(status==="error"?1:2));
+  }
+  expect(receiver.titles()).toEqual(["sync is back up","sync is down"]);
+  expect(await database.sql("select count(*) from alerts where transition is not null")).toBe("2");
+  expect(JSON.stringify(receiver.messages).includes(dsn.username)).toBe(false);
+});

@@ -53,6 +53,17 @@ func (s *Service) Run(ctx context.Context) {
 	var workers sync.WaitGroup
 	defer workers.Wait()
 	workers.Go(func() { s.watchHeartbeats(ctx) })
+	workers.Go(func() {
+		clock := time.NewTicker(100*time.Millisecond)
+		defer clock.Stop()
+		for {
+			select {
+			case <-ctx.Done(): return
+			case <-clock.C:
+				if err := s.sweepJobs(ctx); err != nil && ctx.Err() == nil { slog.Warn("cannot check job deadlines", "error", err) }
+			}
+		}
+	})
 	busy := make(chan struct{}, 8)
 	tick := time.NewTicker(100 * time.Millisecond)
 	defer tick.Stop()

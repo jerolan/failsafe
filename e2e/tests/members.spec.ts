@@ -66,6 +66,7 @@ function changes() {
   const heartbeat = "POST " + org + "/heartbeat_check/{secret}";
   routes.set(heartbeat, "anonymous");
   for (const base of ["/internal", org]) {
+    // Cron shares the monitor editor. DSN check-ins never enter this role matrix.
     add("POST", base + "/monitors", "admin");
     add("POST", base + "/monitors/{monitor}/rotate", "admin");
     add("POST", base + "/status-pages", "admin");
