@@ -37,7 +37,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        tests: [all --shard=1/3, all --shard=2/3, all --shard=3/3, alone --no-deps]
+        tests: [all --shard=1/4, all --shard=2/4, all --shard=3/4, all --shard=4/4, alone --no-deps]
     env:
       FAILSAFE_IMAGE: failsafe:ci
       ARCHIVE_MINIO_IMAGE: bitnamilegacy/minio@sha256:b3d51900e846b92f7503ca6be07d2e8c56ebb6a13a60bc71b8777c716c074bcf
