@@ -40,6 +40,11 @@ type config struct {
 }
 
 type input struct {
+	Cron *CronConfig `json:"cron"`
+	Slug string `json:"slug"`
+	Env string `json:"environment"`
+	Muted bool `json:"muted"`
+	Disabled bool `json:"disabled"`
 	config
 	Project     *string `json:"project"`
 	Environment *int64  `json:"environmentID"`
@@ -66,6 +71,7 @@ func (s *Service) validate(ctx context.Context, c *config) error {
 	if c.Name == "" || !httpapi.IsText(c.Name) || utf8.RuneCountInString(c.Name) > 200 {
 		return httpapi.Invalid("name", "Use 1 to 200 characters")
 	}
+	if c.Kind == "Cron" { return nil }
 	if c.Interval < 1 || c.Interval > 86400 || c.Timeout != nil && (*c.Timeout < 1 || *c.Timeout > 60) ||
 		c.Failures < 1 || c.Failures > 100 || c.Recovery < 1 || c.Recovery > 100 {
 		return httpapi.Fail(400, "Use an interval of 1–86400 seconds, a timeout of 1–60 seconds and thresholds of 1–100")
@@ -105,13 +111,40 @@ func (in input) save(ctx context.Context, tx pgx.Tx, org int64, id *int64) error
 		if err != nil {
 			return httpapi.Invalid("project", "Choose a project")
 		}
-		err = tx.QueryRow(ctx, `select id from `+identity.Projects(ctx)+` where organization_id=$1 and id=$2 for share`, org, project).Scan(&pid)
+		lock := " for share"
+		if in.Kind == "Cron" { lock = " for update" }
+		err = tx.QueryRow(ctx, `select id from `+identity.Projects(ctx)+` where organization_id=$1 and id=$2`+lock, org, project).Scan(&pid)
 		if errors.Is(err, pgx.ErrNoRows) {
 			return httpapi.Invalid("project", "Choose an available project")
 		}
 		if err != nil {
 			return err
 		}
+	}
+	if in.Kind == "Cron" {
+		msg := CheckIn{Slug:in.Slug,Environment:in.Env,Status:"ok",Config:in.Cron}
+		if pid == nil || in.Cron == nil || !msg.valid() { return httpapi.Fail(400,"Choose a project, slug, schedule, time zone and valid thresholds") }
+		saved,err := msg.configure(ctx,tx,*pid,in.Name)
+		if err != nil { return err }
+		if *id != 0 && *id != saved { return httpapi.Fail(400,"A scheduled job keeps its project, slug and environment") }
+		*id = saved
+		_,err = tx.Exec(ctx,`update monitors set cron_disabled=$3,
+			cron_due=case when not $3 then cron_next+make_interval(mins=>(cron_config->>'checkin_margin')::int) end,
+			cron_muted=case when id=$4 then $5 else cron_muted end where project_id=$1 and cron_slug=$2`,*pid,msg.Slug,in.Disabled,saved,in.Muted)
+		if err != nil { return err }
+		if !in.Disabled {
+			rows,err := tx.Query(ctx,`select id,statement_timestamp() from monitors where project_id=$1 and cron_slug=$2 and cron_due<=now()`,*pid,msg.Slug)
+			if err != nil { return err }
+			type stale struct { ID int64; At time.Time }
+			jobs,err := pgx.CollectRows(rows,pgx.RowToStructByPos[stale])
+			if err != nil { return err }
+			for _,job := range jobs {
+				if err := in.Cron.arm(ctx,tx,job.ID,job.At); err != nil { return err }
+			}
+		} else {
+			_,err = tx.Exec(ctx,`update cron_runs r set deadline=null,result='Disabled' from monitors m where r.monitor_id=m.id and m.project_id=$1 and m.cron_slug=$2 and r.deadline is not null`,*pid,msg.Slug)
+		}
+		return err
 	}
 	if in.Environment != nil {
 		err := tx.QueryRow(ctx, `select id from project_environments where project_id=$1 and id=$2 for share`, pid, in.Environment).Scan(in.Environment)
@@ -164,12 +197,17 @@ func (s *Service) handle(w http.ResponseWriter, r *http.Request) error {
 			where m.organization_id=$1 and (m.project_id is null or p.id is not null)`
 		if id != 0 {
 			lock := " for share of m"
-			if r.Method != "GET" {
+			if save && in.Kind == "Cron" {
+				// configure locks the project before the monitor, like SDK writers.
+				lock = ""
+			} else if r.Method != "GET" {
 				lock = " for update of m"
 			}
-			if err := tx.QueryRow(ctx, "select m.id"+from+" and m.id=$2"+lock, org, id).Scan(&id); err != nil {
+			var isCron bool
+			if err := tx.QueryRow(ctx, "select m.id,m.cron_slug is not null"+from+" and m.id=$2"+lock, org, id).Scan(&id,&isCron); err != nil {
 				return err
 			}
+			if save && isCron != (in.Kind == "Cron") { return httpapi.Fail(400,"Create a separate monitor to change scheduled job type") }
 		}
 		if rotate {
 			var err error
@@ -200,10 +238,20 @@ func (s *Service) handle(w http.ResponseWriter, r *http.Request) error {
 		checks = `select coalesce(jsonb_agg(item order by started_at desc),'[]') from (` + checks + "m.id"
 		query := `select m.config || jsonb_build_object('id',m.id,'organizationID',m.organization_id,'projectID',m.project_id::text,
 			'projectName',p.name,'environmentID',e.id,'envName',e.name,'created',m.created,'endpointID',null,'heartbeatEndpoint',null,
+			'cron',m.cron_config,'slug',m.cron_slug,'muted',m.cron_muted,'disabled',m.cron_disabled,'nextRun',m.cron_next,
+			'running',case when m.cron_slug is not null then (select count(*) from cron_runs where monitor_id=m.id and deadline is not null) end,
 			'lastReceipt',m.last_receipt,'hasHeartbeatURL',m.heartbeat_digest is not null,
 			'incidentID',m.incident,'isUp',m.is_up,'lastChange',m.last_change,'checks',(`+checks+` order by started_at desc limit 60) c)) item`+from
 		if id > 0 {
-			return tx.QueryRow(ctx, query+` and m.id=$2`, org, id).Scan(&response)
+			if err := tx.QueryRow(ctx, query+` and m.id=$2`, org, id).Scan(&response); err != nil { return err }
+			var item struct { Cron *CronConfig; NextRun *time.Time; Disabled bool }
+			if err := json.Unmarshal(response,&item); err != nil { return err }
+			if item.Cron != nil && !item.Disabled && item.NextRun != nil {
+				preview := []time.Time{*item.NextRun}
+				for range 4 { preview = append(preview,item.Cron.next(preview[len(preview)-1])) }
+				return tx.QueryRow(ctx,`select $1::jsonb || jsonb_build_object('preview',$2::timestamptz[])`,response,preview).Scan(&response)
+			}
+			return nil
 		}
 		var err error
 		response, err = list(w, r, tx, org, query)

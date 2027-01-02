@@ -91,3 +91,25 @@ A writer can generate or replace the URL with `POST /api/0/organizations/{org}/m
 POST to `/api/0/organizations/{slug}/heartbeat_check/{uuid}/` without credentials. Expect 200 and a check with `start_check`, `is_up` and `reason`, 404 for an invalid address, or 429 after 12 receipts in ten seconds per monitor. Each receipt restarts the interval. At or past the deadline, elapsed intervals count first. Like Sentry, Failsafe dates misses at the expected time and keeps `lastReceipt` separate. GlitchTip can count a previous miss as activity. Failsafe never does.
 
 Replicas sample coverage every 100 ms. A gap above 500 ms interrupts observation. Intersecting windows are unknown and leave the confirmed state and streak unchanged. Extended downtime is summarized at the last elapsed blind deadline. Shorter interruptions may go undetected. Keep heartbeat traffic on upgraded replicas during rollout.
+
+## Scheduled jobs
+
+In **Uptime → Create monitor**, choose **Cron**, a project, a job slug and an environment. Use the same slug and environment in your SDK. Each environment has its own history, state, mute switch and downtime issue. The schedule, thresholds and disable switch apply to every environment of the project and slug. Saving shows the next five runs in your browser's time zone.
+
+Choose an interval (minute through year) or a five-field crontab such as `0 9 * * MON-FRI`. Use an IANA time zone, for example `America/New_York`. Minute and hour intervals measure elapsed time. Longer intervals follow local calendar dates and skip nonexistent dates such as February 31. A fixed daily time in a daylight saving gap runs at the next real minute; a repeated hour fires that fixed time once.
+
+A start is **Missed** after the start margin (default one minute). An unfinished run is **Timed out** after the maximum runtime (default 30 minutes). A late completion can add the duration without clearing the timeout. A period without continuous server observation produces an unknown result. Mute keeps recording checks and suppresses incident notifications. Disable stops check-ins and deadline processing. Re-enable before sending a new start.
+
+### Send check-ins
+
+Point a Sentry SDK already instrumented for cron at the project DSN. Send `in_progress` and finish with `ok` or `error`, using the same check-in ID. Use distinct IDs for overlapping runs. With no ID, a finish closes the newest open run. Duration is in seconds. An SDK can supply `monitor_config` to create a job or replace its shared schedule. Omit it to preserve settings. Example envelope item body:
+
+```json
+{"monitor_slug":"ledger","environment":"production","status":"in_progress","monitor_config":{"schedule":{"type":"interval","value":2,"unit":"hour"},"timezone":"UTC","checkin_margin":3,"max_runtime":15,"failure_issue_threshold":2,"recovery_threshold":1}}
+```
+
+For HTTP, send GET or POST to `/api/{project_id}/cron/{slug}/?status=ok` with `Authorization: Bearer {DSN public key}`. Optional query fields: `environment`, `duration`, `check_in_id`. JSON requests use the envelope item body above; the path determines the slug. The legacy `/{slug}/{key}/` form also works. Redact paths and queries in proxy logs. Never put a management token in a check-in URL.
+
+HTTP 202 (envelope 200) acknowledges receipt. Verify persistence in Uptime: an unknown job without configuration, a disabled job, an invalid check-in or messages beyond six per UTC minute per project, slug and environment can be discarded. Starts and finishes count separately. Up to 1,000 environments per job. The DSN cannot change recipients or configure outbound checks.
+
+GlitchTip 7 ignores `check_in`. Failsafe extends the existing monitors API: use `monitorType: "Cron"`, `name`, `project` (string ID), `slug`, `environment` (defaults to `production`), `cron` (the configuration above), `muted` and `disabled`. Read with `org:read`; manage with `project:write`. Delete removes that environment's history. An SDK sending configuration can recreate it. During rolling upgrades route check-ins to current replicas: earlier images can accept and discard envelopes.

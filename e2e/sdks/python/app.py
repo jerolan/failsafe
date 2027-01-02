@@ -48,6 +48,14 @@ def limits():
         sentry_sdk.flush(10)
 
 
+def cron():
+    from sentry_sdk.crons import capture_checkin
+    run = capture_checkin(monitor_slug="stock", status="in_progress", monitor_config={
+        "schedule": {"type": "interval", "value": 3, "unit": "hour"},
+    })
+    capture_checkin(monitor_slug="stock", status="ok", check_in_id=run, duration=1.5)
+
+
 def logs():
     sentry_sdk.logger.info("Checkout started")
 

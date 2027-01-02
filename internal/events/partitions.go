@@ -86,6 +86,9 @@ func (s *Store) DeleteExpired(ctx context.Context, db schedule.DB, days int) err
 	if err := dropExpired(ctx, db, "monitor_checks", days); err != nil {
 		return err
 	}
+	if _, err := db.Exec(ctx, `delete from cron_runs where deadline is null and started < ((now() at time zone 'utc')::date - $1::int) at time zone 'utc'`, days); err != nil {
+		return err
+	}
 	if _, err := db.Exec(ctx, `delete from monitor_hours where bucket < ((now() at time zone 'utc')::date - $1::int) at time zone 'utc'`, days); err != nil {
 		return err
 	}

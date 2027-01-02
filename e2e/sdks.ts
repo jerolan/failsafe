@@ -43,7 +43,7 @@ async function installPython(name: string, requirement: string) {
   await exec(python, ["-m", "pip", "install", "-q", "--disable-pip-version-check", requirement]);
 }
 
-export type Case = "logs" | "resume" | "limits" | "privacy" | "feedback" | "crash" | "rich" | "message" | "telemetry" | "fingerprint" | "grouping";
+export type Case = "cron" | "logs" | "resume" | "limits" | "privacy" | "feedback" | "crash" | "rich" | "message" | "telemetry" | "fingerprint" | "grouping";
 
 const commands = {
   node: ["node", "--import", join(sources, "node/instrument.mjs"), join(sources, "node/app.mjs")],

@@ -146,6 +146,7 @@ func serve() error {
 	monitors := &uptime.Service{BaseURL: cfg.URL, DB: pool, Events: store, Private: cfg.AllowPrivateMonitors}
 
 	receiver := ingest.New(pool, store, maps, cfg.LogsDays)
+	receiver.Monitors = monitors
 	defer receiver.Close()
 
 	httpServer := &http.Server{

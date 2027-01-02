@@ -26,6 +26,12 @@ func main() {
 		os.Exit(2)
 	}
 	switch name {
+	case "cron":
+		id := sentry.CaptureCheckIn(&sentry.CheckIn{MonitorSlug: "stock", Status: sentry.CheckInStatusInProgress}, &sentry.MonitorConfig{
+			Schedule: sentry.IntervalSchedule(3, sentry.MonitorScheduleUnitHour),
+		})
+		if id == nil { os.Exit(4) }
+		sentry.CaptureCheckIn(&sentry.CheckIn{ID: *id, MonitorSlug: "stock", Status: sentry.CheckInStatusOK, Duration: 1500*time.Millisecond}, nil)
 	case "logs":
 		sentry.NewLogger(context.Background()).Info().Emit("Checkout started")
 	case "rich":

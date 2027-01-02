@@ -68,7 +68,7 @@ func readEvents(b *body) ([]item, error) {
 	var events []item
 	var container, logContainer bool
 	logLeft := 12 << 20
-	left, performance := maxEvent, maxEvent
+	left, performance, checkIns := maxEvent, maxEvent, maxEvent
 	reportBytes := firstRead
 	for {
 		if _, err := b.Peek(1); err == io.EOF {
@@ -99,7 +99,7 @@ func readEvents(b *body) ([]item, error) {
 		}
 		stream := fields.Type == "span" && fields.Content == "application/vnd.sentry.items.span.v2+json"
 		logging := fields.Type == "log" || fields.Type == "otel_log"
-		keep := logging || stream || fields.Type == "transaction" || fields.Type == "event" || fields.Type == "user_report" || fields.Type == "feedback"
+		keep := fields.Type == "check_in" || logging || stream || fields.Type == "transaction" || fields.Type == "event" || fields.Type == "user_report" || fields.Type == "feedback"
 		complete := fields.Length == nil || length >= 0
 		var event []byte
 		var count int
@@ -126,6 +126,9 @@ func readEvents(b *body) ([]item, error) {
 				if len(event)/max(1, count) > 10<<20 {
 					return nil, errTooLarge
 				}
+			case fields.Type == "check_in":
+				event, err = b.take(length, checkIns)
+				checkIns -= len(event)
 			case fields.Type == "transaction":
 				event, err = b.takeTrace(length, performance)
 				performance -= len(event)
@@ -158,7 +161,7 @@ func readEvents(b *body) ([]item, error) {
 				return nil, errTooLarge
 			}
 			events = append(events, item{count, fields.Type, event})
-			if !logging && !stream && fields.Type != "transaction" {
+			if !logging && !stream && fields.Type != "transaction" && fields.Type != "check_in" {
 				left -= len(event)
 			}
 		}

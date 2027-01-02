@@ -2,6 +2,7 @@
 package ingest
 
 import (
+	"encoding/json"
 	"bytes"
 	"context"
 	"crypto/rand"
@@ -21,6 +22,7 @@ import (
 
 	"github.com/jerolan/failsafe/internal/events"
 	"github.com/jerolan/failsafe/internal/httpapi"
+	"github.com/jerolan/failsafe/internal/uptime"
 	"github.com/jerolan/failsafe/internal/privacy"
 	"github.com/jerolan/failsafe/internal/releases"
 	"github.com/jerolan/failsafe/internal/sourcemaps"
@@ -28,6 +30,7 @@ import (
 
 // Service receives events.
 type Service struct {
+	Monitors *uptime.Service
 	db       *pgxpool.Pool
 	store    *events.Store
 	maps     *sourcemaps.Service
@@ -56,6 +59,9 @@ func New(db *pgxpool.Pool, store *events.Store, maps *sourcemaps.Service, logDay
 
 // Register adds the public routes.
 func (s *Service) Register(mux *http.ServeMux) {
+	for _, end := range []string{"", "/{$}", "/{key}", "/{key}/{$}"} {
+		mux.Handle("/api/{project}/cron/{slug}"+end, httpapi.Handler(s.cron))
+	}
 	for _, prefix := range []string{"/v1/", "/api/{project}/integration/otlp/v1/"} {
 		for _, signal := range []string{"logs", "traces", "metrics"} {
 			for _, end := range []string{"", "/{$}"} {
@@ -323,6 +329,13 @@ func (s *Service) save(ctx context.Context, sent upload) (string, error) {
 	var limited *events.Limit
 	for _, event := range sent.events {
 		if event.kind == "transaction" || event.kind == "span" || event.kind == "log" || event.kind == "otel_log" {
+			continue
+		}
+		if event.kind == "check_in" {
+			var msg uptime.CheckIn
+			if json.Unmarshal(event.data,&msg) == nil {
+				if err := s.Monitors.Report(ctx,sent.project.id,msg); err != nil { return "",err }
+			}
 			continue
 		}
 		if event.kind != "event" {

@@ -33,3 +33,9 @@ For rolling upgrades, run `npx playwright test --no-deps alerts.spec.ts -g 'roll
 2. POST from a separate client without cookies. Verify **Up** and the latest receipt. Stop posting. Check two missed deadlines five seconds apart, **Down** and the unchanged receipt. POST again and verify recovery.
 3. Rotate and confirm. Expect 404 from the old address and 200 from the new one. Never include the address in screenshots, traces or shell history.
 4. From `e2e/`, run `npx playwright test --no-deps --project=all heartbeat.spec.ts alerts.spec.ts -g 'heartbeat'`. Check the mobile and desktop screenshots under `.tmp/`, the axe result, replica interruption, previous writer and both webhook messages.
+
+## Scheduled jobs
+
+1. In a disposable project at 360 px, use **Create monitor → Cron**. Choose the project, `ledger`, `production`, a weekday crontab and `America/New_York`. Save with Enter. Check the next five local dates. Edit to an interval and mute the environment.
+2. Send a start and an error from a configured SDK with its DSN set to the disposable project. Verify the history and absence of notifications. Repeat in staging. Check separate state and the shared schedule. Disable the job and verify a new check-in leaves both histories unchanged.
+3. From `e2e/`, run `npx playwright test --no-deps --workers=1 cron.spec.ts alerts.spec.ts -g cron` with `FAILSAFE_PUBLISHED_IMAGE` pointing to the previous image. Inspect `.tmp/cron-mobile.png` and `.tmp/cron-editor.png` at the repository root. Check the webhook pair, deadline distinctions, late duration, replica interruption, mixed items and axe results. Keep DSNs out of screenshots, traces and logs.
