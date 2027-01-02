@@ -158,6 +158,25 @@ func migrate(ctx context.Context, pool *pgxpool.Pool) error {
 	if err != nil {
 		return err
 	}
+	// An older writer can take table locks in a different order from the
+	// pending DDL. Only retry a deadlock victim: PostgreSQL has aborted
+	// the entire transaction, including its migration records and lock.
+	for attempt := 1; ; attempt++ {
+		err := applyMigrations(ctx, pool, pending)
+		var pgErr *pgconn.PgError
+		if !errors.As(err, &pgErr) || pgErr.Code != "40P01" || attempt == 3 {
+			return err
+		}
+		slog.Warn("retrying schema upgrade after deadlock", "attempt", attempt)
+		select {
+		case <-ctx.Done():
+			return ctx.Err()
+		case <-time.After(100 * time.Millisecond):
+		}
+	}
+}
+
+func applyMigrations(ctx context.Context, pool *pgxpool.Pool, pending []migration) error {
 	return pgx.BeginFunc(ctx, pool, func(tx pgx.Tx) error {
 		if _, err := tx.Exec(ctx, "select pg_advisory_xact_lock($1)", int64(migrationLock)); err != nil {
 			return err

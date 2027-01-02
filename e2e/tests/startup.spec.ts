@@ -213,3 +213,31 @@ test("a server that waits for the database stays healthy", async ({ database }) 
   await lock;
   expect((await Promise.all(posts)).map(response => response.status)).toEqual([200, 200, 200]);
 });
+
+test("a rolling upgrade recovers when PostgreSQL aborts the migration in a deadlock", async ({ database }) => {
+  const old = await Server.start(database, { image: "ghcr.io/jerolan/failsafe:972f6e050ee4001c0aaaa5fca122a41260587fdd" });
+  const session = await setUp(old);
+  const project = await createProject(old, session);
+  await old.kill();
+
+  // Hold the check table while the migration takes monitors. Let PostgreSQL
+  // detect the cycle in the upgrading connection, so it loses the transaction.
+  const reader = database.sql(`begin;
+    set local deadlock_timeout = '10s';
+    set local statement_timeout = '20s';
+    lock table monitor_checks in row exclusive mode;
+    do $$ begin
+      while not exists(select from pg_locks where relation='monitor_checks'::regclass
+        and database=(select oid from pg_database where datname=current_database()) and not granted) loop
+        perform pg_sleep(0.01);
+      end loop;
+    end $$;
+    select count(*) from monitors;
+    commit`);
+  await until("the previous writer holds monitor_checks", async () => await database.sql(`select exists(
+    select from pg_locks where relation='monitor_checks'::regclass and mode='RowExclusiveLock'
+      and database=(select oid from pg_database where datname=current_database()) and granted)`) === "t");
+  const [server] = await Promise.all([Server.start(database), reader]);
+  expect((await post(dsnFor(project, server), envelope(newId(), "After migration"))).status).toBe(200);
+  expect((await listIssues(server, session)).map(issue => issue.title)).toContain("After migration");
+});
