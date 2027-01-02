@@ -108,6 +108,8 @@ Point a Sentry SDK already instrumented for cron at the project DSN. Send `in_pr
 {"monitor_slug":"ledger","environment":"production","status":"in_progress","monitor_config":{"schedule":{"type":"interval","value":2,"unit":"hour"},"timezone":"UTC","checkin_margin":3,"max_runtime":15,"failure_issue_threshold":2,"recovery_threshold":1}}
 ```
 
+Avoid losing the first result of a fast job by creating the monitor before its first run. If the finish arrives before the initial configuration, Failsafe checks again after 100 ms when the finish includes a check-in ID. If the monitor is still missing, resend the finish with the same ID after configuration. A late start cannot reopen a completed run.
+
 For HTTP, send GET or POST to `/api/{project_id}/cron/{slug}/?status=ok` with `Authorization: Bearer {DSN public key}`. Optional query fields: `environment`, `duration`, `check_in_id`. JSON requests use the envelope item body above; the path determines the slug. The legacy `/{slug}/{key}/` form also works. Redact paths and queries in proxy logs. Never put a management token in a check-in URL.
 
 HTTP 202 (envelope 200) acknowledges receipt. Verify persistence in Uptime: an unknown job without configuration, a disabled job, an invalid check-in or messages beyond six per UTC minute per project, slug and environment can be discarded. Starts and finishes count separately. Up to 1,000 environments per job. The DSN cannot change recipients or configure outbound checks.
